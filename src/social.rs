@@ -1,3 +1,4 @@
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Social role within a group.
@@ -44,14 +45,27 @@ pub enum SocialRole {
 /// assert!(alpha.is_dominant());
 /// assert!(alpha.contest(&HierarchyPosition::new(0.4), 0.8, 0.8));
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize)]
 pub struct HierarchyPosition(f32);
+
+impl<'de> Deserialize<'de> for HierarchyPosition {
+    /// Deserializes through [`HierarchyPosition::new`] so out-of-range or NaN values in
+    /// untrusted input cannot bypass the `[0, 1]` invariant. The wire format is
+    /// unchanged (a newtype struct around `f32`).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "HierarchyPosition")]
+        struct Raw(f32);
+        Raw::deserialize(deserializer).map(|Raw(v)| Self::new(v))
+    }
+}
 
 impl HierarchyPosition {
     /// Create a new hierarchy position, clamped to [0.0, 1.0].
     #[must_use]
+    #[inline]
     pub fn new(value: f32) -> Self {
-        Self(value.clamp(0.0, 1.0))
+        Self(math::clamp01(value))
     }
     /// Get the raw position value.
     #[must_use]
@@ -126,6 +140,19 @@ mod tests {
         let json = serde_json::to_string(&h).unwrap();
         let h2: HierarchyPosition = serde_json::from_str(&json).unwrap();
         assert_eq!(h, h2);
+    }
+
+    #[test]
+    fn hierarchy_position_sanitizes_nan_and_untrusted_input() {
+        assert_eq!(HierarchyPosition::new(f32::NAN).value(), 0.0);
+        let h: HierarchyPosition = serde_json::from_str("42.0").unwrap();
+        assert_eq!(h.value(), 1.0);
+        let h: HierarchyPosition = serde_json::from_str("-1.0").unwrap();
+        assert_eq!(h.value(), 0.0);
+        assert_eq!(
+            serde_json::to_string(&HierarchyPosition::new(0.5)).unwrap(),
+            "0.5"
+        );
     }
 
     #[test]

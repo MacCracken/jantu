@@ -109,7 +109,8 @@ pub fn should_alarm_call(
     survival_reduction: f32,
     predator_lethality: f32,
 ) -> bool {
-    let cost = survival_reduction.clamp(0.0, 1.0) * predator_lethality.clamp(0.0, 1.0);
+    let survival_reduction = survival_reduction.clamp(0.0, 1.0);
+    let cost = survival_reduction * predator_lethality.clamp(0.0, 1.0);
     let benefit_per_member = survival_reduction * 0.8; // warning saves ~80% of the risk
     let total_benefit = benefit_per_member * group_size as f32;
     hamiltons_rule(relatedness, total_benefit, cost)

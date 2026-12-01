@@ -26,7 +26,11 @@ jantu (lib.rs)
 ├── gametheory   — Hawk-dove ESS, bourgeois strategy, war of attrition, producer-scrounger
 ├── kin          — Hamilton's rule, relatedness, inclusive fitness, alarm calling
 ├── landscape    — Perceived risk, fear-foraging tradeoff, group dilution, habitat value
-└── logging      — [feature: logging] tracing-subscriber init
+├── bridge       — Primitive-value bridges to raasta, vanaspati, badal, garjan
+├── integration
+│   └── soorat   — [feature: soorat-compat] AgentField, TerritoryMap, MigrationPath, SocialGraph, SwarmField
+├── math         — (private) float shims (std intrinsics, or libm without std) + NaN-safe clamp01
+└── logging      — [feature: logging] tracing-subscriber init (`init`, `try_init`)
 ```
 
 ## Data Flow
@@ -55,6 +59,8 @@ Typical consumer flow:
 |----------|-------|
 | **kiran** (game engine) | Creature AI behaviors, NPC instincts |
 | **joshua** (simulation) | Population dynamics, predator-prey modeling |
+| **bhava** (personality) | Optional `instinct` feature builds human personality on jantu's drives |
+| **soorat** (rendering) | Consumes `integration::soorat` visualization structures |
 | **AGNOS science stack** | Ethology research, behavioral modeling |
 
 ## Design Decisions
@@ -62,4 +68,8 @@ Typical consumer flow:
 - **Flat library crate**: no nested module hierarchy — every module is one level deep from lib.rs for discoverability
 - **Pure functions over stateful objects**: callers manage state, jantu computes. This makes jantu trivially parallelizable and testable
 - **f32 throughout**: game/simulation use case prioritizes throughput over precision. All clamped wrapper types enforce valid ranges at construction
-- **Feature gates**: `logging` and `personality` are optional to keep the base dependency tree minimal
+- **Feature gates**: `logging` and `soorat-compat` are optional to keep the base dependency tree minimal (`personality` is a deprecated no-op)
+- **Genuinely `no_std`**: the default graph (serde, thiserror, libm) never links `std`; CI builds for `thumbv7em-none-eabihf` to keep it that way
+- **Float math by feature**: with `std`, platform intrinsics (fastest; results may differ across platforms in the last ULP). Without `std`, `libm` (portable, bit-identical everywhere, slower — e.g. `powf` ~35 ns vs ~5 ns). `sqrt` is correctly rounded on both paths
+- **Clamped newtypes are total**: `DriveLevel` and `HierarchyPosition` uphold `[0, 1]` through construction, mutation, and deserialization (NaN → 0.0)
+- **Bounded allocation**: the only allocating constructor driven by caller floats (`SwarmField::from_agents`) caps its grid at `SwarmField::MAX_CELLS`

@@ -85,8 +85,8 @@ pub fn select_threat_response(
         (freeze_score, ThreatResponse::Freeze),
         (fawn_score, ThreatResponse::Fawn),
     ];
-    // SAFETY: scores is a fixed 4-element array, so max_by always returns Some.
-    // Using unwrap_or with a default to satisfy the zero-unwrap rule.
+    // `scores` is a fixed 4-element array, so `max_by` always returns Some;
+    // `map_or` keeps the zero-unwrap rule without an unreachable panic path.
     scores
         .iter()
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(core::cmp::Ordering::Equal))

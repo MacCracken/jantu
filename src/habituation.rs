@@ -7,6 +7,7 @@
 //!
 //! Response = base × (1 - H) × (1 + S)
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Tracks habituation and sensitization state for a single stimulus channel.
@@ -105,9 +106,9 @@ impl StimulusResponse {
     /// Call once per tick with `dt` = time step.
     pub fn decay(&mut self, dt: f32, params: &HabituationParams) {
         // Spontaneous recovery: habituation decays (exponential)
-        self.habituation *= (-params.habituation_decay * dt).exp();
+        self.habituation *= math::exp(-params.habituation_decay * dt);
         // Sensitization decays faster
-        self.sensitization *= (-params.sensitization_decay * dt).exp();
+        self.sensitization *= math::exp(-params.sensitization_decay * dt);
 
         // Clamp near-zero values
         if self.habituation < 1e-6 {

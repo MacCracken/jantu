@@ -86,6 +86,13 @@ impl BehavioralGenome {
     }
 }
 
+impl Default for BehavioralGenome {
+    /// Same as [`BehavioralGenome::default_genome`].
+    fn default() -> Self {
+        Self::default_genome()
+    }
+}
+
 /// Compute offspring genotype from two parents via midparent blending
 /// with mutation.
 ///

@@ -6,6 +6,72 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+P(-1) scaffold-hardening release: full audit with toolchain and dependency refresh.
+
+### Changed
+- **MSRV 1.89 → 1.100** (edition 2024, already the latest edition). Consumers on older toolchains should stay on 1.1.x
+- **Float math is selected by the `std` feature** (`math` module). With `std`: platform intrinsics, unchanged from 1.1.0. Without `std`: `libm`, which is portable and bit-identical across platforms but slower (`powf` ~35 ns vs ~5 ns, `exp` ~10–15 ns slower, measured on the all-libm run in `bench-history.csv`). **Migration:** 1.1.0 default-feature builds on hosted targets silently got std's intrinsics because `std` leaked in through `thiserror`; to keep that speed, enable `features = ["std"]`. (bhava's `instinct` feature should forward `jantu/std`.)
+- `thiserror` used with `default-features = false`; the `std` feature now forwards to `serde/std` and `thiserror/std`
+- `personality` feature is now a deprecated no-op (bhava depends on jantu via bhava's `instinct` feature, not the other way round; jantu never used bhava)
+- `logging::init()` no longer panics when a global subscriber is already installed
+- Dev-dependency criterion 0.5 → 0.8 (benches use `std::hint::black_box`)
+- CI: `actions/checkout` v4 → v7, `codecov/codecov-action` v4 → v7, `softprops/action-gh-release` v2 → v3, prebuilt `cargo-audit`/`cargo-llvm-cov` via `taiki-e/install-action`
+- `scripts/bench-history.sh` labels each run (`# <timestamp> v<version> <sha>`) and benches with `--all-features`
+- `cargo deny` license allowlist trimmed to licenses actually present
+
+### Added
+- `logging::try_init()` returning whether the subscriber was installed
+- `SwarmField::MAX_CELLS` (2048²) allocation cap
+- `impl Default for BehavioralGenome`
+- `JantuError` now derives `Clone`, `PartialEq`, `Eq`, `Serialize`, `Deserialize`
+- CI jobs: bare-metal `no_std` (`thumbv7em-none-eabihf`) and WASM builds, `--no-default-features` test/clippy runs
+- Makefile targets `nostd` and `msrv`
+- Benchmarks for `foraging`, `gametheory`, `kin`, `landscape`, `bridge`, and `integration::soorat`; `pack/food_share_10000`
+- Serde roundtrip tests for `PriorityWeights`, `JantuError`, and all `integration::soorat` types
+
+### Fixed
+- **`no_std` build was not actually `no_std`**: `thiserror`'s default `std` feature linked `std` into the graph, which silently made std-only `f32::exp`/`powf`/`cos`/`sqrt` available. On bare-metal targets 1.1.0 failed to compile. Now verified on `thumbv7em-none-eabihf`
+- **`cargo test` with default features did not compile** (`vec!`/`to_string` missing under `no_std`); CI only ran `--all-features`
+- **`SwarmField::from_agents` unbounded allocation**: a small `cell_size` or non-finite bounds overflowed `nx * nz` (panic in debug) or requested a multi-gigabyte / `usize::MAX` allocation (abort). Grids are now validated and capped
+- **`SwarmField::from_agents` miscounted out-of-grid agents**: negative offsets and NaN positions saturated to cell 0 on the float→int cast, so every agent left of/below the grid landed in row/column 0. `dimensions` could also disagree with `density.len()` on degenerate grids
+- **`migratory_urge` seasonal peaks** (`Obligate`, `Partial`): `|cos(2φ)|` produced four peaks per year (including both solstices) instead of the documented two. Now `|sin(φ)|`: peaks at day ~91 (spring) and ~274 (autumn), minima at the solstices
+- **`zeitgeber_correction`** only wrapped once, so phases more than 1.5 periods apart (e.g. cumulative simulation hours) took the long way round. Now uses a full modular wrap
+- **`DriveLevel` / `HierarchyPosition` invariant**: NaN passed through `clamp`, and derived `Deserialize` bypassed the constructor so untrusted input could set any value. Both now clamp on construction, mutation, and deserialization (wire format unchanged)
+- **`food_share`** summed an arithmetic series in an O(n) loop (~4·10⁹ iterations at `u32::MAX`); replaced with the closed form
+- MSRV CI job never tested the MSRV: `rust-toolchain.toml` (`channel = "stable"`) overrode the installed toolchain. Now uses `cargo +1.100`
+- Robustness: negative `prey_difficulty` (`hunt_success_probability`), negative intruder strength (`territorial_response`), negative handling time (`functional_response_type2`), negative elapsed time (`social_recognition`), NaN mass (`allometric_scale`, `migration_energy_cost`), non-finite periods (`CircadianClock::activity_level`), and inconsistent clamping in `should_alarm_call`
+- Doc/code mismatches: memory "power-law" forgetting (exponential), signals "inverse square" (quadratic falloff), coevolution "tanh-like", bridge "exponential"/"mass ∝ size³" comments
+- Docs: README/usage/architecture module and feature tables (missing six modules, `soorat-compat`), SECURITY supported versions and dependency list, roadmap (1.1.0 work still unchecked)
+
+### Removed
+- Unused dependencies: `bhava`, `hisab`, `tracing` (and transitively `chrono`, clearing RUSTSEC-2026-0543 from `cargo audit`); `Cargo.lock` 100 → 90 crates. Default build now depends only on `serde`, `thiserror`, `libm` (plus their proc-macro build deps)
+- `homepage` manifest key (duplicated `repository`, flagged by cargo)
+
+### Performance
+
+Criterion, `--all-features`, same machine; baseline = 1.1.0 (8778f1c) built from a clean `git archive`. Both runs are labelled in `bench-history.csv`.
+
+| Benchmark | 1.1.0 | 1.2.0 | Note |
+|-----------|------:|------:|------|
+| `pack/food_share` (n = 10) | 9 ns | 1 ns | O(n) loop → closed form |
+| `pack/food_share_10000` | — | 1 ns | constant time at any pack size |
+| `migration/migratory_urge_obligate` | 9 ns | 6 ns | `abs(sin φ)` replaces `abs(cos 2φ)` |
+| `mating/selection_pressure` | 6 ns | 4 ns | |
+| `circadian/zeitgeber_correction` | 2 ns | 2 ns | full wrap added with no cost on the in-cycle fast path |
+| `soorat/swarm_field_1000_agents_64x64` | — | 7.1 µs | new |
+
+No benchmark regressed by ≥ 2 ns. 16 new benchmarks (40 → 56). The `no_std` path (`libm`) is slower for transcendentals — `powf` ~35 ns vs ~5 ns, `exp` +10–15 ns — per the superseded all-libm run recorded in `bench-history.csv`.
+
+### Stats
+
+- `--all-features`: 252 unit + 6 integration + 105 doc-tests = **363 tests passing** (was 335)
+- `--no-default-features`: 236 unit + 6 integration + 103 doc-tests = **345 passing** (did not compile in 1.1.0)
+- 56 criterion benchmarks
+- Clippy clean with `--all-features` and `--no-default-features` (`-D warnings`); `cargo audit` clean; `cargo deny` clean with no stray allowances
+- Builds verified: `thumbv7em-none-eabihf` (bare-metal `no_std`, with and without `soorat-compat`), `wasm32-unknown-unknown`, MSRV 1.100
+
 ## [1.1.0]
 
 ### Added

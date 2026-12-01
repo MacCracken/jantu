@@ -1,3 +1,4 @@
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Creature lifecycle stage.
@@ -47,10 +48,10 @@ pub enum LifeStage {
 #[must_use]
 #[inline]
 pub fn allometric_scale(body_mass_kg: f32, constant: f32, exponent: f32) -> f32 {
-    if body_mass_kg <= 0.0 {
+    if body_mass_kg.is_nan() || body_mass_kg <= 0.0 {
         return 0.0;
     }
-    constant * body_mass_kg.powf(exponent)
+    constant * math::powf(body_mass_kg, exponent)
 }
 
 /// Metabolic rate relative to body mass (Kleiber's law).

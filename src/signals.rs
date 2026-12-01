@@ -4,6 +4,7 @@
 //! signal detection, and receiver response. Signals have cost, range, and
 //! information content.
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Signal modality (communication channel).
@@ -173,7 +174,7 @@ pub fn detection_probability(
     let signal_intensity = signal_intensity.clamp(0.0, 1.0);
     let noise_level = noise_level.clamp(0.0, 1.0);
 
-    // Signal attenuates with distance (inverse square)
+    // Signal attenuates with distance (quadratic proximity falloff, zero at max_range)
     let normalized = distance / max_range;
     let attenuation = (1.0 - normalized) * (1.0 - normalized);
 
@@ -182,7 +183,7 @@ pub fn detection_probability(
     let snr = signal_strength / (noise_level + 0.01);
 
     // Sigmoid detection: 1 / (1 + exp(-k*(snr - threshold)))
-    let sigmoid = 1.0 / (1.0 + (-6.0 * (snr - 0.5)).exp());
+    let sigmoid = 1.0 / (1.0 + math::exp(-6.0 * (snr - 0.5)));
     sigmoid.clamp(0.0, 1.0)
 }
 

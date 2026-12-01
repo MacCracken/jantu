@@ -121,7 +121,7 @@ pub fn trait_pressure(own_trait: f32, opponent_trait: f32, selection_intensity: 
     let opponent_trait = opponent_trait.clamp(0.0, 1.0);
     let selection_intensity = selection_intensity.clamp(0.0, 1.0);
 
-    // Pressure increases when opponent is better; saturates via tanh-like curve
+    // Pressure increases linearly with the deficit when the opponent is better
     let deficit = (opponent_trait - own_trait).max(0.0);
     let raw_pressure = deficit * selection_intensity;
     // Diminishing returns as trait approaches maximum
@@ -197,6 +197,8 @@ pub fn functional_response_type2(prey_density: f32, attack_rate: f32, handling_t
     if prey_density <= 0.0 || attack_rate <= 0.0 {
         return 0.0;
     }
+    // Negative handling time would create a pole in the denominator.
+    let handling_time = handling_time.max(0.0);
     (attack_rate * prey_density) / (1.0 + attack_rate * handling_time * prey_density)
 }
 

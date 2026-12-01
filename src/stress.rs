@@ -9,6 +9,7 @@
 //! - **Chronic stress (allostatic load)**: slow-building, slow-decaying
 //!   cumulative damage from repeated/sustained stressors
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Stressor category.
@@ -97,14 +98,14 @@ impl StressState {
 
         // Acute stress decays exponentially (cortisol half-life model)
         let acute_rate = 0.1 * (0.5 + safety * 0.5);
-        self.acute *= (-acute_rate * dt).exp();
+        self.acute *= math::exp(-acute_rate * dt);
         if self.acute < 1e-6 {
             self.acute = 0.0;
         }
 
         // Chronic stress decays very slowly, only in safe conditions
         let chronic_rate = 0.005 * safety * self.resilience;
-        self.chronic *= (-chronic_rate * dt).exp();
+        self.chronic *= math::exp(-chronic_rate * dt);
         if self.chronic < 1e-6 {
             self.chronic = 0.0;
         }

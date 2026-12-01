@@ -11,10 +11,11 @@ Add jantu to your `Cargo.toml`:
 jantu = "1"
 ```
 
-For `no_std` environments (embedded, WASM), jantu works out of the box with no default features. Enable `std` only if you need the `logging` feature:
+For `no_std` environments (embedded, WASM), jantu works out of the box with no default features — it builds for bare-metal targets such as `thumbv7em-none-eabihf`. Without `std`, transcendental math (`exp`, `powf`, `cos`, …) goes through `libm`: portable and bit-identical across platforms, but slower. On hosted targets enable `std` to use the platform's float intrinsics — it is also required for the `logging` feature:
 
 ```toml
-jantu = { version = "1", features = ["std", "logging"] }
+jantu = { version = "1", features = ["std"] }             # fastest on hosted targets
+jantu = { version = "1", features = ["std", "logging"] }  # plus tracing-subscriber init
 ```
 
 ## Core Pattern: Drive-Based Behavior
@@ -152,6 +153,12 @@ assert_eq!(restored.instinct_type, InstinctType::Hunger);
 | `memory` | Spatial & social | `neophobia_modifier()`, `social_recognition()` |
 | `signals` | Communication | `signal_range()`, `detection_probability()` |
 | `genetics` | Inheritance | `crossover()`, `genome_fitness()` |
+| `foraging` | Optimal foraging | `should_pursue()`, `should_leave_patch()`, `vigilance_fraction()` |
+| `gametheory` | Contest strategies | `hawk_dove_ess()`, `producer_payoff()` |
+| `kin` | Kin selection | `hamiltons_rule()`, `should_alarm_call()` |
+| `landscape` | Landscape of fear | `perceived_risk()`, `net_habitat_value()` |
+| `bridge` | Cross-crate conversions | `temperature_to_activity_scale()`, `threat_to_alarm_intensity()` |
+| `integration::soorat` | Visualization data (feature `soorat-compat`) | `SwarmField::from_agents()` |
 
 ## Feature Flags
 
@@ -160,4 +167,5 @@ assert_eq!(restored.instinct_type, InstinctType::Hunger);
 | *(none)* | `no_std + alloc` — works everywhere including WASM |
 | `std` | Enables standard library (required for `logging`) |
 | `logging` | Tracing subscriber with `JANTU_LOG` env filter |
-| `personality` | Bhava personality system integration |
+| `soorat-compat` | Visualization data structures for soorat rendering (`integration::soorat`) |
+| `personality` | Deprecated no-op (bhava depends on jantu, not the reverse) |

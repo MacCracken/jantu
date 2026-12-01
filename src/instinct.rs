@@ -1,6 +1,10 @@
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Drive level (0.0 = sated, 1.0 = critical need).
+///
+/// Always within `[0, 1]`: construction, mutation, and deserialization all
+/// clamp, and NaN is mapped to `0.0`.
 ///
 /// ```
 /// use jantu::instinct::DriveLevel;
@@ -13,14 +17,27 @@ use serde::{Deserialize, Serialize};
 /// let clamped = DriveLevel::new(1.5);
 /// assert_eq!(clamped.value(), 1.0);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize)]
 pub struct DriveLevel(f32);
 
+impl<'de> Deserialize<'de> for DriveLevel {
+    /// Deserializes through [`DriveLevel::new`] so out-of-range or NaN values in
+    /// untrusted input cannot bypass the `[0, 1]` invariant. The wire format is
+    /// unchanged (a newtype struct around `f32`).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "DriveLevel")]
+        struct Raw(f32);
+        Raw::deserialize(deserializer).map(|Raw(v)| Self::new(v))
+    }
+}
+
 impl DriveLevel {
-    /// Create a new drive level, clamped to [0.0, 1.0].
+    /// Create a new drive level, clamped to [0.0, 1.0] (NaN becomes 0.0).
     #[must_use]
+    #[inline]
     pub fn new(value: f32) -> Self {
-        Self(value.clamp(0.0, 1.0))
+        Self(math::clamp01(value))
     }
     /// Get the raw drive value.
     #[must_use]
@@ -51,7 +68,7 @@ impl DriveLevel {
     /// assert!((drive.value() - 0.8).abs() < f32::EPSILON);
     /// ```
     pub fn increase(&mut self, amount: f32) {
-        self.0 = (self.0 + amount).clamp(0.0, 1.0);
+        self.0 = math::clamp01(self.0 + amount);
     }
 
     /// Decrease the drive level by `amount`, clamped to 0.0.
@@ -64,7 +81,7 @@ impl DriveLevel {
     /// assert!((drive.value() - 0.1).abs() < f32::EPSILON);
     /// ```
     pub fn decrease(&mut self, amount: f32) {
-        self.0 = (self.0 - amount).clamp(0.0, 1.0);
+        self.0 = math::clamp01(self.0 - amount);
     }
 }
 
@@ -336,6 +353,60 @@ mod tests {
         assert_eq!(i.instinct_type, i2.instinct_type);
         assert_eq!(i.drive, i2.drive);
         assert!((i.priority - i2.priority).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn drive_level_nan_becomes_zero() {
+        assert_eq!(DriveLevel::new(f32::NAN).value(), 0.0);
+        let mut d = DriveLevel::new(0.5);
+        d.increase(f32::NAN);
+        assert_eq!(d.value(), 0.0);
+        let mut d = DriveLevel::new(0.5);
+        d.increase(f32::INFINITY);
+        assert_eq!(d.value(), 1.0);
+    }
+
+    #[test]
+    fn drive_level_deserialize_clamps_untrusted_input() {
+        // Regression: derived Deserialize bypassed `new()`, so out-of-range
+        // values from untrusted input broke the [0, 1] invariant.
+        let d: DriveLevel = serde_json::from_str("5.0").unwrap();
+        assert_eq!(d.value(), 1.0);
+        let d: DriveLevel = serde_json::from_str("-3.5").unwrap();
+        assert_eq!(d.value(), 0.0);
+        // Wire format unchanged: a bare number.
+        assert_eq!(
+            serde_json::to_string(&DriveLevel::new(0.25)).unwrap(),
+            "0.25"
+        );
+        // Nested inside Instinct as well.
+        let i: Instinct =
+            serde_json::from_str(r#"{"instinct_type":"Fear","drive":9.0,"priority":0.1}"#).unwrap();
+        assert_eq!(i.drive.value(), 1.0);
+    }
+
+    #[test]
+    fn serde_roundtrip_priority_weights() {
+        let w = PriorityWeights {
+            fear: 3.0,
+            curiosity: 0.1,
+            ..PriorityWeights::default()
+        };
+        let json = serde_json::to_string(&w).unwrap();
+        let w2: PriorityWeights = serde_json::from_str(&json).unwrap();
+        for t in [
+            InstinctType::Hunger,
+            InstinctType::Thirst,
+            InstinctType::Fear,
+            InstinctType::Aggression,
+            InstinctType::Reproduction,
+            InstinctType::Nurturing,
+            InstinctType::Curiosity,
+            InstinctType::Social,
+            InstinctType::Rest,
+        ] {
+            assert_eq!(w.for_type(t), w2.for_type(t));
+        }
     }
 
     #[test]

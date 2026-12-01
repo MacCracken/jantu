@@ -1,3 +1,4 @@
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Pack hunting coordination phase.
@@ -39,12 +40,16 @@ pub enum HuntPhase {
 /// ```
 #[must_use]
 pub fn hunt_success_probability(pack_size: u32, prey_difficulty: f32) -> f32 {
-    // Sigmoid: more pack members → higher success, but diminishing returns
-    let size_factor = 1.0 - (-0.3 * pack_size as f32).exp();
-    (size_factor / (prey_difficulty + 0.01)).clamp(0.0, 0.95)
+    // Saturating exponential: more pack members → higher success, diminishing returns
+    let size_factor = 1.0 - math::exp(-0.3 * pack_size as f32);
+    // Negative difficulty would divide by ~0 or flip the sign.
+    (size_factor / (prey_difficulty.max(0.0) + 0.01)).clamp(0.0, 0.95)
 }
 
 /// Food share based on dominance hierarchy.
+///
+/// Each pack member `i` of `n` carries weight `i/n + 0.1`; a member's share is
+/// `(rank + 0.1) / Σ weights`. Constant time for any pack size.
 ///
 /// ```
 /// use jantu::pack::food_share;
@@ -58,10 +63,11 @@ pub fn food_share(rank: f32, pack_size: u32) -> f32 {
     if pack_size == 0 {
         return 0.0;
     }
-    // Higher rank gets disproportionately more
-    let total_weight: f32 = (0..pack_size)
-        .map(|i| i as f32 / pack_size as f32 + 0.1)
-        .sum();
+    // Higher rank gets disproportionately more.
+    // Σ_{i=0}^{n-1} (i/n + 0.1) = (n - 1)/2 + 0.1·n — closed form of the
+    // arithmetic series (previously an O(n) loop: ~4·10⁹ iterations at u32::MAX).
+    let n = pack_size as f32;
+    let total_weight = (n - 1.0) * 0.5 + 0.1 * n;
     (rank + 0.1) / total_weight
 }
 
@@ -110,5 +116,35 @@ mod tests {
     fn success_capped_at_95() {
         let prob = hunt_success_probability(100, 0.1);
         assert!(prob <= 0.95);
+    }
+
+    #[test]
+    fn negative_difficulty_does_not_blow_up() {
+        let p = hunt_success_probability(5, -0.01);
+        assert!((0.0..=0.95).contains(&p));
+        assert_eq!(p, hunt_success_probability(5, 0.0));
+    }
+
+    #[test]
+    fn food_share_closed_form_matches_series() {
+        // The O(1) closed form must agree with the original O(n) summation.
+        for n in 1..=500u32 {
+            let series: f32 = (0..n).map(|i| i as f32 / n as f32 + 0.1).sum();
+            for rank in [0.0, 0.3, 1.0] {
+                let expected = (rank + 0.1) / series;
+                let got = food_share(rank, n);
+                assert!(
+                    ((got - expected) / expected).abs() < 1e-4,
+                    "n={n} rank={rank}: got {got}, expected {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn food_share_huge_pack_is_constant_time_and_finite() {
+        let s = food_share(1.0, u32::MAX);
+        assert!(s.is_finite() && s > 0.0);
+        assert_eq!(food_share(0.5, 0), 0.0);
     }
 }

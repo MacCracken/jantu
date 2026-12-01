@@ -6,7 +6,7 @@
 
 - **Type**: Flat library crate
 - **License**: GPL-3.0
-- **MSRV**: 1.89
+- **MSRV**: 1.100
 - **Version**: CalVer (see VERSION file)
 
 ## Consumers

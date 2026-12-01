@@ -4,6 +4,7 @@
 //! foraging, movement, and habitat selection. Based on Laundré et al. (2001)
 //! landscape of fear framework and Brown et al. (1999) ecology of fear.
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Habitat type affecting perceived risk.
@@ -58,7 +59,7 @@ pub fn perceived_risk(predator_density: f32, cover: f32, distance_to_refuge: f32
     // Risk scales with predator density, inversely with cover,
     // and logarithmically with distance to refuge
     let exposure = 1.0 - cover * 0.8;
-    let refuge_penalty = (1.0 + distance_to_refuge).ln() * 0.3;
+    let refuge_penalty = math::ln_1p(distance_to_refuge) * 0.3;
     let base_risk = predator_density * exposure + refuge_penalty;
 
     // Sigmoid compression into [0, 1]
@@ -125,7 +126,7 @@ pub fn group_dilution(group_size: u32, predator_activity: f32) -> f32 {
 
     // Dilution: risk ~ 1/N; many-eyes: detection ~ sqrt(N)
     // Combined: individual risk ~ predator_activity / sqrt(N)
-    predator_activity / (group_size as f32).sqrt()
+    predator_activity / math::sqrt(group_size as f32)
 }
 
 /// Habitat quality adjusted for predation risk (net habitat value).

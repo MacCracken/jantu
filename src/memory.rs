@@ -1,9 +1,10 @@
 //! Spatial and social memory — recognition of locations, individuals, and threats.
 //!
 //! Models how creatures build and use spatial maps, recognize familiar individuals,
-//! and remember threat locations. Memory fades over time (power-law forgetting)
-//! and can be reinforced by repeated exposure.
+//! and remember threat locations. Memory fades over time (exponential forgetting,
+//! slowed by reinforcement) and can be reinforced by repeated exposure.
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Category of remembered information.
@@ -87,7 +88,7 @@ impl MemoryTrace {
         // Reinforcement-protected exponential decay (well-practiced memories persist)
         let reinforcement_protection = 1.0 / (1.0 + self.reinforcement_count as f32 * 0.2);
         let decay_rate = 0.01 * reinforcement_protection;
-        self.strength *= (-decay_rate * dt).exp();
+        self.strength *= math::exp(-decay_rate * dt);
         if self.strength < 1e-6 {
             self.strength = 0.0;
         }
@@ -178,9 +179,9 @@ pub fn social_recognition(encounters: u32, time_since_last: f32) -> f32 {
         return 0.0;
     }
     // Build up: asymptotic approach to 1.0 with more encounters
-    let buildup = 1.0 - (-0.3 * encounters as f32).exp();
+    let buildup = 1.0 - math::exp(-0.3 * encounters as f32);
     // Decay since last encounter
-    let decay = (-0.01 * time_since_last).exp();
+    let decay = math::exp(-0.01 * time_since_last.max(0.0));
     buildup * decay
 }
 

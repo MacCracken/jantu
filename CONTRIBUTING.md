@@ -9,7 +9,7 @@ Thank you for your interest in contributing to Jantu.
 git clone https://github.com/MacCracken/jantu.git
 cd jantu
 
-# Verify toolchain (stable, MSRV 1.89)
+# Verify toolchain (stable, MSRV 1.100)
 rustup show
 
 # Run the full check suite

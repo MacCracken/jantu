@@ -4,6 +4,7 @@
 //! Based on MacArthur & Pianka (1966) optimal diet, Charnov (1976)
 //! marginal value theorem, and Brown (1988) giving-up density.
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Prey item profitability for optimal diet selection.
@@ -141,7 +142,7 @@ pub fn vigilance_fraction(predation_risk: f32, hunger: f32, group_size: u32) -> 
     // Hunger suppresses vigilance (risk-prone when starving)
     let hunger_suppression = 1.0 - hunger * 0.6;
     // Group dilution: 1/sqrt(N) scaling (many-eyes hypothesis)
-    let group_dilution = 1.0 / (group_size as f32).sqrt();
+    let group_dilution = 1.0 / math::sqrt(group_size as f32);
 
     (base * hunger_suppression * group_dilution).clamp(0.0, 1.0)
 }

@@ -25,6 +25,12 @@ Provides instinct modeling, survival drives, territorial behavior, social hierar
 | `memory` | Spatial and social memory: reinforcement-protected forgetting, neophobia, recognition |
 | `signals` | Communication signals: modality-specific range, detection probability, honest signaling costs |
 | `genetics` | Heritable behavior: polygenic traits, phenotype expression, crossover, genome fitness |
+| `foraging` | Optimal foraging: diet choice, marginal value theorem, giving-up density, vigilance |
+| `gametheory` | Evolutionary game theory: hawk-dove ESS, bourgeois, war of attrition, producer-scrounger |
+| `kin` | Kin selection: Hamilton's rule, relatedness coefficients, inclusive fitness, alarm calling |
+| `landscape` | Landscape of fear: perceived risk, fear-foraging tradeoff, group dilution, habitat value |
+| `bridge` | Primitive-value bridges to raasta, vanaspati, badal, and garjan |
+| `integration::soorat` | Visualization data for soorat: agents, territories, migration paths, social graph, swarm field (feature `soorat-compat`) |
 
 ## Usage
 
@@ -61,13 +67,19 @@ let response = select_threat_response(
 | *(none)* | yes | `no_std + alloc` — works on embedded targets and WASM |
 | `std` | no | Enables standard library (required for `logging`) |
 | `logging` | no | Tracing subscriber with `JANTU_LOG` env-filter |
-| `personality` | no | [bhava](https://github.com/MacCracken/bhava) personality integration |
+| `soorat-compat` | no | Visualization data structures for soorat rendering |
+| `personality` | no | Deprecated no-op, kept for compatibility ([bhava](https://github.com/MacCracken/bhava) depends on jantu via its `instinct` feature) |
 
 ### Platform Support
 
 - Native (all tier 1 targets)
-- `wasm32-unknown-unknown` (verified)
-- `no_std` environments with `alloc`
+- `wasm32-unknown-unknown` (verified in CI)
+- `no_std` environments with `alloc` — verified on bare metal (`thumbv7em-none-eabihf`) in CI
+- MSRV: Rust 1.100 (edition 2024)
+
+Float math: with `std`, jantu uses the platform's float intrinsics (fastest). Without `std`, it
+falls back to [`libm`](https://crates.io/crates/libm) — portable and bit-identical across platforms,
+but slower for `exp`/`powf`. **On hosted targets, enable `std` for best performance.**
 
 ## Consumers
 

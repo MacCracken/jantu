@@ -19,10 +19,27 @@
 //! - `bhava::contagion` → jantu emotional contagion (pack behavior)
 //! - `bhava::flow` → jantu predatory focus (hunting state)
 //! - `bhava::energy` → jantu foraging/resting cycles
+//!
+//! ## Features
+//!
+//! | Feature | Description |
+//! |---------|-------------|
+//! | *(none)* | `no_std + alloc` — embedded targets and WASM |
+//! | `std` | Standard library support (implied by `logging`) |
+//! | `logging` | `tracing-subscriber` initialization with `JANTU_LOG` env-filter |
+//! | `soorat-compat` | Visualization data structures for soorat rendering |
+//! | `personality` | Deprecated no-op, retained for compatibility |
+//!
+//! Float math: with `std`, jantu uses the platform's float intrinsics (fastest).
+//! Without it, transcendental functions fall back to `libm` — portable and
+//! bit-identical on every platform, but slower (notably `powf`). Hosted
+//! consumers that care about throughput should enable `std`.
 
-#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![warn(missing_docs)]
 extern crate alloc;
+
+mod math;
 
 /// Cross-crate bridges — primitive-value conversions from other AGNOS science crates.
 pub mod bridge;

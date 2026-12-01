@@ -6,6 +6,7 @@
 //! Uses sinusoidal oscillators anchored to a 24-hour cycle (or custom period
 //! for non-Earth environments).
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Activity pattern classification.
@@ -74,7 +75,7 @@ impl CircadianClock {
         if self.pattern == ActivityPattern::Cathemeral {
             return 1.0;
         }
-        if self.period_hours <= 0.0 {
+        if !(self.period_hours.is_finite() && self.period_hours > 0.0) {
             return 1.0;
         }
 
@@ -82,11 +83,11 @@ impl CircadianClock {
 
         let raw = match self.pattern {
             // Diurnal: peak at noon (hour 12 with default phase)
-            ActivityPattern::Diurnal => (phase - core::f32::consts::PI).cos(),
+            ActivityPattern::Diurnal => math::cos(phase - core::f32::consts::PI),
             // Nocturnal: peak at midnight (inverted diurnal)
-            ActivityPattern::Nocturnal => -(phase - core::f32::consts::PI).cos(),
+            ActivityPattern::Nocturnal => -math::cos(phase - core::f32::consts::PI),
             // Crepuscular: peaks at dawn (hour 6) and dusk (hour 18)
-            ActivityPattern::Crepuscular => -(2.0 * phase).cos(),
+            ActivityPattern::Crepuscular => -math::cos(2.0 * phase),
             // Cathemeral handled by early return above; future variants default to flat
             _ => return 1.0,
         };
@@ -143,20 +144,33 @@ pub fn zeitgeber_correction(
     period: f32,
     entrainment_rate: f32,
 ) -> f32 {
-    if period <= 0.0 {
+    if !(period.is_finite() && period > 0.0) {
         return 0.0;
     }
     let entrainment_rate = entrainment_rate.clamp(0.0, 1.0);
 
-    // Shortest path around the cycle
-    let mut diff = light_phase - current_phase;
+    // Shortest signed path around the cycle, in [-period/2, period/2).
     let half = period * 0.5;
-    if diff > half {
+    let mut diff = light_phase - current_phase;
+    // Fast path: phases already within one cycle need at most one wrap.
+    if diff >= half {
         diff -= period;
     } else if diff < -half {
         diff += period;
     }
+    // Un-normalized phases (e.g. cumulative hours since simulation start) can
+    // still be out of range: do the full modular reduction.
+    if diff < -half || diff >= half {
+        diff = rem_euclid(diff + half, period) - half;
+    }
     diff * entrainment_rate
+}
+
+/// Euclidean remainder for `f32` (`f32::rem_euclid` is std-only).
+#[inline]
+fn rem_euclid(x: f32, m: f32) -> f32 {
+    let r = x % m;
+    if r < 0.0 { r + m } else { r }
 }
 
 #[cfg(test)]
@@ -247,6 +261,36 @@ mod tests {
             correction > 0.0 && correction < 5.0,
             "should take short path: {correction}"
         );
+    }
+
+    #[test]
+    fn zeitgeber_wraps_unnormalized_phases() {
+        // Regression: a single ±period wrap left diffs > 1.5 periods un-wrapped.
+        // Cumulative hours: clock at 0, light at 50 (= 2h ahead modulo 24).
+        let c = zeitgeber_correction(0.0, 50.0, 24.0, 1.0);
+        assert!((c - 2.0).abs() < 1e-4, "expected +2h, got {c}");
+        let c = zeitgeber_correction(50.0, 0.0, 24.0, 1.0);
+        assert!((c + 2.0).abs() < 1e-4, "expected -2h, got {c}");
+        let c = zeitgeber_correction(1000.0, 1.0, 24.0, 1.0); // 1000 ≡ 16 (mod 24)
+        assert!((c - 9.0).abs() < 1e-3, "expected +9h, got {c}");
+    }
+
+    #[test]
+    fn zeitgeber_correction_bounded_by_half_period() {
+        for i in 0..200 {
+            let light = i as f32 * 0.73;
+            let c = zeitgeber_correction(3.0, light, 24.0, 1.0);
+            assert!((-12.0..=12.0).contains(&c), "light={light} c={c}");
+        }
+    }
+
+    #[test]
+    fn non_finite_period_safe() {
+        assert_eq!(zeitgeber_correction(0.0, 1.0, f32::NAN, 0.5), 0.0);
+        assert_eq!(zeitgeber_correction(0.0, 1.0, f32::INFINITY, 0.5), 0.0);
+        let mut clock = CircadianClock::new(ActivityPattern::Diurnal);
+        clock.period_hours = f32::NAN;
+        assert_eq!(clock.activity_level(12.0), 1.0);
     }
 
     #[test]

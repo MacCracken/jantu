@@ -1,10 +1,19 @@
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
+use jantu::bridge::{
+    locomotion_to_footstep_params, precipitation_to_shelter_urgency, temperature_to_activity_scale,
+};
 use jantu::circadian::{ActivityPattern, CircadianClock, zeitgeber_correction};
 use jantu::coevolution::{functional_response_type2, trait_pressure};
 use jantu::contagion::{EmotionalState, aggregate_pressure, emotional_influence};
+use jantu::foraging::{PreyItem, giving_up_density, should_pursue, vigilance_fraction};
+use jantu::gametheory::{hawk_dove_ess, producer_payoff, war_of_attrition_duration};
 use jantu::genetics::{BehavioralGenome, crossover, genome_fitness};
 use jantu::habituation::{HabituationParams, StimulusResponse};
 use jantu::instinct::{DriveLevel, Instinct, InstinctType, dominant_instinct};
+use jantu::kin::{hamiltons_rule, should_alarm_call};
+use jantu::landscape::{fear_foraging_efficiency, group_dilution, perceived_risk};
 use jantu::lifecycle::{basal_metabolic_rate, estimated_lifespan_years, heart_rate_bpm};
 use jantu::mating::{FitnessTraits, display_cost, mate_acceptance, selection_pressure};
 use jantu::memory::{MemoryTrace, MemoryType, social_recognition};
@@ -101,6 +110,10 @@ fn bench_pack(c: &mut Criterion) {
 
     group.bench_function("food_share", |b| {
         b.iter(|| food_share(black_box(0.8), black_box(10)));
+    });
+
+    group.bench_function("food_share_10000", |b| {
+        b.iter(|| food_share(black_box(0.8), black_box(10_000)));
     });
 
     group.finish();
@@ -369,6 +382,133 @@ fn bench_coevolution(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_foraging(c: &mut Criterion) {
+    let mut group = c.benchmark_group("foraging");
+    let prey = PreyItem {
+        energy: 120.0,
+        handling_time: 4.0,
+    };
+
+    group.bench_function("should_pursue", |b| {
+        b.iter(|| should_pursue(black_box(&prey), black_box(25.0)));
+    });
+
+    group.bench_function("giving_up_density", |b| {
+        b.iter(|| giving_up_density(black_box(0.4), black_box(0.2), black_box(1.0)));
+    });
+
+    group.bench_function("vigilance_fraction", |b| {
+        b.iter(|| vigilance_fraction(black_box(0.6), black_box(0.3), black_box(12)));
+    });
+
+    group.finish();
+}
+
+fn bench_gametheory(c: &mut Criterion) {
+    let mut group = c.benchmark_group("gametheory");
+
+    group.bench_function("hawk_dove_ess", |b| {
+        b.iter(|| hawk_dove_ess(black_box(2.0), black_box(5.0)));
+    });
+
+    group.bench_function("war_of_attrition_duration", |b| {
+        b.iter(|| war_of_attrition_duration(black_box(10.0), black_box(0.7), black_box(0.4)));
+    });
+
+    group.bench_function("producer_payoff", |b| {
+        b.iter(|| producer_payoff(black_box(0.6), black_box(20), black_box(0.4)));
+    });
+
+    group.finish();
+}
+
+fn bench_kin(c: &mut Criterion) {
+    let mut group = c.benchmark_group("kin");
+
+    group.bench_function("hamiltons_rule", |b| {
+        b.iter(|| hamiltons_rule(black_box(0.5), black_box(3.0), black_box(1.0)));
+    });
+
+    group.bench_function("should_alarm_call", |b| {
+        b.iter(|| should_alarm_call(black_box(0.5), black_box(8), black_box(0.3), black_box(0.6)));
+    });
+
+    group.finish();
+}
+
+fn bench_landscape(c: &mut Criterion) {
+    let mut group = c.benchmark_group("landscape");
+
+    group.bench_function("perceived_risk", |b| {
+        b.iter(|| perceived_risk(black_box(0.8), black_box(0.4), black_box(25.0)));
+    });
+
+    group.bench_function("fear_foraging_efficiency", |b| {
+        b.iter(|| fear_foraging_efficiency(black_box(0.6), black_box(0.7)));
+    });
+
+    group.bench_function("group_dilution", |b| {
+        b.iter(|| group_dilution(black_box(16), black_box(0.5)));
+    });
+
+    group.finish();
+}
+
+fn bench_bridge(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bridge");
+
+    group.bench_function("temperature_to_activity_scale", |b| {
+        b.iter(|| temperature_to_activity_scale(black_box(18.0)));
+    });
+
+    group.bench_function("precipitation_to_shelter_urgency", |b| {
+        b.iter(|| precipitation_to_shelter_urgency(black_box(7.5)));
+    });
+
+    group.bench_function("locomotion_to_footstep_params", |b| {
+        b.iter(|| locomotion_to_footstep_params(black_box(3.0), black_box(1.2)));
+    });
+
+    group.finish();
+}
+
+#[cfg(feature = "soorat-compat")]
+fn bench_soorat(c: &mut Criterion) {
+    use jantu::integration::soorat::SwarmField;
+
+    let mut group = c.benchmark_group("soorat");
+    // 1000 agents on a 64×64 grid, deterministic spread without an RNG.
+    let positions: Vec<[f32; 2]> = (0..1000)
+        .map(|i| {
+            let t = i as f32;
+            [(t * 7.31) % 128.0, (t * 3.17) % 128.0]
+        })
+        .collect();
+    let velocities: Vec<[f32; 2]> = (0..1000)
+        .map(|i| {
+            let t = i as f32 * 0.1;
+            [t.sin(), t.cos()]
+        })
+        .collect();
+
+    group.bench_function("swarm_field_1000_agents_64x64", |b| {
+        b.iter(|| {
+            SwarmField::from_agents(
+                black_box(&positions),
+                black_box(&velocities),
+                [0.0, 0.0],
+                [128.0, 128.0],
+                2.0,
+            )
+        });
+    });
+
+    group.finish();
+}
+
+#[cfg(not(feature = "soorat-compat"))]
+fn bench_soorat(_: &mut Criterion) {}
+
 criterion_group!(
     benches,
     bench_instinct,
@@ -387,6 +527,12 @@ criterion_group!(
     bench_stress,
     bench_memory,
     bench_signals,
-    bench_genetics
+    bench_genetics,
+    bench_foraging,
+    bench_gametheory,
+    bench_kin,
+    bench_landscape,
+    bench_bridge,
+    bench_soorat
 );
 criterion_main!(benches);

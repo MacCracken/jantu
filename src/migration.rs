@@ -4,6 +4,7 @@
 //! and the energetic costs of long-distance movement. Supports both
 //! obligate (hardwired) and facultative (condition-dependent) migration.
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Migration strategy classification.
@@ -114,6 +115,10 @@ pub enum NavigationMethod {
 /// - `strategy`: the creature's migration strategy
 ///
 /// Returns a migration drive (0.0-1.0) where higher = stronger urge to migrate.
+///
+/// Seasonal strategies (obligate, partial) peak at the equinox migration
+/// windows — spring (day ~91) and autumn (day ~274) — and bottom out at the
+/// solstices (days 0 and ~182), when breeding or wintering grounds are occupied.
 #[must_use]
 pub fn migratory_urge(
     day_of_year: u16,
@@ -127,11 +132,8 @@ pub fn migratory_urge(
     match strategy {
         MigrationStrategy::Sedentary => 0.0,
         MigrationStrategy::Obligate => {
-            // Pure photoperiod response: peaks in autumn (day ~270) and spring (day ~90)
-            let phase = core::f32::consts::TAU * day_of_year as f32 / 365.0;
-            // Two peaks per year (outbound and return)
-            let seasonal = (2.0 * phase).cos().abs();
-            seasonal * 0.8 + 0.2 // never fully zero for obligate
+            // Pure photoperiod response, never fully zero for obligate migrants
+            seasonal_pulse(day_of_year) * 0.8 + 0.2
         }
         MigrationStrategy::Facultative => {
             // Condition-dependent: low food + cold → migrate
@@ -141,8 +143,7 @@ pub fn migratory_urge(
         }
         MigrationStrategy::Partial => {
             // Blend of obligate and facultative
-            let phase = core::f32::consts::TAU * day_of_year as f32 / 365.0;
-            let seasonal = (2.0 * phase).cos().abs() * 0.4;
+            let seasonal = seasonal_pulse(day_of_year) * 0.4;
             let condition = (1.0 - food_availability) * 0.3 + (1.0 - temperature) * 0.3;
             (seasonal + condition).clamp(0.0, 1.0)
         }
@@ -151,6 +152,16 @@ pub fn migratory_urge(
             (1.0 - food_availability).clamp(0.0, 1.0)
         }
     }
+}
+
+/// Photoperiod migration pulse in `[0, 1]`: exactly two peaks per year.
+///
+/// `|sin(2π·day/365)|` peaks at day ~91 (spring passage) and ~274 (autumn
+/// passage), and is zero at the solstices (days 0 and ~182).
+#[inline]
+fn seasonal_pulse(day_of_year: u16) -> f32 {
+    let phase = core::f32::consts::TAU * day_of_year as f32 / 365.0;
+    math::sin(phase).abs()
 }
 
 /// Compute the energetic cost of migration per unit distance.
@@ -170,13 +181,13 @@ pub fn migratory_urge(
 /// ```
 #[must_use]
 pub fn migration_energy_cost(body_mass_kg: f32, flight_capable: bool, headwind: f32) -> f32 {
-    if body_mass_kg <= 0.0 {
+    if body_mass_kg.is_nan() || body_mass_kg <= 0.0 {
         return 0.0;
     }
     let headwind = headwind.clamp(0.0, 1.0);
 
     // Larger animals: lower per-kg cost (scaling ~M^0.7 / M = M^-0.3)
-    let base_cost = body_mass_kg.powf(-0.3);
+    let base_cost = math::powf(body_mass_kg, -0.3);
 
     // Flight reduces cost by ~60% compared to terrestrial locomotion
     let locomotion = if flight_capable { 0.4 } else { 1.0 };
@@ -327,5 +338,38 @@ mod tests {
             let n2: NavigationMethod = serde_json::from_str(&json).unwrap();
             assert_eq!(n, n2);
         }
+    }
+
+    #[test]
+    fn obligate_peaks_at_equinox_passages_not_solstices() {
+        let urge = |d| migratory_urge(d, 0.5, 0.5, MigrationStrategy::Obligate);
+        // Spring (~91) and autumn (~274) passages are the two maxima.
+        assert!((urge(91) - 1.0).abs() < 1e-3, "spring peak: {}", urge(91));
+        assert!((urge(274) - 1.0).abs() < 1e-3, "autumn peak: {}", urge(274));
+        // Solstices are the minima (only the 0.2 obligate floor remains).
+        assert!((urge(0) - 0.2).abs() < 1e-3, "winter solstice: {}", urge(0));
+        assert!(
+            (urge(182) - 0.2).abs() < 0.01,
+            "summer solstice: {}",
+            urge(182)
+        );
+        // Exactly two local maxima across the year.
+        let peaks = (1..365u16)
+            .filter(|&d| urge(d) > urge(d - 1) && urge(d) >= urge(d + 1))
+            .count();
+        assert_eq!(peaks, 2);
+    }
+
+    #[test]
+    fn partial_seasonal_component_peaks_at_passages() {
+        let urge = |d| migratory_urge(d, 1.0, 1.0, MigrationStrategy::Partial);
+        assert!(urge(91) > urge(0));
+        assert!(urge(274) > urge(182));
+    }
+
+    #[test]
+    fn energy_cost_rejects_nan_mass() {
+        assert_eq!(migration_energy_cost(f32::NAN, true, 0.0), 0.0);
+        assert_eq!(migration_energy_cost(-1.0, false, 0.0), 0.0);
     }
 }

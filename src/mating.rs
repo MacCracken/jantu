@@ -4,6 +4,7 @@
 //! Based on Zahavi's handicap principle, Fisher's runaway selection,
 //! and good-genes theory.
 
+use crate::math;
 use serde::{Deserialize, Serialize};
 
 /// Mating system classification.
@@ -125,7 +126,7 @@ pub fn mate_acceptance(candidate: &FitnessTraits, chooser_threshold: f32, compet
     let threshold = chooser_threshold.clamp(0.0, 1.0);
 
     // More competition raises the effective threshold
-    let competition_factor = 1.0 + (competition as f32).ln_1p() * 0.15;
+    let competition_factor = 1.0 + math::ln_1p(competition as f32) * 0.15;
     let effective_threshold = (threshold * competition_factor).clamp(0.0, 1.0);
 
     if attractiveness < effective_threshold {
@@ -184,7 +185,7 @@ pub fn selection_pressure(operational_sex_ratio: f32) -> f32 {
         return 1.0;
     }
     // Logarithmic scaling: pressure increases with imbalance but with diminishing returns
-    1.0 + operational_sex_ratio.ln_1p() * 0.5
+    1.0 + math::ln_1p(operational_sex_ratio) * 0.5
 }
 
 #[cfg(test)]

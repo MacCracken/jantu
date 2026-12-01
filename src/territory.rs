@@ -47,8 +47,8 @@ impl TerritoryMark {
 /// ```
 #[must_use]
 pub fn territorial_response(own_strength: f32, intruder_strength: f32, aggression: f32) -> f32 {
-    // Returns aggression modifier (>1.0 = more aggressive, <1.0 = retreat)
-    let dominance = own_strength / (intruder_strength + 0.01);
+    // Strengths are non-negative; a negative intruder strength would divide by ~0.
+    let dominance = own_strength.max(0.0) / (intruder_strength.max(0.0) + 0.01);
     dominance * aggression
 }
 

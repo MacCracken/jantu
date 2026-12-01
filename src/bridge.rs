@@ -3,6 +3,8 @@
 //!
 //! Always available — takes primitive values (f32/f64), no science crate deps.
 
+use crate::math;
+
 // ── Raasta bridges (navigation) ────────────────────────────────────────────
 
 /// Convert creature position and target to a pathfinding request vector `[dx, dy, dz]`.
@@ -27,7 +29,7 @@ pub fn group_spread_to_arrival_radius(spread_m: f32, group_size: u32) -> f32 {
     if group_size == 0 {
         return 0.0;
     }
-    spread_m * (group_size as f32).sqrt()
+    spread_m * math::sqrt(group_size as f32)
 }
 
 // ── Vanaspati bridges (botany) ─────────────────────────────────────────────
@@ -47,7 +49,8 @@ pub fn canopy_to_concealment(canopy_density: f32) -> f32 {
 #[must_use]
 #[inline]
 pub fn food_to_foraging_weight(food_availability: f32) -> f32 {
-    food_availability.clamp(0.0, 1.0).powi(2) // quadratic — marginal food less attractive
+    let f = food_availability.clamp(0.0, 1.0);
+    f * f // quadratic — marginal food less attractive
 }
 
 // ── Badal bridges (weather) ────────────────────────────────────────────────
@@ -65,7 +68,7 @@ pub fn temperature_to_activity_scale(temperature_celsius: f32) -> f32 {
     let optimal = 22.0_f32;
     let sigma = 15.0_f32;
     let diff = temperature_celsius - optimal;
-    (-(diff * diff) / (2.0 * sigma * sigma)).exp()
+    math::exp(-(diff * diff) / (2.0 * sigma * sigma))
 }
 
 /// Convert precipitation rate (mm/hr) to shelter-seeking urgency (0.0–1.0).
@@ -97,7 +100,7 @@ pub fn locomotion_to_footstep_params(speed_ms: f32, body_size_m: f32) -> (f32, f
     } else {
         0.0
     };
-    // Impact force scales with mass ∝ size³, normalized
+    // Impact intensity: linear size proxy, normalized so 2 m bodies saturate at 1.0
     let impact = (body_size_m / 2.0).clamp(0.0, 1.0);
     (step_rate, impact)
 }
@@ -108,7 +111,7 @@ pub fn locomotion_to_footstep_params(speed_ms: f32, body_size_m: f32) -> (f32, f
 #[must_use]
 #[inline]
 pub fn threat_to_alarm_intensity(threat_level: f32) -> f32 {
-    // Exponential response — small threats barely audible, high threats very loud
+    // Quadratic response — small threats barely audible, high threats very loud
     let t = threat_level.clamp(0.0, 1.0);
     t * t
 }
