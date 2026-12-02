@@ -1,0 +1,244 @@
+# jantu — src/error.cyr: Rust 1.2.0's error tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# error.rs's `error_display` and `implements_core_error` and JantuError's doc test run here as they are written; its
+# `serde_roundtrip_jantu_error` ports with the JSON codec at M1 part 3. tests/golden/error.tsv holds their cases among
+# its 711 rows. Beside them: every code's name and message (ADR 002 row 2), the record's equality, the exact Display
+# and Debug texts, the writers' contract on a buffer too small, and Rust's `{:?}` of a str.
+
+include "src/ucd.cyr"
+include "src/error.cyr"
+
+var _tx_hdr[24];
+var _tx_buf[512];
+
+# An empty builder over a 512-byte buffer, which every text below fits.
+fn _tx() {
+    return jnt_sb_on(&_tx_hdr, &_tx_buf, 512);
+}
+
+# 1 when the text in builder sb contains the C string `needle` (Rust's `str::contains`).
+fn _tx_has(sb, needle) {
+    var n = strlen(needle);
+    var len = load64(sb + 8);
+    var k = 0;
+    while (k + n <= len) {
+        if (memeq(load64(sb) + k, needle, n) == 1) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+
+# 1 when the text in builder sb is the C string `want`.
+fn _tx_is(sb, want) {
+    var n = strlen(want);
+    if (load64(sb + 8) != n) { return 0; }
+    return memeq(load64(sb), want, n);
+}
+
+# Fills *e with `code` and the C string `text`.
+fn _err(e: *JntError, code, text) {
+    jnt_error_new(e, code, text, strlen(text));
+    return 0;
+}
+
+# Rust's `error_display`: InvalidBehavior("unknown instinct")'s text contains the message.
+# rust src/error.rs: error_display
+fn error_display() {
+    test_group("error: error_display");
+    var e: JntError;
+    _err(&e, JNT_ERR_INVALID_BEHAVIOR, "unknown instinct");
+    var sb = _tx();
+    jnt_error_display(sb, &e);
+    assert_eq(_tx_has(sb, "unknown instinct"), 1, "to_string() contains the message");
+    assert_eq(_tx_is(sb, "invalid behavior: unknown instinct"), 1, "the whole text is thiserror's");
+    return 0;
+}
+
+# JantuError's doc example: InvalidDrive("negative hunger")'s text contains the message.
+# rust src/error.rs: doc JantuError
+fn doc_jantu_error() {
+    test_group("error: the JantuError doc example");
+    var e: JntError;
+    _err(&e, JNT_ERR_INVALID_DRIVE, "negative hunger");
+    var sb = _tx();
+    jnt_error_display(sb, &e);
+    assert_eq(_tx_has(sb, "negative hunger"), 1, "err.to_string().contains(\"negative hunger\")");
+    return 0;
+}
+
+# Rust's `implements_core_error` asserts at compile time that JantuError is a `core::error::Error`: Display plus
+# Debug. The Cyrius form: every variant's code has its name and message, and both writers give its text.
+# rust src/error.rs: implements_core_error
+fn implements_core_error() {
+    test_group("error: implements_core_error");
+    var code = JNT_ERR_INVALID_BEHAVIOR;
+    while (code <= JNT_ERR_COMPUTATION_ERROR) {
+        var e: JntError;
+        _err(&e, code, "x");
+        assert(strlen(jnt_error_name(code)) > 0, "the variant has a name");
+        assert_eq(memeq(jnt_error_name(code), "Unknown", 8), 0, "the name is the variant's");
+        var sb = _tx();
+        assert(jnt_error_display(sb, &e) > 3, "Display writes the message and the text");
+        var sb2 = _tx();
+        assert(jnt_error_debug(sb2, &e, 0) > 3, "Debug writes the variant and the text");
+        code = code + 1;
+    }
+    return 0;
+}
+
+# The codes are D7's, in JantuError's variant order, then the Cyrius-only ones; each has its name and message, and a
+# value that is no code reads as Unknown.
+fn error_codes() {
+    test_group("error: the codes, names and messages");
+    assert_eq(JNT_ERR_NONE, 0, "NONE is 0");
+    assert_eq(JNT_ERR_INVALID_BEHAVIOR, 1, "InvalidBehavior is 1");
+    assert_eq(JNT_ERR_INVALID_DRIVE, 2, "InvalidDrive is 2");
+    assert_eq(JNT_ERR_INVALID_SOCIAL_STATE, 3, "InvalidSocialState is 3");
+    assert_eq(JNT_ERR_COMPUTATION_ERROR, 4, "ComputationError is 4");
+    assert_eq(JNT_ERR_OUT_OF_MEMORY, 5, "OutOfMemory is 5");
+    assert_eq(JNT_ERR_DESERIALIZE, 6, "Deserialize is 6");
+    assert_eq(JNT_ERR_BUFFER_TOO_SMALL, 7, "BufferTooSmall is 7");
+    assert_eq(JNT_ERR_COUNT, 8, "eight codes");
+    assert_eq(memeq(jnt_error_name(JNT_ERR_INVALID_SOCIAL_STATE), "InvalidSocialState", 19), 1, "a variant's name");
+    assert_eq(memeq(jnt_error_name(JNT_ERR_DESERIALIZE), "Deserialize", 12), 1, "a Cyrius-only name");
+    assert_eq(memeq(jnt_error_name(JNT_ERR_NONE), "None", 5), 1, "NONE's name");
+    assert_eq(memeq(jnt_error_name(99), "Unknown", 8), 1, "no code: Unknown");
+    assert_eq(memeq(jnt_error_name(0 - 1), "Unknown", 8), 1, "a negative value: Unknown");
+    assert_eq(memeq(jnt_error_message(JNT_ERR_COMPUTATION_ERROR), "computation error", 18), 1, "a message");
+    assert_eq(memeq(jnt_error_message(JNT_ERR_NONE), "no error", 9), 1, "NONE's message");
+    assert_eq(memeq(jnt_error_message(99), "unknown error", 14), 1, "no code's message");
+    var c = 0;
+    while (c < JNT_ERR_COUNT) {
+        assert_eq(memeq(jnt_error_name(c), "Unknown", 8), 0, "every code has a name of its own");
+        assert_eq(memeq(jnt_error_message(c), "unknown error", 14), 0, "every code has a message of its own");
+        c = c + 1;
+    }
+    return 0;
+}
+
+# JntError's value: a null text or a negative length is the empty text; equality is the derived PartialEq's (the same
+# variant and the same text, byte for byte).
+fn error_value() {
+    test_group("error: the JntError record and its equality");
+    var a: JntError;
+    var b: JntError;
+    jnt_error_new(&a, JNT_ERR_INVALID_DRIVE, 0, 5);
+    assert_eq(a.len, 0, "a null text is empty");
+    jnt_error_new(&b, JNT_ERR_INVALID_DRIVE, "abc", 0 - 2);
+    assert_eq(b.len, 0, "a negative length is empty");
+    assert_eq(jnt_error_eq(&a, &b), 1, "two empty texts of one variant are equal");
+    _err(&a, JNT_ERR_INVALID_DRIVE, "b");
+    _err(&b, JNT_ERR_INVALID_DRIVE, "b");
+    assert_eq(jnt_error_eq(&a, &b), 1, "InvalidDrive(\"b\") == InvalidDrive(\"b\")");
+    var buf[4];
+    store8(&buf, 98);
+    jnt_error_new(&b, JNT_ERR_INVALID_DRIVE, &buf, 1);
+    assert_eq(jnt_error_eq(&a, &b), 1, "equal texts in different storage are equal");
+    _err(&b, JNT_ERR_INVALID_BEHAVIOR, "b");
+    assert_eq(jnt_error_eq(&a, &b), 0, "another variant differs");
+    _err(&b, JNT_ERR_INVALID_DRIVE, "c");
+    assert_eq(jnt_error_eq(&a, &b), 0, "another text differs");
+    _err(&b, JNT_ERR_INVALID_DRIVE, "bb");
+    assert_eq(jnt_error_eq(&a, &b), 0, "a longer text differs");
+    return 0;
+}
+
+# The exact Display and Debug texts: thiserror's, and the derived Debug's `{:?}` and `{:#?}` with the text as a str's
+# Debug.
+fn error_texts() {
+    test_group("error: Display and Debug texts");
+    var e: JntError;
+    _err(&e, JNT_ERR_INVALID_SOCIAL_STATE, "say \"hi\"\n");
+    var sb = _tx();
+    var n = jnt_error_display(sb, &e);
+    assert_eq(_tx_is(sb, "invalid social state: say \"hi\"\n"), 1, "Display writes the text as it is");
+    assert_eq(n, load64(sb + 8), "Display returns its length");
+    sb = _tx();
+    n = jnt_error_debug(sb, &e, 0);
+    assert_eq(_tx_is(sb, "InvalidSocialState(\"say \\\"hi\\\"\\n\")"), 1, "{:?} escapes the text");
+    assert_eq(n, load64(sb + 8), "Debug returns its length");
+    sb = _tx();
+    jnt_error_debug(sb, &e, 1);
+    assert_eq(_tx_is(sb, "InvalidSocialState(\n    \"say \\\"hi\\\"\\n\",\n)"), 1, "{:#?}: one field a line");
+    _err(&e, JNT_ERR_COMPUTATION_ERROR, "");
+    sb = _tx();
+    jnt_error_display(sb, &e);
+    assert_eq(_tx_is(sb, "computation error: "), 1, "an empty text keeps the separator, as thiserror's");
+    sb = _tx();
+    jnt_error_debug(sb, &e, 0);
+    assert_eq(_tx_is(sb, "ComputationError(\"\")"), 1, "an empty text's Debug");
+    var bad[4];
+    store8(&bad, 97);
+    store8(&bad + 1, 128);
+    store8(&bad + 2, 98);
+    jnt_error_new(&e, JNT_ERR_INVALID_DRIVE, &bad, 3);
+    sb = _tx();
+    jnt_error_display(sb, &e);
+    assert_eq(_tx_is(sb, "invalid drive: a\xEF\xBF\xBDb"), 1, "an ill-formed byte reads as U+FFFD");
+    return 0;
+}
+
+# The writers' contract: on a buffer too small, the text is cut at the capacity, nothing is written past it, and the
+# return is the whole text's length, so a caller can tell.
+fn writer_contract() {
+    test_group("error: a buffer too small");
+    var e: JntError;
+    _err(&e, JNT_ERR_INVALID_DRIVE, "negative hunger");
+    var hdr[24];
+    var buf[16];
+    var k = 0;
+    while (k < 16) {
+        store8(&buf + k, 33);
+        k = k + 1;
+    }
+    var sb = jnt_sb_on(&hdr, &buf, 8);
+    var n = jnt_error_display(sb, &e);
+    assert_eq(n, 30, "the whole text's length: `invalid drive: negative hunger`");
+    assert_eq(load64(sb + 8), 8, "the builder holds its capacity's worth");
+    assert_eq(memeq(&buf, "invalid ", 8), 1, "the first 8 bytes");
+    assert_eq(load8(&buf + 8), 33, "nothing past the capacity");
+    sb = jnt_sb_on(&hdr, &buf, 0);
+    n = jnt_error_debug(sb, &e, 1);
+    assert_eq(load64(sb + 8), 0, "a zero capacity writes nothing");
+    assert(n > 0, "and still returns the length");
+    assert_eq(load8(&buf), 105, "the buffer is untouched");
+    return 0;
+}
+
+# Rust's `{:?}` of a str: the named escapes, `\u{…}` for unprintable and grapheme-extended chars, the rest as itself.
+fn debug_str() {
+    test_group("error: a str's Debug text");
+    var sb = _tx();
+    var n = _jnt_debug_str(sb, "it's \\ \t", 8);
+    assert_eq(_tx_is(sb, "\"it's \\\\ \\t\""), 1, "`'` stays, `\\` and tab escape");
+    assert_eq(n, load64(sb + 8), "it returns its length");
+    sb = _tx();
+    _jnt_debug_str(sb, "e\xCC\x81\xC3\xA9", 5);
+    assert_eq(_tx_is(sb, "\"e\\u{301}\xC3\xA9\""), 1, "U+0301 (Mn) escapes; U+00E9 stays");
+    sb = _tx();
+    _jnt_debug_str(sb, "\xE0\xAE\xBE\x01", 4);
+    assert_eq(_tx_is(sb, "\"\\u{bbe}\\u{1}\""), 1, "U+0BBE (Other_Grapheme_Extend) and U+0001 escape");
+    sb = _tx();
+    _jnt_debug_str(sb, "\xF0\x9F\x98\x80", 4);
+    assert_eq(_tx_is(sb, "\"\xF0\x9F\x98\x80\""), 1, "an emoji stays");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    error_display();
+    doc_jantu_error();
+    implements_core_error();
+    error_codes();
+    error_value();
+    error_texts();
+    writer_contract();
+    debug_str();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

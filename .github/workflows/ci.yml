@@ -54,6 +54,14 @@ jobs:
           python3 -I -B scripts/gen_f64.py . --check
           cyrius distlib --check
 
+      - name: Parity bookkeeping
+        # Every public item of each ported Rust module has its Cyrius name, and every due Rust test (unit,
+        # integration, doc) is ported (port plan §6.2). Python 3 stdlib only.
+        run: |
+          set -e
+          python3 -I -B scripts/surface_parity.py .
+          python3 -I -B scripts/rust_test_ledger.py . --check
+
       - name: Build
         run: |
           mkdir -p build

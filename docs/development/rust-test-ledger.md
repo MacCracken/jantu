@@ -1,0 +1,58 @@
+# Rust-test ledger
+
+> **Generated** by `python3 -I -B scripts/rust_test_ledger.py .`; `--check` gates it (port plan §6.2). Every
+> test of the frozen Rust spec (`rust-old/`, jantu 1.2.0) ports to a Cyrius test whose doc comment names it
+> (`# rust <file>: <test>`), at its module's milestone: its unit and integration tests by fn name, its doc tests as
+> `doc <item>`. Nothing is deferred: a test not ported yet is one whose milestone hasn't come, or one a later part
+> of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
+> grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
+
+**363 Rust tests** (258 unit and integration, 105 doc): 6 ported, 1 at a later part of their milestone; 2 at M1, 80 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+
+| Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
+|---|---:|---:|---:|---:|---:|---|
+| `src/bridge.rs` | 11 | 0 | 0 | 0 | 0 | 11 (M5) |
+| `src/circadian.rs` | 15 | 4 | 0 | 0 | 0 | 19 (M5) |
+| `src/coevolution.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M4) |
+| `src/contagion.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M3) |
+| `src/error.rs` | 3 | 1 | 3 | 0 | 1 | — |
+| `src/foraging.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M4) |
+| `src/gametheory.rs` | 13 | 6 | 0 | 0 | 0 | 19 (M4) |
+| `src/genetics.rs` | 11 | 5 | 0 | 0 | 0 | 16 (M4) |
+| `src/habituation.rs` | 11 | 4 | 0 | 0 | 0 | 15 (M2) |
+| `src/instinct.rs` | 12 | 8 | 0 | 0 | 0 | 20 (M2) |
+| `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
+| `src/kin.rs` | 9 | 4 | 0 | 0 | 0 | 13 (M3) |
+| `src/landscape.rs` | 9 | 5 | 0 | 0 | 0 | 14 (M4) |
+| `src/lifecycle.rs` | 6 | 5 | 0 | 0 | 0 | 11 (M4) |
+| `src/logging.rs` | 1 | 1 | 0 | 0 | 0 | 2 (M1) |
+| `src/math.rs` | 3 | 0 | 3 | 0 | 0 | — |
+| `src/mating.rs` | 12 | 6 | 0 | 0 | 0 | 18 (M4) |
+| `src/memory.rs` | 14 | 5 | 0 | 0 | 0 | 19 (M2) |
+| `src/migration.rs` | 15 | 6 | 0 | 0 | 0 | 21 (M5) |
+| `src/pack.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
+| `src/signals.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M3) |
+| `src/social.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
+| `src/stress.rs` | 12 | 4 | 0 | 0 | 0 | 16 (M2) |
+| `src/survival.rs` | 6 | 3 | 0 | 0 | 0 | 9 (M2) |
+| `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
+| `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
+| `tests/integration.rs` | 6 | 0 | 0 | 0 | 0 | 1 (M2), 4 (M3), 1 (M4) |
+| **Total** | **258** | **105** | **6** | **0** | **1** | |
+
+## Due at a later part of their milestone
+
+| Rust test | Ported at |
+|---|---|
+| `src/error.rs` `serde_roundtrip_jantu_error` | M1 part 3 (JantuError's JSON codec, src/json.cyr) |
+
+## Where each is ported
+
+| Rust test | Cyrius test |
+|---|---|
+| `src/error.rs` `doc JantuError` | `tests/error.tcyr` `doc_jantu_error` |
+| `src/error.rs` `error_display` | `tests/error.tcyr` `error_display` |
+| `src/error.rs` `implements_core_error` | `tests/error.tcyr` `implements_core_error` |
+| `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |
+| `src/math.rs` `matches_reference_values` | `tests/math.tcyr` `matches_reference_values` |
+| `src/math.rs` `std_and_libm_paths_agree` | `tests/math.tcyr` `std_and_libm_paths_agree` |

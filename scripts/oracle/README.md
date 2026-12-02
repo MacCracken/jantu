@@ -24,6 +24,7 @@ python3 -I -B scripts/probes/p3_midpoints.py --check # f32_midpoints.tsv against
 |---|---|
 | `golden.py` | Format 1: the token codec and the file writer. mastishk's (rasayan 2.0.1's), with the binary32 `g:` token and Rust's f32 Debug text for its notes |
 | `mpfr_ref.py` | The MPFR binding: correctly rounded `exp`, `log`, `log1p`, `sin`, `cos` and `pow` in binary64 and binary32; the self-checks; `--check` |
+| `ucd/` | Committed Unicode extracts (its README): Grapheme_Extend 17.0.0, for the text model and `src/ucd.cyr` |
 | `rustsrc.py` | The spec's readers, from mastishk's: `const` items evaluated per tier (D9: rustc's literal rounding, through `mpfr_set_str`), the module paths (including `integration/`), and every float literal for D9's double-rounding check |
 | `gen.py` | The generator: each module's input vectors, accurate outputs in both tiers, and generated files |
 | `digests.txt` | One sha256 per golden file (D2): `--check` requires the corpus to match it, on any host |
@@ -51,14 +52,16 @@ One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`.
   - T: trajectory;
   - F: functional, measured, never gated.
 
-## What's generated (M0 parts 2c and 3)
+## What's generated (M0 parts 2c and 3, M1)
 
 | Output | Rows / lines | What it is |
 |---|---|---|
 | `tests/golden/constants.tsv` | 17 | Every scalar const of the spec's library code, class A: the 8 relatedness values once per tier (`const`: binary32, `const64`: binary64) and `SwarmField::MAX_CELLS` once (an integer). `gen.py` proves the coverage of all 9 `const` / `static` items |
 | `tests/golden/math.tsv` | 13,430 | Each Rust float method the library calls (port plan §8.1), in both tiers (`f32::…`, `f64::…`): `abs`, `neg`, `is_finite`, `is_nan`, `min`, `max`, `clamp` (every literal bound pair of the spec's `.clamp` calls), `clamp01`, `ceil`, `as_usize`, `from_int`, `rem` (A); `sqrt` (B); `exp`, `ln_1p`, `sin`, `cos`, `powf` (C, MPFR). Special values, jantu's ranges and seeded draws (xorshift64*) |
 | `tests/golden/midpoints.tsv` | 32 | P3's list (`f32_midpoints.tsv`), class C: `exp`, `ln_1p`, `sin`, `cos` and `powf` at every binary32 argument whose correctly rounded binary64 result is a binary32 midpoint, each re-checked against MPFR as it is written |
-| `tests/golden/modules.txt` | 3 | The module list the harness reads |
+| `tests/golden/error.tsv` | 711 | `error.rs` (M1 part 1), class A: each JantuError variant's message, read from its `#[error]` text; thiserror's Display and the derived Debug (`{:?}`, `{:#?}`) of every variant over texts that take every branch of a String's text (escapes, grapheme-extended and unprintable chars, ill-formed UTF-8 read as `from_utf8_lossy`); and a str's Debug on its own |
+| `tests/golden/modules.txt` | 4 | The module list the harness reads |
+| `src/ucd.cyr` | 49 ranges | Unicode 17.0.0's Grapheme_Extend ranges outside Mn and Me, from `ucd/GraphemeExtend-17.0.0.txt` (`UPSTREAM(L8)`), which Rust's str Debug needs |
 | `src/constants.cyr` | 9 items | Every scalar const: a float one as a typed f32 global `JNT_<MODULE>_<SCOPE>_<NAME>` and an f64 global `JNT64_…`, an integer one as a shared `const JNT_…`, under its Rust doc comment |
 | `tests/parity_const.cyr` | — | The harness's `const` / `const64` dispatcher, one comparison per constant |
 

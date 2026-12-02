@@ -1,0 +1,167 @@
+# jantu — the shared math layer (src/crf32.cyr, src/mathx.cyr): Rust 1.2.0's math.rs tests, ported
+# Stdlib auto-included via cyrius.cyml
+#
+# math.rs is crate-private: its shims pick the platform's or libm's f32 functions, and its three tests check them. The
+# port has one path, correctly rounded at binary32 (src/crf32.cyr, ADR 003), so the tests run on it. The golden
+# `math` and `midpoints` rows check every function against MPFR besides. This file tests the shared layer, which both
+# tiers use as it is: gen_f64.py does not transform it.
+
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+
+# 1 when |a - b| < tol, the Rust tests' `(a - b).abs() < tol`.
+fn _close(a: f32, b: f32, tol: f32) {
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < tol) { return 1; }
+    return 0;
+}
+
+# Rust's `matches_reference_values`: exp(1) = e, ln_1p(e - 1) = 1, cos(0) = 1, sin(π) ≈ 0, sqrt(16) = 4, each to 1e-6,
+# and powf(2, 10) = 1024 to 1e-3. `core::f32::consts::E` and `PI` are the nearest binary32 values of e and π.
+# rust src/math.rs: matches_reference_values
+fn matches_reference_values() {
+    test_group("math: matches_reference_values");
+    var e: f32 = 2.718281828459045;
+    var pi: f32 = 3.141592653589793;
+    var one: f32 = 1.0;
+    var zero: f32 = 0.0;
+    var tol: f32 = 0.000001;
+    assert_eq(load32(&e), 0x402DF854, "core::f32::consts::E's bits");
+    assert_eq(load32(&pi), 0x40490FDB, "core::f32::consts::PI's bits");
+    var ex: f32 = _jnt_cr_expf(one);
+    assert_eq(_close(ex, e, tol), 1, "exp(1.0) is E");
+    var em1: f32 = e - one;
+    var l: f32 = _jnt_cr_log1pf(em1);
+    assert_eq(_close(l, one, tol), 1, "ln_1p(E - 1.0) is 1");
+    var c: f32 = _jnt_cr_cosf(zero);
+    assert_eq(_close(c, one, tol), 1, "cos(0.0) is 1");
+    var s: f32 = _jnt_cr_sinf(pi);
+    assert_eq(_close(s, zero, tol), 1, "sin(PI) is about 0");
+    var sixteen: f32 = 16.0;
+    var four: f32 = 4.0;
+    var q: f32 = _jnt_sqrt(sixteen);
+    assert_eq(_close(q, four, tol), 1, "sqrt(16.0) is 4");
+    var two: f32 = 2.0;
+    var ten: f32 = 10.0;
+    var big: f32 = 1024.0;
+    var tol3: f32 = 0.001;
+    var p: f32 = _jnt_cr_powf(two, ten);
+    assert_eq(_close(p, big, tol3), 1, "powf(2.0, 10.0) is 1024");
+    assert_eq(load32(&p), 0x44800000, "and exactly so");
+    return 0;
+}
+
+# 1 when a and b agree as Rust's test requires: |a - b| <= 4 · f32::EPSILON · max(|a|, 1).
+fn _agree(a: f32, b: f32) {
+    var eps4: f32 = 0.000000476837158203125;
+    var one: f32 = 1.0;
+    var aa: f32 = _jnt_abs(a);
+    var m: f32 = _jnt_max(aa, one);
+    var bound: f32 = eps4 * m;
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad <= bound) { return 1; }
+    return 0;
+}
+
+# Rust's `std_and_libm_paths_agree`: whichever path a build used matched libm to within 4 ulps, at x = 0.37 i for i in
+# -40 ..= 40. The port has one path, so the test holds it against the other correctly rounded result it has: the
+# binary64 primitive at the widened argument, narrowed (src/crmath.cyr through _jnt64_cr_*). The two are the same
+# value except at a binary32 midpoint, where they differ by the tie-break's one ulp; the bound is Rust's.
+# rust src/math.rs: std_and_libm_paths_agree
+fn std_and_libm_paths_agree() {
+    test_group("math: std_and_libm_paths_agree");
+    var step: f32 = 0.37;
+    var quarter: f32 = 0.25;
+    var mone: f32 = -1.0;
+    var zero: f32 = 0.0;
+    var p75: f32 = 0.75;
+    var p75d: f64 = 0.75;
+    var bad = 0;
+    var same = 0;
+    var i = 0 - 40;
+    while (i <= 40) {
+        var fi: f32 = _jnt_of_int(i);
+        var x: f32 = fi * step;
+        var xd: f64 = f32_to(x);
+        var xq: f32 = x * quarter;
+        var xqd: f64 = f32_to(xq);
+        var a: f32 = _jnt_cr_expf(xq);
+        var bd: f64 = _jnt64_cr_exp(xqd);
+        var b: f32 = f32_from(bd);
+        if (_agree(a, b) == 0) { bad = bad + 1; }
+        if (load32(&a) == load32(&b)) { same = same + 1; }
+        a = _jnt_cr_cosf(x);
+        bd = _jnt64_cr_cos(xd);
+        b = f32_from(bd);
+        if (_agree(a, b) == 0) { bad = bad + 1; }
+        if (load32(&a) == load32(&b)) { same = same + 1; }
+        a = _jnt_cr_sinf(x);
+        bd = _jnt64_cr_sin(xd);
+        b = f32_from(bd);
+        if (_agree(a, b) == 0) { bad = bad + 1; }
+        if (load32(&a) == load32(&b)) { same = same + 1; }
+        if (x > mone) {
+            a = _jnt_cr_log1pf(x);
+            bd = _jnt64_cr_log1p(xd);
+            b = f32_from(bd);
+            if (_agree(a, b) == 0) { bad = bad + 1; }
+            if (load32(&a) == load32(&b)) { same = same + 1; }
+        }
+        if (x > zero) {
+            a = _jnt_cr_powf(x, p75);
+            bd = _jnt64_cr_pow(xd, p75d);
+            b = f32_from(bd);
+            if (_agree(a, b) == 0) { bad = bad + 1; }
+            if (load32(&a) == load32(&b)) { same = same + 1; }
+        }
+        i = i + 1;
+    }
+    assert_eq(bad, 0, "every function within 4 ulps of the narrowed binary64 result, at all 81 arguments");
+    # 81 each for exp, cos and sin; 43 for ln_1p (x > -1: i >= -2); 40 for powf (x > 0): 326 in all, no midpoint.
+    assert_eq(same, 326, "and every one the same bits (none of these arguments is a binary32 midpoint)");
+    return 0;
+}
+
+# Rust's `clamp01_sanitizes`: NaN → 0, below 0 → 0, above 1 → 1, ±inf → 1 / 0, inside unchanged.
+# rust src/math.rs: clamp01_sanitizes
+fn clamp01_sanitizes() {
+    test_group("math: clamp01_sanitizes");
+    var zero: f32 = 0.0;
+    var one: f32 = 1.0;
+    var nan: f32 = zero / zero;
+    var inf: f32 = one / zero;
+    var ninf: f32 = -inf;
+    var m1: f32 = -1.0;
+    var two: f32 = 2.0;
+    var q: f32 = 0.25;
+    var r: f32 = _jnt_clamp01(nan);
+    assert_eq(load32(&r), 0, "clamp01(NaN) == 0.0");
+    r = _jnt_clamp01(m1);
+    assert_eq(load32(&r), 0, "clamp01(-1.0) == 0.0");
+    r = _jnt_clamp01(two);
+    assert_eq(load32(&r), 0x3F800000, "clamp01(2.0) == 1.0");
+    r = _jnt_clamp01(inf);
+    assert_eq(load32(&r), 0x3F800000, "clamp01(INFINITY) == 1.0");
+    r = _jnt_clamp01(ninf);
+    assert_eq(load32(&r), 0, "clamp01(NEG_INFINITY) == 0.0");
+    r = _jnt_clamp01(q);
+    assert_eq(load32(&r), 0x3E800000, "clamp01(0.25) == 0.25");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    matches_reference_values();
+    std_and_libm_paths_agree();
+    clamp01_sanitizes();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

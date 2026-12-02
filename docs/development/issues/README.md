@@ -30,6 +30,12 @@ New issues:
 | [no WASM target](2026-12-02-no-wasm-target.md) | cyrius `docs/development/issues/` | a `wasm32` target; 1.2.0's CI built `wasm32-unknown-unknown` | L4 |
 | [f32 generics](2026-12-02-generics-refuse-f32-type-argument.md) | cyrius `docs/development/issues/` | `f32` as a type argument, which would retire `gen_f64.py` (P0, P11) | L5 |
 
+## Drafted at M1 part 1 (2026-12-02), not yet filed
+
+| Draft | Target | What it adds | Ledger |
+|---|---|---|---|
+| [unicode Grapheme_Extend](2026-12-02-unicode-has-no-grapheme-extend.addendum.md) | cyrius `docs/development/issues/2026-12-02-unicode-has-no-grapheme-extend.md` (mastishk's draft, to be filed first) | a second user of the property, through `JantuError`'s Debug and soorat's String fields; the category lookup at ~0.9 µs a char | L8 |
+
 ## Checked and not drafted
 
 - **An array of structs cannot be subscripted** (`a[i].f`, P4). This is by design: the compiler's error names the

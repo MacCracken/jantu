@@ -5,11 +5,20 @@
 # For sub-1us ops use batch_size >= 1000 to amortize clock_gettime overhead
 # (~240 ns per start/stop pair on x86_64 Linux). See lib/bench.cyr header for
 # the full overhead-vs-batching guidance.
+#
+# Each of the 56 Rust criterion benches gets a twin here as its module lands (port plan §9). M1's modules have no Rust
+# bench; their benches measure the Cyrius forms on their own (docs/benchmarks-rust-v-cyrius.md, M1).
+
+include "src/ucd.cyr"
+include "src/error.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
 
-# Runs the benches. Each of the 56 Rust criterion benches gets a twin here as its module lands (port plan §9).
+var _bh_hdr[24];
+var _bh_buf[256];
+
+# Runs the benches.
 fn main(): i64 {
     alloc_init();
     var b = bench_new("noop");
@@ -17,6 +26,44 @@ fn main(): i64 {
     var i = 0;
     while (i < 1000000) { bench_noop(); i = i + 1; }
     bench_batch_stop(b, 1000000);
+    bench_report(b);
+
+    # error: JantuError's Display and Debug of a 15-byte ASCII text (`InvalidDrive("negative hunger")`), into a
+    # caller's buffer; then a str's Debug of 11 chars, 4 of them past ASCII (each a general-category lookup).
+    var e: JntError;
+    jnt_error_new(&e, JNT_ERR_INVALID_DRIVE, "negative hunger", 15);
+    var n = 100000;
+    b = bench_new("error/display");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        jnt_error_display(sb, &e);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    b = bench_new("error/debug");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb2 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        jnt_error_debug(sb2, &e, 0);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var text = "caf\xC3\xA9 e\xCC\x81 \xE4\xB8\xAD\xF0\x9F\x98\x80!";
+    var tn = strlen(text);
+    b = bench_new("error/str_debug (11 chars, 4 non-ASCII)");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb3 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        _jnt_debug_str(sb3, text, tn);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
     bench_report(b);
     return 0;
 }

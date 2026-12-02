@@ -36,4 +36,6 @@ modules = [
     "src/crmath.cyr",
     "src/crf32.cyr",
     "src/mathx.cyr",
+    "src/ucd.cyr",
+    "src/error.cyr",
 ]

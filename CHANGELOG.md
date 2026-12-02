@@ -19,6 +19,23 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   added.
 
 ### Added
+- **error** (M1 part 1, `src/error.cyr`, shared by both tiers):
+  - the `JNT_ERR_*` codes in `JantuError`'s variant order, then the Cyrius-only ones;
+  - `jnt_error_name` and `jnt_error_message`;
+  - `JantuError`'s value, `JntError` (a code and a borrowed text), with `jnt_error_new` and `jnt_error_eq`;
+  - thiserror's Display (`jnt_error_display`) and the derived Debug, `{:?}` and `{:#?}` (`jnt_error_debug`), into a
+    caller's buffer (`jnt_sb_on`), never allocating.
+
+  Rust's `{:?}` of a str is mastishk's writer, with its Grapheme_Extend table generated as `src/ucd.cyr` from a
+  committed Unicode 17.0.0 extract (`UPSTREAM(L8)`). The JSON codec lands at M1 part 3.
+- **Golden rows**: `error`, 711 rows (messages, Display, Debug, a str's Debug), checked against a Python model of
+  Rust's text. The corpus is 14,190 rows, all ok on four targets.
+- **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
+  JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
+- **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.
+  The ledger also counts the 105 doc tests, each named after the item it documents, so it covers all 363 of 1.2.0's
+  tests. Both scripts list what a later part of the same milestone delivers, rather than passing it silently.
+- **Benchmarks**: `tests/jantu.bcyr` times the error writers. `docs/benchmarks-rust-v-cyrius.md` starts the record.
 - **ADRs 001–005**: the port and its accepted decisions D1–D14; API divergences; correct rounding at both precisions;
   JSON byte-identical to serde_json and Rust's Debug text; two precision tiers, f32 first.
 - **Reference tooling** (`scripts/oracle/`, Python + MPFR, no Rust): the golden corpus generator with both precision
@@ -59,7 +76,9 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   missed: chronic-stress decay, small per-call amounts, sensitization at large values, and pheromone evaporation.
 
 ### Changed
-- **Manifest**: `bayan` and `freelist` join `[deps] stdlib`, and the lock follows.
+- **Manifest**: `bayan` and `freelist` join `[deps] stdlib`, and the lock follows. `[lib]` gains `src/ucd.cyr` and
+  `src/error.cyr`, and the bundle's sidecar (`dist/jantu.deps`) names the stdlib's `unicode` and `string`.
+- **ADR 002 row 2** records `JantuError` as built.
 - **CI and the gates** check `src/fmtf.cyr` against selah's tag (`vendor_fmtf.py --check`).
 - **`CLAUDE.md`** gains the rules the probes found:
   - no subscript on an array of structs;

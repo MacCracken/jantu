@@ -17,8 +17,10 @@ it. With MPFR the only reference (no host libm), the digests are the same on eve
 
 Modules so far (M0): `constants` (every scalar const of the spec's library code, both tiers, class A), `math` (each
 Rust float method the library calls, over jantu's ranges, both tiers: classes A, B and C) and `midpoints` (every
-binary32 argument of the one-argument f32 functions whose binary64 result is a binary32 midpoint, class C; P3's list). Before
-writing, `--write` and `--check` also prove D9: no float literal of the spec double-rounds through binary64.
+binary32 argument of the f32 functions whose binary64 result is a binary32 midpoint, class C; P3's list). M1 adds
+`error` (JantuError's names, messages, Display and Debug text, and a str's Debug text, class A) and writes
+src/ucd.cyr (the Grapheme_Extend ranges Rust's str Debug needs). Before writing, `--write` and `--check` also prove
+D9: no float literal of the spec double-rounds through binary64.
 """
 import hashlib
 import math
@@ -543,7 +545,153 @@ def midpoint_rows():
     return m
 
 
-MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows)]
+# ── error (M1 part 1): JantuError's names, messages, Display and Debug text ──
+
+ERROR_VARIANTS = ["InvalidBehavior", "InvalidDrive", "InvalidSocialState", "ComputationError"]
+
+
+def error_variants():
+    """[(variant, message)] of `JantuError`, in declaration order, read from the spec's text: each variant is a tuple
+    variant over a String, and its message is its `#[error("…")]` format up to `: {0}`."""
+    body = rs.block(rs.module_src("error"), r"pub enum JantuError \{")
+    out = []
+    for m in re.finditer(r'#\[error\("([^"]*)"\)\]\s*(\w+)\((\w+)\)', body):
+        fmt, name, ty = m.group(1), m.group(2), m.group(3)
+        if ty != "String" or not fmt.endswith(": {0}"):
+            raise SystemExit(f"gen: JantuError::{name} is not a String tuple variant with `<message>: {{0}}`")
+        out.append((name, fmt[:-len(": {0}")]))
+    if [n for n, _ in out] != ERROR_VARIANTS:
+        raise SystemExit(f"gen: JantuError's variants changed: {out}")
+    return out
+
+
+def debug_tuple(name, fields, alternate):
+    """Rust's derived Debug of a tuple struct or variant (`Formatter::debug_tuple`) over the fields' own Debug texts:
+    `Name(a, b)`, or with `{:#?}` one field a line, indented four spaces (the PadAdapter indents a field's own line
+    breaks too), each followed by a comma."""
+    if not alternate:
+        return f"{name}(" + ", ".join(fields) + ")"
+    return f"{name}(\n" + "".join("    " + fld.replace("\n", "\n    ") + ",\n" for fld in fields) + ")"
+
+
+def error_rows():
+    """error.rs (M1 part 1, ADR 002 row 2): each variant's message, read from its `#[error]` text; thiserror's
+    Display (`<message>: <text>`) and the derived Debug, `{:?}` and `{:#?}` (`InvalidDrive("…")`), of every variant
+    over texts that exercise every branch of a String's text; and Rust's `{:?}` of a str on its own (which soorat's
+    String fields write too, at M6). A text is bytes, read as `String::from_utf8_lossy` reads them (ADR 002 row 2).
+    Class A."""
+    text_chars_checked()
+    m = g.Module("error")
+    rng = Rng(0x6A6E7465)  # "jnte"
+    variants = error_variants()
+    for name, msg in variants:
+        m.row("error::JantuError::message", "A", [g.s(name)], [g.s(msg)])
+    # The Rust tests' and doc test's payloads, then texts over every escaping branch.
+    texts = [b"unknown instinct", b"negative hunger", b"a", b"b", b"c", b"d", b"", b"drive 1.5 out of [0, 1]",
+             b'say "hi"', b"back\\slash", b"tab\there\nnewline", "café é \U0001f600".encode()]
+    texts += [ch.encode() for ch in TEXT_CHARS] + LOSSY
+    for name, msg in variants:
+        for raw in texts:
+            text = rs.from_utf8_lossy(raw)
+            m.row("error::JantuError::display", "A", [g.s(name), g.sb(raw)], [g.s(f"{msg}: {text}")])
+            m.row("error::JantuError::debug", "A", [g.s(name), g.sb(raw)],
+                  [g.s(debug_tuple(name, [rs.debug_str(text)], False))])
+            m.row("error::JantuError::debug_alt", "A", [g.s(name), g.sb(raw)],
+                  [g.s(debug_tuple(name, [rs.debug_str(text)], True))])
+    # A str's Debug text: every branch of `impl Debug for str`, over bytes read as from_utf8_lossy reads them.
+    for raw in DEBUG_STR:
+        m.row("error::str::debug", "A", [g.sb(raw)], [g.s(rs.debug_str(rs.from_utf8_lossy(raw)))])
+    pool = [bytes([c]) for c in range(0x20, 0x7F)] + [bytes([c]) for c in range(0x00, 0x20)] + [b"\x7f"]
+    pool += [ch.encode() for ch in TEXT_CHARS] + [b"\x80", b"\xc0", b"\xe2\x82", b"\xed\xa0", b"\xf4\x90", b"\xff"]
+    for _ in range(120):
+        raw = b"".join(pool[rng.int(0, len(pool) - 1)] for _ in range(rng.int(1, 12)))
+        m.row("error::str::debug", "A", [g.sb(raw)], [g.s(rs.debug_str(rs.from_utf8_lossy(raw)))])
+    return m
+
+
+# Code points the text rows use beyond ASCII, one per branch of Rust's escaping (mastishk's set). All were assigned by
+# Unicode 6.0 (U+0378 and U+FFFF are unassigned in every version), so Python's unicodedata, whatever its version, and
+# the stdlib's Unicode 17.0.0 tables agree on each one's category (guarded in text_chars_checked).
+TEXT_CHARS = [
+    "é",      # Ll, printable
+    " ",      # Zs NO-BREAK SPACE: escaped
+    "­",      # Cf SOFT HYPHEN: escaped
+    "\u0085",      # Cc NEXT LINE: escaped
+    "́",      # Mn COMBINING ACUTE ACCENT: grapheme-extended, escaped
+    "⃝",      # Me COMBINING ENCLOSING CIRCLE: grapheme-extended, escaped
+    "ா",      # Mc TAMIL VOWEL SIGN AA: printable but Other_Grapheme_Extend, escaped
+    "ः",      # Mc DEVANAGARI SIGN VISARGA: printable, not grapheme-extended
+    "ﾞ",      # Lm HALFWIDTH KATAKANA VOICED SOUND MARK: Other_Grapheme_Extend, escaped
+    "‌",      # Cf ZERO WIDTH NON-JOINER: grapheme-extended, escaped
+    "‍",      # Cf ZERO WIDTH JOINER: escaped
+    " ",      # Zl LINE SEPARATOR: escaped
+    " ",      # Zp PARAGRAPH SEPARATOR: escaped
+    "͸",      # Cn (unassigned): escaped
+    "﻿",      # Cf BYTE ORDER MARK: escaped
+    "￿",      # Cn (noncharacter): escaped
+    "�",      # So REPLACEMENT CHARACTER: printable
+    "",      # Co private use: escaped
+    "中",      # Lo CJK: printable
+    "\U0001f600",  # So emoji: printable
+    "\U0001d165",  # Mc MUSICAL SYMBOL COMBINING STEM: Other_Grapheme_Extend, escaped
+    "\U000e0041",  # Cf TAG LATIN CAPITAL LETTER A: escaped
+    "\U000e0100",  # Mn VARIATION SELECTOR-17: escaped
+    "\U0010fffd",  # Co plane-16 private use: escaped
+    "˿",      # Sk, the last code point below the Grapheme_Extend fast path: printable
+    "̀",      # Mn, the first Grapheme_Extend code point: escaped
+]
+CATEGORIES_6_0 = {"͸": "Cn", "￿": "Cn"}
+
+LOSSY = [b"a\x80b", b"\xc0\xaf", b"\xe2\x82", b"\xed\xa0\x80", b"\xf4\x90\x80\x80", b"\xf0\x9f\x98", b"ok\xff"]
+
+DEBUG_STR = [
+    b"", b"Foraging", b"Alpha", b"arctic tern", b"it's", b'say "hi"', b"back\\slash", b"\x00\t\r\n",
+    b"\x01\x1b\x1f\x7f", b" ~", "café".encode(), "é".encode(), "́start".encode(),
+    "\U0001f600 中".encode(),
+] + [ch.encode() for ch in TEXT_CHARS] + LOSSY
+
+
+def text_chars_checked():
+    """Fails when Python's unicodedata disagrees with Unicode 6.0+ on a TEXT_CHARS category (so a row would depend on
+    the host's Unicode version)."""
+    import unicodedata
+    for ch in TEXT_CHARS:
+        cat = unicodedata.category(ch)
+        if cat == "Cn" and ch not in CATEGORIES_6_0:
+            raise SystemExit(f"gen: U+{ord(ch):04X} is unassigned in this Python's Unicode {unicodedata.unidata_version}")
+
+
+def ucd_data():
+    """src/ucd.cyr: Unicode 17.0.0's Grapheme_Extend ranges outside Mn and Me (UPSTREAM(L8))."""
+    extra = [(a, b, c) for a, b, c in rs.grapheme_extend_ranges() if c not in ("Mn", "Me")]
+    points = sum(b - a + 1 for a, b, _ in extra)
+    out = [
+        "# ucd.cyr — the Unicode property jantu's text writers need beyond the stdlib's",
+        "#",
+        "# GENERATED by scripts/oracle/gen.py from scripts/oracle/ucd/GraphemeExtend-17.0.0.txt (the Grapheme_Extend",
+        "# section of Unicode 17.0.0's DerivedCoreProperties.txt). Do not edit. Regenerate:",
+        f"# {REGENERATE}",
+        "#",
+        "# Rust's `{:?}` of a str escapes every Grapheme_Extend char (src/error.cyr, _jnt_debug_str). Grapheme_Extend is",
+        "# Mn + Me + Other_Grapheme_Extend. lib/unicode (Unicode 17.0.0, through bayan) gives Mn and Me by",
+        f"# unicode_category, and has no Grapheme_Extend; this table holds the {len(extra)} ranges ({points} code points)",
+        "# outside Mn and Me, as (first, last) pairs in ascending order.",
+        "# UPSTREAM(L8): cyrius:docs/development/issues/2026-12-02-unicode-has-no-grapheme-extend.md (mastishk's draft)",
+        "#   replace with lib/unicode's Grapheme_Extend once it has one; parity: every error::str::debug row",
+        "",
+        "# The number of (first, last) pairs in _JNT_UCD_GE_EXTRA.",
+        f"const _JNT_UCD_GE_EXTRA_N = {len(extra)};",
+        "",
+        f"var _JNT_UCD_GE_EXTRA: i64[{2 * len(extra)}] = {{",
+    ]
+    pairs = [f"0x{a:05X}, 0x{b:05X}" for a, b, _ in extra]
+    for k in range(0, len(pairs), 4):
+        out.append("    " + ", ".join(pairs[k:k + 4]) + ("," if k + 4 < len(pairs) else ""))
+    out.append("};")
+    return "\n".join(out) + "\n"
+
+
+MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows)]
 
 
 def outputs():
@@ -556,6 +704,7 @@ def outputs():
         mod = build()
         out[f"tests/golden/{name}.tsv"] = mod.render(MPFR, REGENERATE)
     out["src/constants.cyr"] = constants_data()
+    out["src/ucd.cyr"] = ucd_data()
     out["tests/parity_const.cyr"] = parity_const()
     out["tests/golden/modules.txt"] = (
         "# jantu golden corpus: one module per line; tests/parity.tcyr replays each\n"

@@ -52,8 +52,8 @@ python3 -I -B scripts/gen_f64.py . --check        # src/f64/ is the transform of
 bash scripts/probes/run.sh --gate                 # the M0 probes P0–P11 (without --gate: the measurements too)
 ```
 
-Generated files are never edited by hand: `src/constants.cyr`, `src/<module>_data.cyr` and the golden corpus
-(`gen.py`); `src/crmath.cyr`, `src/crmath_data.cyr` (`vendor_crmath.py`); `src/fmtf.cyr` (`vendor_fmtf.py`);
+Generated files are never edited by hand: `src/constants.cyr`, `src/ucd.cyr`, `src/<module>_data.cyr` and the
+golden corpus (`gen.py`); `src/crmath.cyr`, `src/crmath_data.cyr` (`vendor_crmath.py`); `src/fmtf.cyr` (`vendor_fmtf.py`);
 everything under `src/f64/` and the transformed tests and benches (`gen_f64.py`). `scripts/oracle/f32_midpoints.tsv`
 is written by `scripts/probes/p3_midpoints.py --scan` (minutes, by hand) and checked by its `--check`.
 

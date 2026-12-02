@@ -18,7 +18,39 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M0 part 1: steps 0–3 (freeze checks, scaffold, repairs, ADRs, manifest) | done 2026-12-02 |
 | M0 part 2: steps 4–7 (math check, reference tooling, data and code generation, parity harness) | done 2026-12-02 |
 | M0 part 3: steps 8–10 (three-target baselines, probes P0–P11, upstream drafts) | done 2026-12-02 |
-| M1–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+| M1 part 1: error, its rows and tests, math.rs's tests, surface parity, the Rust-test ledger | done 2026-12-02 |
+| M1 part 2: logging, `JANTU_LOG`, fuzz | next |
+| M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | — |
+| M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | — |
+| M2–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M1 part 1, 2026-12-02:**
+- **`src/error.cyr`** (shared by both tiers):
+  - the `JNT_ERR_*` codes, in `JantuError`'s variant order (1–4), then `OUT_OF_MEMORY`, `DESERIALIZE` and
+    `BUFFER_TOO_SMALL`;
+  - `jnt_error_name` and `jnt_error_message`.
+  - `JantuError`'s value is `JntError { code; text; len; }`, its text borrowed from the caller's storage. It has
+    `jnt_error_new` and `jnt_error_eq`, thiserror's Display and the derived Debug (`{:?}`, `{:#?}`). Each writes into
+    a caller's buffer through `jnt_sb_on`, never grows it, and returns the whole length (ADR 002 row 2, as built).
+  - Rust's `{:?}` of a str is mastishk's `_debug_str` with jantu's prefix. The Grapheme_Extend ranges it needs are
+    `src/ucd.cyr`, generated from a committed Unicode 17.0.0 extract (`UPSTREAM(L8)`; an addendum to mastishk's
+    draft).
+- **Rows:** `error` has 711, all ok. The corpus is 14,190 rows, all ok on ELF, `--bounds`, PE and aarch64.
+- **Tests:**
+  - `tests/error.tcyr`, 80 assertions: error.rs's `error_display` and `implements_core_error`, and `JantuError`'s doc
+    test;
+  - `tests/math.tcyr`, 17: math.rs's three tests on the correctly rounded binary32 path. Its paths test agrees bit
+    for bit with the narrowed binary64 primitives at all 326 arguments.
+
+  `serde_roundtrip_jantu_error` ports with the codec at part 3.
+- **Bookkeeping**, in the gates and CI:
+  - `scripts/surface_parity.py`: error has 9 of 11 items, and the 2 JSON codecs are listed for part 3;
+  - `scripts/rust_test_ledger.py` (`docs/development/rust-test-ledger.md`): it counts all 363 tests, the 105 doc tests
+    included, 6 of them ported.
+- **Coverage** is now gated: 7 of 7 public functions executed. **Benches:** the error writers in `tests/jantu.bcyr`,
+  recorded in `docs/benchmarks-rust-v-cyrius.md`, which this part starts. A str's Debug costs about 0.9 µs per
+  non-ASCII char, in the stdlib's category lookup.
+- **Gates:** `scripts/gates.sh` exits 0 in 160 s.
 
 **M0 part 3, 2026-12-02** (in bites 3a–3e; `port-parity.md` §4):
 - **Step 8, the gates:** `scripts/gates.sh` runs the reference checks, the corpus on x86_64 ELF, `--bounds`, PE (wine)
@@ -109,15 +141,22 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 ## Source
 
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
-- **Cyrius port:** the shared math layer (`src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr`, `src/mathx.cyr`),
-  the vendored float printer (`src/fmtf.cyr`, not yet in `[lib]`) and the smoke stubs; no f32-tier module yet.
+- **Cyrius port:**
+  - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
+  - `src/error.cyr`, with its generated `src/ucd.cyr`;
+  - the vendored float printer, `src/fmtf.cyr`, not yet in `[lib]`;
+  - the smoke stubs.
+
+  There is no f32-tier module yet.
 
 ## Tests
 
-The parity corpus: 13,479 rows (constants 17, math 13,430, midpoints 32), all ok on x86_64 ELF, `--bounds`, PE and
-aarch64. The smoke suite has 2 assertions. The probes are gated in `scripts/gates.sh`. The Rust test ledger stands at
-0 of 363 (252 unit, 6 integration, 105 doc); P11 has ported `stress`'s 10 numeric tests as a probe, and M2 ports them
-for real.
+The parity corpus: 14,190 rows (constants 17, math 13,430, midpoints 32, error 711), all ok on x86_64 ELF,
+`--bounds`, PE and aarch64.
+- **Suites:** `tests/error.tcyr` has 80 assertions, `tests/math.tcyr` 17 and the smoke suite 2.
+- **Probes:** gated in `scripts/gates.sh`.
+- **Rust test ledger** (`rust-test-ledger.md`): 6 of 363 ported (252 unit, 6 integration, 105 doc), with 1 due at M1
+  part 3. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
 
 ## Dependencies
 
@@ -132,6 +171,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M1, Foundation (port plan §7): `error` (`JNT_ERR_*`), `logging` (`jnt_log_init` / `try_init` on sakshi), JSON (the
-codecs' base on bayan's tree with pramana's pre-pass as `_jnt_json_lift`, `UPSTREAM(L7)`; `src/fmtf.cyr` into
-`[lib]`), the generated defaults, `scripts/surface_parity.py` and `scripts/rust_test_ledger.py`.
+M1 part 2: `src/logging.cyr`, with `jnt_log_init` and `jnt_log_try_init` reading `JANTU_LOG` on sakshi and
+`lib/log.cyr` (D12, rasayan's grammar). It brings the `logging` rows, logging.rs's test and doc test, and the fuzz
+harness over `JANTU_LOG` and the text writers. Then part 3 (`src/json.cyr`, `JantuError`'s codec) and part 4 (Debug's
+primitives).
