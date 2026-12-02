@@ -16,9 +16,31 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | Milestone | Status |
 |---|---|
 | M0 part 1: steps 0–3 (freeze checks, scaffold, repairs, ADRs, manifest) | done 2026-12-02 |
-| M0 part 2: steps 4–7 (math check, reference tooling, data and code generation, parity harness) | next |
-| M0 part 3: steps 8–10 (three-target baselines, probes P0–P11, upstream drafts) | — |
+| M0 part 2: steps 4–7 (math check, reference tooling, data and code generation, parity harness) | done 2026-12-02 |
+| M0 part 3: steps 8–10 (three-target baselines, probes P0–P11, upstream drafts) | next |
 | M1–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M0 part 2, 2026-12-02** (in bites 2a–2c; `port-parity.md` §0–§3):
+- **Step 4, the math check:** `scripts/probes/p0_math.cyr`. Its 108 lines shared with mastishk's probe are
+  byte-identical on this toolchain; jantu's `as usize`, `%` and f32 sections are new. `%` is silent on f32 too, and a
+  decimal literal can double-round on its way to f32 (`1.0000000596046448`).
+- **Step 5, the reference tooling** (`scripts/oracle/`, Python and MPFR only): `golden.py` (the `g:` binary32 token),
+  `mpfr_ref.py` (exp, log, log1p, sin, cos, pow at 24 and 53 bits), `rustsrc.py` (per-tier constants, D9's literal
+  check), `gen.py` (`--write`, `--check`, `--digests`), `digests.txt`. `tests/golden/` is ignored.
+- **Step 6, data and code generation:**
+  - `src/constants.cyr` (9 items, both tiers) and `tests/parity_const.cyr`; no float literal double-rounds (D9);
+  - `scripts/vendor_crmath.py`: kimiya 2.0.1's `exp`, `pow`, `sin`, `cos` with the accurate-path internals (48
+    functions, 39 tables) and pramana 2.0.1's `log1p` (6 functions), as `src/crmath*.cyr`;
+  - `src/crf32.cyr`: binary32 by narrowing, the midpoint tie-break by each accurate path, and the f64 tier's wrappers.
+    A scratch check against MPFR found 0 failures (`port-parity.md` §1);
+  - `src/mathx.cyr`: the Rust-semantics helpers at both precisions and the exact `fmod`;
+  - `scripts/gen_f64.py`: the f64-tier transform, its self-test and `--check` (no module yet).
+- **Step 7, the parity harness:** `tests/parity.tcyr` on mastishk's (rasayan's) `parity_core.cyr` and `ulp.cyr`, with
+  the `g:` token and binary32 ulps added. `[lib]` holds constants and the math layer; `dist/jantu.cyr` is 4,076 lines.
+- **Corpus:** 13,447 rows (constants 17; math 13,430: A 6,690, B 442, C 6,298, both tiers), **all ok** on x86_64 ELF
+  and `--bounds`; `mpfr_ref.py --check` agrees on every class-C row. `cyrius audit` is clean.
+- **CI** now installs MPFR, checks and regenerates the corpus, re-verifies class C, checks the vendored primitives,
+  the f64 transform and the bundle, and runs `cyrius test` and `test --bounds`.
 
 **M0 part 1, 2026-12-02:**
 - **Step 0:** 1.2.0 is tagged and published on crates.io (its latest version). crates.io lists two reverse
@@ -58,16 +80,19 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 ## Source
 
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
-- **Cyrius port:** the scaffold only (`src/main.cyr` and the test, bench and fuzz stubs).
+- **Cyrius port:** the shared math layer (`src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr`, `src/mathx.cyr`)
+  and the smoke stubs; no f32-tier module yet.
 
 ## Tests
 
-The smoke suite has 2 assertions. The Rust test ledger stands at 0 of 363 (252 unit, 6 integration, 105 doc).
+The parity corpus: 13,447 rows, all ok (x86_64 ELF and `--bounds`). The smoke suite has 2 assertions. The Rust test
+ledger stands at 0 of 363 (252 unit, 6 integration, 105 doc).
 
 ## Dependencies
 
 - **stdlib** (`[deps]`): string, fmt, alloc, str, syscalls, io, math.
-- **test stdlib**: assert, bench.
+- **test stdlib**: assert, bench, overflow (the harness's saturating ulp distance).
+- **vendored**: kimiya 2.0.1 and pramana 2.0.1 primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`).
 
 ## Consumers
 
@@ -75,5 +100,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M0 part 2: the math check (step 4), the Python reference tooling in `scripts/oracle/` (step 5), data and code
-generation, including `vendor_crmath.py`, `src/crf32.cyr` and `gen_f64.py` (step 6), and the parity harness (step 7).
+M0 part 3: `scripts/gates.sh` and the three-target baselines (step 8: x86_64 PE and aarch64 join ELF), the probes
+P0–P11 (step 9: P3's enumeration of the binary32 midpoint arguments, P6's f32 table into ADR 005, P11's transform on
+`stress`, among them) and the upstream drafts (step 10).

@@ -131,7 +131,8 @@ and that no correctly rounded binary32 primitives existed. Both were wrong. Prob
 
 1. The **f32 modules are hand-written** and follow fixed conventions:
    - every float literal is `f32_from(<decimal>)`, a typed f32 local or global, or a generated bit pattern (D9);
-   - every f32 result is returned as its bits in an `i64` (an f64 boxes the same way);
+   - every f32 result is returned as its bits in an `i64`, marked `# f32` on the signature line (the transform makes
+     it a typed `: f64` return);
    - every transcendental goes through `_jnt_cr_<fn>f`;
    - widening goes only through `f32_to`, inside the math shims;
    - every name is `jnt_` / `Jnt` / a float `JNT_`.
@@ -740,7 +741,7 @@ code disagree.
 
 | Milestone | Status | Golden rows | Rust tests ported | Bench twins | Notes |
 |---|---|---|---|---|---|
-| M0 Prep + scaffold + tooling + probes | part 1 done 2026-12-02 (steps 0–3: freeze checks, `cyrius port`, repairs, ADRs 001–005, manifest; `cyrius audit` clean); part 2 (steps 4–7) next | — | — | — | crates.io reverse dependencies: bhava, kiran |
+| M0 Prep + scaffold + tooling + probes | part 1 done 2026-12-02 (steps 0–3: freeze checks, `cyrius port`, repairs, ADRs 001–005, manifest; `cyrius audit` clean). Part 2 done 2026-12-02 in bites 2a–2c (steps 4–7): the math check (p0, 108 lines byte-identical to mastishk's); `golden.py` with the `g:` token, `mpfr_ref.py` at 24 and 53 bits, `rustsrc.py`, `gen.py`, digests; `src/mathx.cyr` (both tiers); `vendor_crmath.py` (kimiya's exp/pow/sin/cos and the accurate-path internals, pramana's log1p) and `src/crf32.cyr` (binary32 by narrowing with the midpoint tie-break; f64 wrappers); `src/constants.cyr`; the harness with binary32 ulps; `gen_f64.py` (self-test, `--check`); `[lib]` and `dist/jantu.cyr`; CI's reference steps. Part 3 (steps 8–10) next | constants 17, math 13,430 (A 6,690 · B 442 · C 6,298, both tiers): **13,447 ok** on x86_64 ELF and `--bounds` | — | — | crates.io reverse dependencies: bhava, kiran. No float literal double-rounds (D9) |
 | M1 Foundation | — | — | 0 of 9 (7 unit, 2 doc) | — | |
 | M2 Drives and state | — | — | 0 of 79 (55 unit, 24 doc) | 0 of 13 | |
 | M3 Social and group | — | — | 0 of 89 (60 unit, 29 doc) | 0 of 14 | |

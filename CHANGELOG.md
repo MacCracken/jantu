@@ -21,6 +21,14 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 ### Added
 - **ADRs 001–005**: the port and its accepted decisions D1–D14; API divergences; correct rounding at both precisions;
   JSON byte-identical to serde_json and Rust's Debug text; two precision tiers, f32 first.
+- **Reference tooling** (`scripts/oracle/`, Python + MPFR, no Rust): the golden corpus generator with both precision
+  tiers (`g:` binary32, `f:` binary64 tokens), the MPFR binding and its accuracy check, the spec readers with D9's
+  literal check, committed digests (the corpus itself is generated, never committed).
+- **Math layer**: correctly rounded `exp`, `pow`, `sin`, `cos` (kimiya 2.0.1) and `log1p` (pramana 2.0.1), vendored by
+  `scripts/vendor_crmath.py`; `src/crf32.cyr`, correctly rounded binary32 by narrowing with an exact midpoint
+  tie-break; `src/mathx.cyr`, Rust's float semantics at both precisions; generated `src/constants.cyr`.
+- **Parity harness** (`tests/parity.tcyr`): 13,447 golden rows, all ok, with binary32 ulp comparison.
+- **`scripts/gen_f64.py`**: the f64 tier's transform of the f32 source, with a self-test and `--check`.
 
 ## [1.2.0] - 2026-12-01
 

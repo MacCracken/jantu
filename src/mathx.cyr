@@ -1,0 +1,296 @@
+# mathx.cyr — jantu's Rust-semantics float helpers, at both precisions (port plan §8.1; port-parity.md §0).
+#
+# What Rust's float methods do that no Cyrius builtin does the same way. Two tiers (D1, ADR 005):
+# - `_jnt_*` serve the f32 tier: each takes `: f32` parameters and returns the result's binary32 bits in an i64
+#   (Cyrius refuses `: f32` return types); a caller binds the result with `var r: f32 = _jnt_…(…)`;
+# - `_jnt64_*` serve the f64 tier, with the same names after the prefix, so scripts/gen_f64.py's transform of an f32
+#   module is a rename.
+# This file is hand-written for both tiers; gen_f64.py never transforms it.
+#
+# The forms of `is_nan`, `is_finite`, `max`, `min` and `clamp` are rasayan 2.0.1's and mastishk's (`_ry_*`, `_msk_*`),
+# which their math rows proved on this toolchain; jantu's probe 0 confirms them, and the f32 forms, on 6.7.18.
+# `_jnt_fmod_core` is mastishk's exact remainder, transcribed from hisab 3.5.0's `f64_fmod`
+# (`hisab/src/f64_util.cyr:76`, fdlibm's e_fmod on integer bit operations).
+#   UPSTREAM(L2): cyrius:docs/development/proposals/2026-12-02-exact-f64-fmod-and-rem-euclid.md
+#     replace with lib/math.cyr's f64_fmod once it ships; parity: the fmod rows unchanged
+# Never use `%` on float values: it takes the integer remainder of the bit patterns, silently (port-parity.md §0).
+# The correctly rounded transcendentals are src/crmath.cyr (binary64) and src/crf32.cyr (binary32), ADR 003.
+
+# ── binary32: the f32 tier ──
+
+# 1 if x is a NaN, else 0: `x != x`, which is 1 exactly for every NaN pattern. Mirrors `f32::is_nan`.
+#must_use
+#pure
+#inline
+fn _jnt_is_nan(x: f32): i64 {
+    return x != x;
+}
+
+# 1 if x is finite, else 0: its exponent bits are not all ones. Mirrors `f32::is_finite`.
+#must_use
+#pure
+#inline
+fn _jnt_is_finite(x: f32): i64 {
+    return (load32(&x) & 0x7F800000) != 0x7F800000;
+}
+
+# The larger of a and b, as rustc 1.100.0 lowers `a.max(b)`: a NaN operand is ignored (NaN only when both are), and
+# equal operands, +0 and -0 included, give b. Mirrors `f32::max`. Returns the bits.
+#must_use
+#pure
+fn _jnt_max(a: f32, b: f32): i64 {
+    if (b != b) { return a; }
+    if (a > b) { return a; }
+    return b;
+}
+
+# The smaller of a and b, with the same NaN and equal-operand rules as _jnt_max. Mirrors `f32::min`. Returns the bits.
+#must_use
+#pure
+fn _jnt_min(a: f32, b: f32): i64 {
+    if (b != b) { return a; }
+    if (a < b) { return a; }
+    return b;
+}
+
+# Rust's `x.clamp(lo, hi)`: the same two comparisons in the same order, so a NaN x passes through and a zero keeps its
+# sign. Rust panics when lo > hi or a bound is NaN; every jantu call site has literal or constant bounds with lo <= hi,
+# so there is no such branch. Mirrors `f32::clamp`. Returns the bits.
+#must_use
+#pure
+fn _jnt_clamp(x: f32, lo: f32, hi: f32): i64 {
+    var r: f32 = x;
+    if (r < lo) { r = lo; }
+    if (r > hi) { r = hi; }
+    return r;
+}
+
+# jantu 1.2.0's `math::clamp01`: `x.max(0.0).min(1.0)`, which maps NaN to 0 (where `clamp` would pass it through) and
+# -0 to +0 (max of equal zeros gives the second). Returns the bits.
+#must_use
+#pure
+fn _jnt_clamp01(x: f32): i64 {
+    var zero: f32 = 0.0;
+    var one: f32 = 1.0;
+    var m: f32 = _jnt_max(x, zero);
+    var r: f32 = _jnt_min(m, one);
+    return r;
+}
+
+# |x|: the sign bit cleared, NaN payloads kept. Mirrors `f32::abs`. Returns the bits.
+#must_use
+#pure
+#inline
+fn _jnt_abs(x: f32): i64 {
+    return load32(&x) & 0x7FFFFFFF;
+}
+
+# Rust's saturating `x as usize` from an f32, in the port's i64: NaN and negatives (−inf included) are 0, anything
+# else truncates toward zero, and a value at or past 2^63 is i64::MAX (ADR 002 row 7: the port's integers are i64).
+#must_use
+#pure
+fn _jnt_to_usize(x: f32): i64 {
+    var d: f64 = f32_to(x);
+    if (d != d) { return 0; }
+    if (d >= 9223372036854775808.0) { return 0x7FFFFFFFFFFFFFFF; }
+    var t = f64_to(d);
+    if (t < 0) { return 0; }
+    return t;
+}
+
+# Rust's `n as f32` for an integer n: one rounding to nearest even. `f64_from` is exact below 2^53, which covers every
+# jantu integer (u32 counts), so the one rounding is `f32_from`'s. Returns the bits.
+#must_use
+#pure
+fn _jnt_of_int(n): i64 {
+    var d: f64 = f64_from(n);
+    return f32_from(d);
+}
+
+# √x correctly rounded to binary32: the correctly rounded binary64 square root, narrowed. Double rounding is harmless
+# here because 53 ≥ 2·24 + 2. Mirrors `f32::sqrt`. Returns the bits.
+#must_use
+#pure
+fn _jnt_sqrt(x: f32): i64 {
+    var d: f64 = f32_to(x);
+    var s: f64 = f64_sqrt(d);
+    return f32_from(s);
+}
+
+# ⌈x⌉ in binary32, exact (through binary64, where every binary32 value and its ceiling are exact). Mirrors
+# `f32::ceil`. Returns the bits.
+#must_use
+#pure
+fn _jnt_ceil(x: f32): i64 {
+    var d: f64 = f32_to(x);
+    var c: f64 = f64_ceil(d);
+    return f32_from(c);
+}
+
+# C's fmod(x, y) for binary32 operands, exact: the remainder of two binary32 values is itself a binary32 value, so the
+# exact binary64 remainder narrows exactly. Rust's `x % y` on f32. Returns the bits.
+#must_use
+#pure
+fn _jnt_fmod(x: f32, y: f32): i64 {
+    var xd: f64 = f32_to(x);
+    var yd: f64 = f32_to(y);
+    var r: f64 = _jnt_fmod_core(load64(&xd), load64(&yd));
+    return f32_from(r);
+}
+
+# ── binary64: the f64 tier ──
+
+# 1 if x is a NaN, else 0. Mirrors `f64::is_nan`.
+#must_use
+#pure
+#inline
+fn _jnt64_is_nan(x: f64): i64 {
+    return x != x;
+}
+
+# 1 if x is finite, else 0: `(x - x) == 0.0`. For every finite x, x − x is +0; for ±inf and NaN it is NaN, which
+# compares unequal. Mirrors `f64::is_finite`.
+#must_use
+#pure
+#inline
+fn _jnt64_is_finite(x: f64): i64 {
+    return (x - x) == 0.0;
+}
+
+# The larger of a and b, with _jnt_max's NaN and equal-operand rules. Mirrors `f64::max`.
+#must_use
+#pure
+fn _jnt64_max(a: f64, b: f64): f64 {
+    if (b != b) { return a; }
+    if (a > b) { return a; }
+    return b;
+}
+
+# The smaller of a and b, with _jnt_min's rules. Mirrors `f64::min`.
+#must_use
+#pure
+fn _jnt64_min(a: f64, b: f64): f64 {
+    if (b != b) { return a; }
+    if (a < b) { return a; }
+    return b;
+}
+
+# Rust's `x.clamp(lo, hi)`, as _jnt_clamp. Mirrors `f64::clamp`.
+#must_use
+#pure
+fn _jnt64_clamp(x: f64, lo: f64, hi: f64): f64 {
+    var r: f64 = x;
+    if (r < lo) { r = lo; }
+    if (r > hi) { r = hi; }
+    return r;
+}
+
+# `x.max(0.0).min(1.0)`, as _jnt_clamp01: NaN → 0, -0 → +0.
+#must_use
+#pure
+fn _jnt64_clamp01(x: f64): f64 {
+    var m: f64 = _jnt64_max(x, 0.0);
+    var r: f64 = _jnt64_min(m, 1.0);
+    return r;
+}
+
+# |x|. Mirrors `f64::abs`.
+#must_use
+#pure
+fn _jnt64_abs(x: f64): f64 {
+    var r: f64 = f64_abs(x);
+    return r;
+}
+
+# Rust's saturating `x as usize`, as _jnt_to_usize.
+#must_use
+#pure
+fn _jnt64_to_usize(x: f64): i64 {
+    if (x != x) { return 0; }
+    if (x >= 9223372036854775808.0) { return 0x7FFFFFFFFFFFFFFF; }
+    var t = f64_to(x);
+    if (t < 0) { return 0; }
+    return t;
+}
+
+# Rust's `n as f64` for an integer n (exact below 2^53).
+#must_use
+#pure
+fn _jnt64_of_int(n): f64 {
+    var d: f64 = f64_from(n);
+    return d;
+}
+
+# √x, correctly rounded. Mirrors `f64::sqrt`.
+#must_use
+#pure
+fn _jnt64_sqrt(x: f64): f64 {
+    var s: f64 = f64_sqrt(x);
+    return s;
+}
+
+# ⌈x⌉, exact. Mirrors `f64::ceil`.
+#must_use
+#pure
+fn _jnt64_ceil(x: f64): f64 {
+    var c: f64 = f64_ceil(x);
+    return c;
+}
+
+# C's fmod(x, y), exact. Rust's `x % y` on f64.
+#must_use
+#pure
+fn _jnt64_fmod(x: f64, y: f64): f64 {
+    var r: f64 = _jnt_fmod_core(load64(&x), load64(&y));
+    return r;
+}
+
+# ── shared ──
+
+# C's fmod(x, y), exact, on f64 bit patterns: x − n·y for the integer n that truncates x / y, with x's sign. NaN for
+# x = ±inf, y = ±0 or a NaN operand (glibc's bits: x's or y's NaN quieted, else 0xFFF8000000000000); x for y = ±inf.
+# Transcribed from hisab 3.5.0's `f64_fmod` (as mastishk's `_msk_fmod`): integer bit operations only, so the bits are
+# the same on every target and toolchain. The arguments and the result travel as untyped words. UPSTREAM(L2).
+#must_use
+#pure
+fn _jnt_fmod_core(x, y) {
+    var hy = y & 0x7FFF_FFFF_FFFF_FFFF;
+    var sx = x & 0x8000_0000_0000_0000;
+    var hx = x & 0x7FFF_FFFF_FFFF_FFFF;
+    if (hy == 0) {
+        if (hx > 0x7FF0_0000_0000_0000) { return x | 0x0008_0000_0000_0000; }
+        return 0xFFF8_0000_0000_0000;
+    }
+    if (hx >= 0x7FF0_0000_0000_0000 || hy > 0x7FF0_0000_0000_0000) {
+        if (hx > 0x7FF0_0000_0000_0000) { return x | 0x0008_0000_0000_0000; }
+        if (hy > 0x7FF0_0000_0000_0000) { return y | 0x0008_0000_0000_0000; }
+        return 0xFFF8_0000_0000_0000;
+    }
+    if (hx < hy) { return x; }
+    # Each magnitude is m * 2^(e - 1075): the implicit bit joins a normal mantissa, and a subnormal takes e = 1
+    # without it. y is normalised, so the loop's mx < 2*my holds from the start.
+    var ex = hx >> 52;
+    var mx = hx & 0x000F_FFFF_FFFF_FFFF;
+    if (ex == 0) { ex = 1; } else { mx = mx | 0x0010_0000_0000_0000; }
+    var ey = hy >> 52;
+    var my = hy & 0x000F_FFFF_FFFF_FFFF;
+    if (ey == 0) {
+        ey = 1;
+        while (my < 0x0010_0000_0000_0000) { my = my << 1; ey = ey - 1; }
+    } else { my = my | 0x0010_0000_0000_0000; }
+    # One step per binade of exponent gap: subtract my when it fits, then double (branchless: t's sign bit chooses).
+    var n = ex - ey;
+    var t = 0;
+    while (n > 0) {
+        t = mx - my;
+        mx = (t + (my & (0 - (t >> 63)))) << 1;
+        n = n - 1;
+    }
+    t = mx - my;
+    mx = t + (my & (0 - (t >> 63)));
+    if (mx == 0) { return sx; }
+    # Renormalise. The remainder is a whole multiple of y's quantum, so a subnormal result drops only zero bits.
+    while (mx < 0x0010_0000_0000_0000) { mx = mx << 1; ey = ey - 1; }
+    if (ey >= 1) { return sx | (ey << 52) | (mx & 0x000F_FFFF_FFFF_FFFF); }
+    return sx | (mx >> (1 - ey));
+}

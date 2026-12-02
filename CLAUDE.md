@@ -165,8 +165,9 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
   `scripts/gen_f64.py`; fix the f32 source or the transform, never the output.
 - **f32 conventions** (they keep the transform mechanical; port plan §0.3):
   - every float literal is `f32_from(<decimal>)`, a typed `f32` local or global, or a generated bit pattern (D9);
-  - every f32 result is returned as its bits in an `i64` (Cyrius refuses `: f32` return types), and every caller binds
-    it with `var r: f32 = …`;
+  - every f32 result is returned as its bits in an `i64` (Cyrius refuses `: f32` return types), marked `# f32` after
+    the signature's `{` (`fn jnt_x(a: f32): i64 {  # f32`) so gen_f64.py makes it a typed `: f64` return, and every
+    caller binds it with `var r: f32 = …`;
   - every transcendental goes through `_jnt_cr_<fn>f` (`src/crf32.cyr`);
   - widen only with `f32_to`, and only inside the math shims: an f32 assigned or passed to an f64 copies the bits
     silently;

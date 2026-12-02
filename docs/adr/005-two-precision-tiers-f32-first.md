@@ -40,8 +40,8 @@ The maintainer's direction (2026-12-02): "support both but lean into matching ru
    It removes the stalls.
 3. **The f64 tier is generated, not written.** `scripts/gen_f64.py` transforms the hand-written f32 modules, tests and
    benches into `src/f64/` and their f64 twins, relying on the f32 conventions in `CLAUDE.md` (literals through
-   `f32_from` or typed floats, results as bits in an `i64`, transcendentals through `_jnt_cr_<fn>f`, widening only in
-   the shims). Anything it cannot express is a hand-written function in its exception list. From M1, every gate run
+   `f32_from` or typed floats, results as bits in an `i64` marked `# f32` on the signature, transcendentals through
+   `_jnt_cr_<fn>f`, widening only in the shims; no bit operations on floats in a module, which the script refuses). Anything it cannot express is a hand-written function in its exception list. From M1, every gate run
    checks `gen_f64.py --check` and that the generated files compile; f64 golden rows are gated from M8.
 4. **One Python model, two precisions**: `gen.py --prec 32` rounds every operation to binary32 and uses MPFR at
    24 bits; `--prec 64` uses binary64 and 53 bits.
