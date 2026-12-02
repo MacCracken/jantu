@@ -1,7 +1,7 @@
 # jantu Rust → Cyrius port plan
 
-> **Plan of record** for porting jantu to Cyrius, **proposed 2026-12-02** for the maintainer to accept or amend
-> (decisions D1–D14, §0.2). Rust **1.2.0** (tag `1.2.0`, `035b1d6`) is the final Rust release. **Everything ports**:
+> **Plan of record** for porting jantu to Cyrius. The maintainer decided D1 and accepted D2–D14 (§0.2) on
+> 2026-12-02, and [ADR 001](../adr/001-cyrius-port-rust-spec-accuracy-reference.md) records them. Rust **1.2.0** (tag `1.2.0`, `035b1d6`) is the final Rust release. **Everything ports**:
 > every module, feature, test, doc example, benchmark and example.
 >
 > **Two references, two jobs.**
@@ -23,9 +23,9 @@
 > ([plan](../../../mastishk/docs/development/mastishk-port-plan.md), accepted 2026-12-02) starts there, and so does
 > jantu.
 >
-> **Status:** proposed 2026-12-02. D1 is decided (both precisions, f32 first). The first draft chose f64 alone on
-> mistaken claims about Cyrius's `f32`; §0.3 records the corrected facts. **Next:** the maintainer's decision on
-> D2–D14; then M0 (§5).
+> **Status:** planned and accepted 2026-12-02 (D1–D14, ADR 001). The first draft chose f64 alone on mistaken claims
+> about Cyrius's `f32`; §0.3 records the corrected facts. **Next:** M0 (§5), starting with step 0, the maintainer's
+> freeze checks.
 
 | Thing | Value | Source |
 |---|---|---|
@@ -67,9 +67,9 @@
 - **Three targets at every milestone**, one at a time: x86_64 ELF, x86_64 PE (wine) and aarch64 (qemu).
 - **The maintainer does all git.** Each verified milestone part ends with a summary and a request to commit.
 
-### 0.2 Decisions (D1 decided; D2–D14 proposed; ADR 001 records them)
+### 0.2 Accepted 2026-12-02 (D1 by the maintainer's decision, D2–D14: "Accept D2–D14"; ADR 001)
 
-| # | Question | Proposal | Not chosen |
+| # | Question | Decision | Not chosen |
 |---|---|---|---|
 | D1 | **Precision.** 1.2.0 is f32 everywhere, and Cyrius 6.7.18 supports both f32 and f64 (§0.3) | **Decided (maintainer, 2026-12-02): both, f32 first.** 2.0.0 ships the f32 tier, with the same types as 1.2.0 and every operation and transcendental correctly rounded to binary32. 2.1.0 adds the f64 tier, generated from the f32 source by `scripts/gen_f64.py` (§0.3) | f32 only: keeps 1.2.0's stalls (§3.2) with no way out. f64 only (mastishk's D1): changes every type |
 | D2 | **The golden corpus in git** | **Generated, not committed** (pramana ADR 010). CI and local runs write `tests/golden/` (both tiers) with `gen.py` before `cyrius test`; `scripts/oracle/digests.txt` (one sha256 per file) is committed. With MPFR as the only reference, no host libm enters a value, so the digests are the same on every host | Commit the corpus (rasayan: 44 MB in git, plus a copy per regeneration) |
@@ -435,9 +435,8 @@ the roadmap's v2.0 criteria). Nothing observable is dropped except the WASM targ
      `src/f64/` is generated and never edited.
    - Restore the roadmap, README, CHANGELOG, workflows and `.gitignore` (`build/`, `tests/golden/`).
    - Keep `VERSION` at 1.2.0 until M7.
-   - Write `docs/adr/` (CLAUDE.md: "when earned"; this is when): ADR 001 (the port and D1–D14), ADR 002
-     (divergences, §4.3), ADR 003 (correct rounding at both precisions), ADR 004 (JSON, D6), ADR 005 (the two tiers,
-     D1, with P6's table).
+   - ADR 001 (the port and D1–D14) is written (`docs/adr/`, 2026-12-02). Write ADR 002 (divergences, §4.3), ADR 003
+     (correct rounding at both precisions), ADR 004 (JSON, D6) and ADR 005 (the two tiers, D1, with P6's table).
 3. **`cyrius.cyml`.**
    - `version = "${file:VERSION}"`, `cyrius = "6.7.18"`, `[build] dce = true`.
    - `[deps] stdlib = […]`: every leaf the code calls (math, alloc, freelist, result, tagged, str, fmt, io, bayan,
@@ -740,7 +739,7 @@ code disagree.
 
 | Milestone | Status | Golden rows | Rust tests ported | Bench twins | Notes |
 |---|---|---|---|---|---|
-| M0 Prep + scaffold + tooling + probes | not started; D1 decided, D2–D14 proposed 2026-12-02 | — | — | — | |
+| M0 Prep + scaffold + tooling + probes | not started; D1–D14 accepted 2026-12-02 (ADR 001) | — | — | — | |
 | M1 Foundation | — | — | 0 of 9 (7 unit, 2 doc) | — | |
 | M2 Drives and state | — | — | 0 of 79 (55 unit, 24 doc) | 0 of 13 | |
 | M3 Social and group | — | — | 0 of 89 (60 unit, 29 doc) | 0 of 14 | |
