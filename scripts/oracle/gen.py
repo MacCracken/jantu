@@ -15,8 +15,9 @@ The golden corpus is not committed (D2): CI and local runs write it with `--writ
 `scripts/oracle/digests.txt` (one sha256 per file) is committed, and `--check` requires the in-memory corpus to match
 it. With MPFR the only reference (no host libm), the digests are the same on every host.
 
-Modules so far (M0 part 2c): `constants` (every scalar const of the spec's library code, both tiers, class A) and
-`math` (each Rust float method the library calls, over jantu's ranges, both tiers: classes A, B and C). Before
+Modules so far (M0): `constants` (every scalar const of the spec's library code, both tiers, class A), `math` (each
+Rust float method the library calls, over jantu's ranges, both tiers: classes A, B and C) and `midpoints` (every
+binary32 argument of the one-argument f32 functions whose binary64 result is a binary32 midpoint, class C; P3's list). Before
 writing, `--write` and `--check` also prove D9: no float literal of the spec double-rounds through binary64.
 """
 import hashlib
@@ -517,7 +518,32 @@ def math_rows():
     return m
 
 
-MODULES = [("constants", constants), ("math", math_rows)]
+MIDPOINTS = HERE / "f32_midpoints.tsv"
+MIDPOINT_FNS = {"exp": ("f32::exp", mpfr_ref.expf), "log1p": ("f32::ln_1p", mpfr_ref.log1pf),
+                "sin": ("f32::sin", mpfr_ref.sinf), "cos": ("f32::cos", mpfr_ref.cosf),
+                "powf": ("f32::powf", mpfr_ref.powf)}
+
+
+def midpoint_rows():
+    """Every binary32 argument at which an f32 function's binary64 result is a binary32 midpoint (P3's list,
+    scripts/oracle/f32_midpoints.tsv: exp, log1p, sin and cos over all 2^32 inputs, powf over every positive base at
+    the library's exponents), class C: the arguments src/crf32.cyr's tie-break decides. Each output is MPFR's
+    correctly rounded binary32, and must equal the list's."""
+    m = g.Module("midpoints")
+    for line in MIDPOINTS.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, xb, yb, rb = line.split()
+        fname, ref = MIDPOINT_FNS[name]
+        args = [from_bits32(int(b, 16)) for b in xb.split(",")]
+        want = ref(*args)
+        if bits32(want) != int(rb, 16):
+            raise SystemExit(f"gen: f32_midpoints.tsv: {name}(0x{xb}) lists 0x{rb}, MPFR gives 0x{bits32(want):08x}")
+        m.row(fname, "C", [g.g(a) for a in args], [g.g(want)], f"binary64 result 0x{yb} is a binary32 midpoint (P3)")
+    return m
+
+
+MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows)]
 
 
 def outputs():

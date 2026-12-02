@@ -27,8 +27,57 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **Math layer**: correctly rounded `exp`, `pow`, `sin`, `cos` (kimiya 2.0.1) and `log1p` (pramana 2.0.1), vendored by
   `scripts/vendor_crmath.py`; `src/crf32.cyr`, correctly rounded binary32 by narrowing with an exact midpoint
   tie-break; `src/mathx.cyr`, Rust's float semantics at both precisions; generated `src/constants.cyr`.
-- **Parity harness** (`tests/parity.tcyr`): 13,447 golden rows, all ok, with binary32 ulp comparison.
-- **`scripts/gen_f64.py`**: the f64 tier's transform of the f32 source, with a self-test and `--check`.
+- **Parity harness** (`tests/parity.tcyr`): the golden rows, all ok, with binary32 ulp comparison.
+- **`scripts/gen_f64.py`**: the f64 tier's transform of the f32 source, with a self-test, `--check` and `--file`
+  (one file to its twin).
+- **`scripts/gates.sh`**: one cleanliness and parity run. It covers the reference checks; the corpus on x86_64 ELF,
+  `--bounds`, PE (wine) and aarch64 (qemu), one target at a time, with the same summary required from each; the
+  probes; benches, fuzzing, coverage, fmt / lint / doc, the lock and `cyrius audit`.
+- **Probes P0–P11** (`scripts/probes/`, `run.sh`; write-up in `docs/development/port-parity.md` §4). The gated ones
+  pass on three targets:
+  - **P0**: 18 f32 facts hold and 4 refusals are pinned;
+  - **P2**: the exact `fmod` at both precisions, and circadian's zeitgeber, whose fast path gives different bits from
+    its fallback in 5.9% of the cases that take it;
+  - **P3**: an exhaustive midpoint scan of `crf32` and a 10⁷ cross-target sample;
+  - **P4**: slices; **P5**: soorat's memory;
+  - **P7**: JSON and Debug text, byte-identical, and 19 1.x document shapes through bayan;
+  - **P8**: float hygiene; **P10**: bare metal and AGNOS;
+  - **P11**: the f64 transform on `stress`, its tests and its bench.
+
+  P1, P6 and P9 are measurements.
+- **The binary32 midpoint list** (`scripts/oracle/f32_midpoints.tsv`). These are the 32 arguments at which
+  `crf32`'s narrowing needs its tie-break: from all 2³² inputs of `expf`, `log1pf`, `sinf` and `cosf`, and every
+  positive base of `powf` at the library's five exponents. Each is checked against MPFR, and they are the golden
+  `midpoints` rows. Plain narrowing would misround 18 of them. The corpus is now 13,479 rows.
+- **`scripts/oracle/cr_verify.py`** (after mastishk's): the vendored binary64 primitives against MPFR on three targets,
+  with a tamper self-test.
+- **`src/fmtf.cyr`**: selah 1.0.1's shortest-digit printer (serde_json's f32 and f64 text, Rust's Display and Debug),
+  vendored by `scripts/vendor_fmtf.py` with `--check`. `[lib]` takes it with the JSON codecs at M1.
+- **Upstream drafts** (`docs/development/issues/`): addenda to nine open issues in ganita, cyrius and bayan, and two
+  new cyrius requests (a WASM target; `f32` as a generic type argument).
+- **ADR 005** gains P6's stall and rate tables in both tiers. They also list the slow processes the plan's model had
+  missed: chronic-stress decay, small per-call amounts, sensitization at large values, and pheromone evaporation.
+
+### Changed
+- **Manifest**: `bayan` and `freelist` join `[deps] stdlib`, and the lock follows.
+- **CI and the gates** check `src/fmtf.cyr` against selah's tag (`vendor_fmtf.py --check`).
+- **`CLAUDE.md`** gains the rules the probes found:
+  - no subscript on an array of structs;
+  - packed struct layout;
+  - `>>` is zero-fill and `>>>` arithmetic;
+  - the f64 transform rewrites comments too.
+- **ADR 002 row 15** says what a bare-metal consumer can use (P10).
+- **The port plan** gains ledger row L7: bayan's tree gaps, read through pramana's pre-pass.
+
+### Fixed
+- **`rustsrc.decimal_to`** took MPFR's success flag for its ternary value, so a decimal text could double-round on its
+  way to a subnormal binary32. It now uses `mpfr_strtofr`, and the model agrees with all 24,060 of selah's recorded
+  Rust rows.
+
+### Performance
+- **`_jnt_f32_is_mid`** decides with two integer tests on the bits for every normal binary32 result. That cut the
+  binary32 tie-break's overhead from about 50 ns to about 6 ns a call (P9: `_jnt_cr_expf` 65 ns, against 59 ns for
+  the binary64 primitive, loop floor included).
 
 ## [1.2.0] - 2026-12-01
 

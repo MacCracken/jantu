@@ -1,0 +1,146 @@
+# Probe 3 (port plan §5 step 9, P3): every binary32 argument at which an f32-tier function's correctly rounded binary64
+# result lands exactly on a binary32 midpoint, the only arguments at which src/crf32.cyr's narrowing needs its
+# accurate-path tie-break (ADR 003). Run over all 2^32 inputs of exp, log1p, sin and cos, and over every positive base
+# of powf at jantu's exponents, in chunks, by scripts/probes/p3_midpoints.py, which then checks every listed argument's
+# binary32 result against MPFR and writes scripts/oracle/f32_midpoints.tsv (the golden `midpoints` rows come from it).
+# With P3_HASH=1 it also folds every argument's binary32 result (NaN canonicalised) into a hash: scripts/probes/run.sh
+# runs a strided sample that way on x86_64 ELF, aarch64 and PE and requires the same lines from all three.
+#
+#   cyrius build scripts/probes/p3_midpoints.cyr build/probes/p3_midpoints
+#   P3_FN=<0 exp | 1 log1p | 2 sin | 3 cos | 4 powf> P3_START=<bits> P3_END=<bits> [P3_Y=<bits>] [P3_STEP=<n>] \
+#       [P3_HASH=1] ./build/probes/p3_midpoints
+#
+# For each x in [P3_START, P3_END), every P3_STEP-th (binary32 bit patterns; NaN patterns skipped), with y the binary64
+# result (powf: x^e, e the binary32 P3_Y): a line `mid <fn> <x bits> <y bits> <crf32 bits>` where y is a midpoint;
+# with P3_HASH=1 a line `p3 hash <fn>: <hash>`; and at the end `p3 <fn> <start> <end>: <n> midpoints, <m> arguments`.
+
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+
+# The f32 bits of x's result under function fsel, and (through MID_Y) the binary64 result it narrowed.
+var MID_Y = 0;
+# powf's exponent: binary32 bits (P3_Y).
+var P3_EXP = 0;
+
+# The correctly rounded binary64 result of function fsel at the binary32 bits x.
+fn p3_y(fsel, x): f64 {
+    var xd: f64 = f32_to(x);
+    var y: f64 = 0.0;
+    if (fsel == 0) {
+        y = _jnt_km_cr_exp(xd);
+    } elif (fsel == 1) {
+        y = _jnt_pmn_cr_log1p(xd);
+    } elif (fsel == 2) {
+        y = _jnt_km_cr_sin(xd);
+    } elif (fsel == 3) {
+        y = _jnt_km_cr_cos(xd);
+    } else {
+        var ed: f64 = f32_to(P3_EXP);
+        y = _jnt_km_cr_pow(xd, ed);
+    }
+    return y;
+}
+
+# Runs one function's binary64 result and its crf32 narrowing at the bits x; returns the crf32 bits.
+fn p3_eval(fsel, x): i64 {
+    var xf: f32 = x;
+    var xd: f64 = f32_to(x);
+    var y: f64 = 0.0;
+    var r = 0;
+    if (fsel == 4) {
+        var ef: f32 = P3_EXP;
+        var ed: f64 = f32_to(P3_EXP);
+        y = _jnt_km_cr_pow(xd, ed);
+        r = _jnt_cr_powf(xf, ef);
+    } elif (fsel == 0) {
+        y = _jnt_km_cr_exp(xd);
+        r = _jnt_cr_expf(xf);
+    } elif (fsel == 1) {
+        y = _jnt_pmn_cr_log1p(xd);
+        r = _jnt_cr_log1pf(xf);
+    } elif (fsel == 2) {
+        y = _jnt_km_cr_sin(xd);
+        r = _jnt_cr_sinf(xf);
+    } else {
+        y = _jnt_km_cr_cos(xd);
+        r = _jnt_cr_cosf(xf);
+    }
+    MID_Y = load64(&y);
+    return r & 0xFFFFFFFF;
+}
+
+# The decimal value of the environment variable `name`, or -1 when it is unset.
+fn p3_env(name): i64 {
+    var v = getenv(name);
+    if (v == 0) { return 0 - 1; }
+    return atoi(v);
+}
+
+# Scans the chunk.
+fn main(): i64 {
+    alloc_init();
+    var fsel = p3_env("P3_FN");
+    var start = p3_env("P3_START");
+    var end = p3_env("P3_END");
+    var step = p3_env("P3_STEP");
+    if (step < 1) { step = 1; }
+    var hash = p3_env("P3_HASH");
+    P3_EXP = p3_env("P3_Y");
+    if (fsel < 0 || fsel > 4 || start < 0 || end < start || (fsel == 4 && P3_EXP < 0)) {
+        println("p3: set P3_FN, P3_START and P3_END (and P3_Y for powf)");
+        return 2;
+    }
+    var n = 0;
+    var m = 0;
+    var h = 0xcbf29ce484222325;
+    var x = start;
+    while (x < end) {
+        if ((x & 0x7FFFFFFF) <= 0x7F800000) {
+            var y: f64 = p3_y(fsel, x);
+            m = m + 1;
+            if (hash == 1) {
+                # NaN canonicalised: the default NaN's sign differs between x86_64 and aarch64.
+                var rh = p3_eval(fsel, x);
+                if ((rh & 0x7FFFFFFF) > 0x7F800000) { rh = 0x7FC00000; }
+                h = (h ^ rh) * 0x100000001b3;
+            }
+            if (_jnt_f32_is_mid(y) == 1) {
+                var r = p3_eval(fsel, x);
+                print("mid ", 4);
+                fmt_int(fsel);
+                print(" ", 1);
+                fmt_hex0x(x);
+                print(" ", 1);
+                fmt_hex0x(MID_Y);
+                print(" ", 1);
+                fmt_hex0x(r);
+                println("");
+                n = n + 1;
+            }
+        }
+        x = x + step;
+    }
+    if (hash == 1) {
+        print("p3 hash ", 8);
+        fmt_int(fsel);
+        print(": ", 2);
+        fmt_hex0x(h);
+        println("");
+    }
+    print("p3 ", 3);
+    fmt_int(fsel);
+    print(" ", 1);
+    fmt_int(start);
+    print(" ", 1);
+    fmt_int(end);
+    print(": ", 2);
+    fmt_int(n);
+    print(" midpoints, ", 12);
+    fmt_int(m);
+    println(" arguments");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

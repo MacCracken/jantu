@@ -1,0 +1,188 @@
+# Probe 9 (port plan §3.4, §5 step 9, P9): what correct rounding costs. Times src/crf32.cyr's five binary32 functions
+# against the stdlib builtins narrowed to binary32 (the not-correctly-rounded alternative) and against the f64 tier's
+# primitives, on jantu's argument ranges; the NaN-semantic helpers of src/mathx.cyr; and a transcription of
+# `StressState::recover` (rust-old/src/stress.rs: two exp calls, about 15 flops, written to the f32 tier's
+# conventions) against Rust 1.2.0's recorded `stress/recover` (20 ns, the same work: apply_stressor(0.7) once, then
+# recover(1.0, 0.8) in place; rust-old/bench-history.csv). The transcription is a timing estimate only: the module
+# itself is ported, with its rows, at M2.
+#
+#   cyrius build scripts/probes/p9_cost.cyr build/probes/p9_cost && ./build/probes/p9_cost
+
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "lib/bench.cyr"
+
+var P9_SINK = 0;
+var P9_ARGS: f32[1024];
+var P9_ARGS2: f32[1024];
+
+# Fills the argument tables for bench w: decays' −k·dt for exp, counts for log1p, the year's angles for sin, the
+# day's for cos, masses and exponents for pow; [−0.5, 1.5] levels for the helpers.
+fn p9_fill(w) {
+    var i = 0;
+    while (i < 1024) {
+        var u: f64 = f64_from(i);
+        var t: f64 = u / 1024.0;
+        var a: f64 = 0.0;
+        var b: f64 = 0.75;
+        if (w < 3) { a = 0.0 - (t * 5.0); }
+        if (w >= 3 && w < 6) { a = u * 3.0; }
+        if (w >= 6 && w < 9) { a = t * 6.2831853; }
+        if (w >= 9 && w < 12) { a = (t * 12.0) - 6.0; }
+        if (w >= 12 && w < 15) { a = 0.001 + (t * 1000.0); b = 0.25 + (t * 0.5); }
+        if (w >= 15) { a = (t * 2.0) - 0.5; }
+        P9_ARGS[i] = a;
+        P9_ARGS2[i] = b;
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Runs bench w over the table n times.
+fn p9_loop(w, n): i64 {
+    var acc = 0;
+    var k = 0;
+    while (k < n) {
+        var x: f32 = P9_ARGS[k & 1023];
+        var xd: f64 = f32_to(load32(&x));
+        var r = 0;
+        if (w == 0) { r = _jnt_cr_expf(x); }
+        if (w == 1) { var e1: f64 = f64_exp(xd); r = f32_from(e1); }
+        if (w == 2) { var e2: f64 = _jnt64_cr_exp(xd); r = load64(&e2); }
+        if (w == 3) { r = _jnt_cr_log1pf(x); }
+        if (w == 4) { var l1: f64 = f64_ln(xd + 1.0); r = f32_from(l1); }
+        if (w == 5) { var l2: f64 = _jnt64_cr_log1p(xd); r = load64(&l2); }
+        if (w == 6) { r = _jnt_cr_sinf(x); }
+        if (w == 7) { var s1: f64 = f64_sin(xd); r = f32_from(s1); }
+        if (w == 8) { var s2: f64 = _jnt64_cr_sin(xd); r = load64(&s2); }
+        if (w == 9) { r = _jnt_cr_cosf(x); }
+        if (w == 10) { var c1: f64 = f64_cos(xd); r = f32_from(c1); }
+        if (w == 11) { var c2: f64 = _jnt64_cr_cos(xd); r = load64(&c2); }
+        if (w >= 12 && w < 15) {
+            var y: f32 = P9_ARGS2[k & 1023];
+            var yd: f64 = f32_to(load32(&y));
+            if (w == 12) { r = _jnt_cr_powf(x, y); }
+            if (w == 13) { var p1: f64 = f64_exp(yd * f64_ln(xd)); r = f32_from(p1); }
+            if (w == 14) { var p2: f64 = _jnt64_cr_pow(xd, yd); r = load64(&p2); }
+        }
+        if (w == 15) { r = _jnt_clamp01(x); }
+        if (w == 16) {
+            var lo: f32 = 0.0;
+            var hi: f32 = 1.0;
+            r = _jnt_clamp(x, lo, hi);
+        }
+        if (w == 17) { r = load32(&x); }
+        acc = acc ^ r;
+        k = k + 1;
+    }
+    P9_SINK = P9_SINK ^ acc;
+    return 0;
+}
+
+# Bench w's label.
+#must_use
+fn p9_name(w): i64 {
+    if (w == 0) { return "expf: _jnt_cr_expf (correctly rounded binary32)"; }
+    if (w == 1) { return "expf: f64_exp builtin, narrowed"; }
+    if (w == 2) { return "exp: _jnt64_cr_exp (the f64 tier)"; }
+    if (w == 3) { return "log1pf: _jnt_cr_log1pf"; }
+    if (w == 4) { return "log1pf: f64_ln(1 + x) builtin, narrowed"; }
+    if (w == 5) { return "log1p: _jnt64_cr_log1p"; }
+    if (w == 6) { return "sinf: _jnt_cr_sinf"; }
+    if (w == 7) { return "sinf: f64_sin builtin, narrowed"; }
+    if (w == 8) { return "sin: _jnt64_cr_sin"; }
+    if (w == 9) { return "cosf: _jnt_cr_cosf"; }
+    if (w == 10) { return "cosf: f64_cos builtin, narrowed"; }
+    if (w == 11) { return "cos: _jnt64_cr_cos"; }
+    if (w == 12) { return "powf: _jnt_cr_powf"; }
+    if (w == 13) { return "powf: f64_exp(y * f64_ln(x)), narrowed"; }
+    if (w == 14) { return "pow: _jnt64_cr_pow"; }
+    if (w == 15) { return "clamp01: _jnt_clamp01"; }
+    if (w == 16) { return "clamp: _jnt_clamp(x, 0, 1)"; }
+    return "loop floor (load only)";
+}
+
+struct P9Stress { acute: f32; chronic: f32; resilience: f32; }
+
+# StressState::apply_stressor (rust-old/src/stress.rs), to the f32 conventions.
+fn p9_apply(p: *P9Stress, intensity_in: f32) {
+    var zero: f32 = 0.0;
+    var one: f32 = 1.0;
+    var intensity: f32 = _jnt_clamp(intensity_in, zero, one);
+    var a: f32 = p.acute + intensity * f32_from(0.5);
+    var ac: f32 = _jnt_clamp(a, zero, one);
+    p.acute = ac;
+    var g: f32 = intensity * f32_from(0.05) * (f32_from(2.0) - p.resilience);
+    var c: f32 = p.chronic + g;
+    var cc: f32 = _jnt_clamp(c, zero, one);
+    p.chronic = cc;
+    var r: f32 = p.resilience - intensity * f32_from(0.02);
+    var rc: f32 = _jnt_clamp(r, zero, one);
+    p.resilience = rc;
+    return 0;
+}
+
+# StressState::recover (rust-old/src/stress.rs), to the f32 conventions.
+fn p9_recover(p: *P9Stress, dt: f32, safety_in: f32) {
+    var zero: f32 = 0.0;
+    var one: f32 = 1.0;
+    var safety: f32 = _jnt_clamp(safety_in, zero, one);
+    var acute_rate: f32 = f32_from(0.1) * (f32_from(0.5) + safety * f32_from(0.5));
+    var ka: f32 = -acute_rate * dt;
+    var ea: f32 = _jnt_cr_expf(ka);
+    var a: f32 = p.acute * ea;
+    p.acute = a;
+    if (p.acute < f32_from(0.000001)) { p.acute = zero; }
+    var chronic_rate: f32 = f32_from(0.005) * safety * p.resilience;
+    var kc: f32 = -chronic_rate * dt;
+    var ec: f32 = _jnt_cr_expf(kc);
+    var c: f32 = p.chronic * ec;
+    p.chronic = c;
+    if (p.chronic < f32_from(0.000001)) { p.chronic = zero; }
+    var gain: f32 = f32_from(0.01) * dt * safety * (one - p.acute);
+    var rs: f32 = p.resilience + gain;
+    var rc: f32 = _jnt_clamp(rs, zero, one);
+    p.resilience = rc;
+    return 0;
+}
+
+# The benches.
+fn main(): i64 {
+    alloc_init();
+    var n = 2000000;
+    var w = 0;
+    while (w < 18) {
+        p9_fill(w);
+        var bb = bench_new(p9_name(w));
+        bench_batch_start(bb);
+        p9_loop(w, n);
+        bench_batch_stop(bb, n);
+        bench_report(bb);
+        w = w + 1;
+    }
+    var s: P9Stress;
+    s.acute = 0.0;
+    s.chronic = 0.0;
+    s.resilience = 1.0;
+    var seven: f32 = 0.7;
+    p9_apply(&s, seven);
+    var dt: f32 = 1.0;
+    var safety: f32 = 0.8;
+    var sb = bench_new("StressState::recover transcription (f32 tier; Rust 1.2.0: 20 ns)");
+    bench_batch_start(sb);
+    var i = 0;
+    while (i < n) {
+        p9_recover(&s, dt, safety);
+        i = i + 1;
+    }
+    bench_batch_stop(sb, n);
+    bench_report(sb);
+    var a: f32 = s.acute;
+    P9_SINK = P9_SINK ^ load32(&a);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(0);

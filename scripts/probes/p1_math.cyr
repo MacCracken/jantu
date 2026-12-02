@@ -1,14 +1,14 @@
-# Probe 0 (port plan §5 step 4): how the Cyrius 6.7.18 stdlib and builtins behave on the cases where jantu's Rust
+# Probe 1 (port plan §5 step 4, P1): how the Cyrius 6.7.18 stdlib and builtins behave on the cases where jantu's Rust
 # spec relies on Rust 1.100's float semantics, at both precisions: min / max / clamp on NaN and signed zeros, NaN
 # comparisons, is_finite / is_nan as bit tests, round ties, float -> integer conversion (`as usize` here), ceil, signed
 # zeros through + - * /, `%` on float values, and the f32 tier's binary32 behaviour (literal rounding, integer -> f32,
 # comparisons, negation). The reference side is the golden `math` rows (tests/golden/math.tsv, written by
 # scripts/oracle/gen.py from Rust's recorded semantics); docs/development/port-parity.md §0 puts the two side by side.
 #
-# Copied from mastishk's scripts/probes/p0_math.cyr (rasayan 2.0.1's before it, same toolchain) without its powi and
+# Copied from mastishk's scripts/probes/p1_math.cyr (rasayan 2.0.1's before it, same toolchain) without its powi and
 # `as u64` sections; the `as usize`, `%` and f32 sections are jantu's.
 #
-#   cyrius build scripts/probes/p0_math.cyr build/p0_math && ./build/p0_math
+#   cyrius build scripts/probes/p1_math.cyr build/p1_math && ./build/p1_math
 
 # Print `label = 0x<bits>` for one f64 (an f64 travels as its i64 bit pattern).
 fn hx(label, bits) {

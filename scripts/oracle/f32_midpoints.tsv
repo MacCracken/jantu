@@ -1,0 +1,41 @@
+# Every binary32 argument at which an f32-tier function's correctly rounded binary64 result is an exact
+# binary32 midpoint (port plan P3; ADR 003): the arguments src/crf32.cyr's tie-break decides. Found by
+# scripts/probes/p3_midpoints.py --scan over all 2^32 inputs of exp, log1p, sin and cos (by symmetry for sin
+# and cos) and every positive base of powf at the library's exponents (0.75, 0.25, -0.25, -0.3, 0.667),
+# each checked against MPFR. GENERATED: do not edit; scripts/oracle/gen.py reads it for the golden
+# `midpoints` rows.
+# arguments scanned: exp 4278190082, log1p 3204448258, sin 2139095041, cos 2139095041, powf 10695475205
+# columns: fn  x (binary32 bits; powf: base,exponent)  binary64 result (the midpoint)  binary32 result
+# (correctly rounded)
+log1p	35400003	3ea7ffffd0000000	353fffff
+log1p	3710001b	3ee1fffe50000000	370ffff3
+log1p	3efd81ad	3fd9bddc30000000	3ecdeee1
+log1p	41078feb	4001fcbcf0000000	400fe5e7
+log1p	55185f82	403dfac910000000	41efd648
+log1p	65d890d3	404a9a3f10000000	4254d1f9
+log1p	66a8c860	404b2bc8b0000000	42595e46
+log1p	6f31a8ec	40508b5110000000	42845a89
+log1p	b53ffffd	bea8000030000000	b5400001
+log1p	b70fffe5	bee20001b0000000	b710000d
+log1p	bb0ec8c4	bf61de1490000000	bb0ef0a5
+sin	46199998	bfd63f4bb0000000	beb1fa5d
+sin	73243f06	3fd2875070000000	3e943a84
+sin	c6199998	3fd63f4bb0000000	3eb1fa5d
+sin	f3243f06	bfd2875070000000	be943a84
+cos	59443c0a	3fe84bec50000000	3f425f62
+cos	5f18b878	3fefe29770000000	3f7f14bb
+cos	6115cb11	3fef0285d0000000	3f78142f
+cos	7a4b1a27	3fef8a9b50000000	3f7c54da
+cos	d9443c0a	3fe84bec50000000	3f425f62
+cos	df18b878	3fefe29770000000	3f7f14bb
+cos	e115cb11	3fef0285d0000000	3f78142f
+cos	fa4b1a27	3fef8a9b50000000	3f7c54da
+powf	0423aa4a,3f2ac083	3afd1c9070000000	17e8e484
+powf	08bbf46a,be99999a	41fc843e50000000	4fe421f2
+powf	0ae5a3ee,3f2ac083	3b8d0ca570000000	1c68652b
+powf	1535a234,3f2ac083	3c68f6b570000000	2347b5ac
+powf	1dc9193a,be99999a	41326fadf0000000	49937d70
+powf	28c43cd3,3f2ac083	3e0a85e9d0000000	30542f4e
+powf	57a629a1,be99999a	3f066ce910000000	38336749
+powf	68390912,3f2ac083	4354d84490000000	5aa6c224
+powf	6f051c21,be99999a	3e265cfcb0000000	3132e7e5

@@ -3523,9 +3523,20 @@ fn _jnt_f32_val(b): f64 {
 
 # 1 when the f64 y is exactly halfway between two adjacent binary32 values (normal, subnormal, or f32::MAX and the
 # overflow threshold 2^128), else 0. Their mean is exact in binary64 (25 significant bits, far from underflow).
+#
+# In binary32's normal range (2^-126 ≤ |y| < 2^128, binary64 exponent fields 897 … 1150, f32::MAX to 2^128 included)
+# a midpoint has 25 significant bits ending in a 1: the low 29 bits of y's fraction are exactly 0x10000000. That one
+# test answers there (P9's speedup, bit-identical); the subnormal range, ±0, the infinities and NaN take the general
+# path below, which finds the neighbours.
 #must_use
 #pure
 fn _jnt_f32_is_mid(y: f64): i64 {
+    var b = load64(&y);
+    var e = (b >> 52) & 0x7FF;
+    if (e >= 897 && e <= 1150) {
+        if ((b & 0x1FFFFFFF) == 0x10000000) { return 1; }
+        return 0;
+    }
     if (y != y) { return 0; }
     var ay: f64 = f64_abs(y);
     var big: f64 = 0x47F0000000000000;              # 2^128: at or past it, y overflows binary32 outright

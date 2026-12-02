@@ -17,11 +17,40 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 |---|---|
 | M0 part 1: steps 0–3 (freeze checks, scaffold, repairs, ADRs, manifest) | done 2026-12-02 |
 | M0 part 2: steps 4–7 (math check, reference tooling, data and code generation, parity harness) | done 2026-12-02 |
-| M0 part 3: steps 8–10 (three-target baselines, probes P0–P11, upstream drafts) | next |
+| M0 part 3: steps 8–10 (three-target baselines, probes P0–P11, upstream drafts) | done 2026-12-02 |
 | M1–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
 
+**M0 part 3, 2026-12-02** (in bites 3a–3e; `port-parity.md` §4):
+- **Step 8, the gates:** `scripts/gates.sh` runs the reference checks, the corpus on x86_64 ELF, `--bounds`, PE (wine)
+  and aarch64 (qemu) one target at a time (one summary line on all four), the probes, benches, fuzzing, coverage,
+  fmt / lint / doc, the lock and `cyrius audit`. `cr_verify.py --quick` checks the vendored binary64 primitives against
+  MPFR on all three targets. CI adds `vendor_fmtf.py --check`.
+- **Step 9, the probes** (`scripts/probes/run.sh`):
+  - P0 holds 18 f32 facts on three targets.
+  - P2: the exact `fmod`, 10⁶ pairs per precision, and the zeitgeber, 200,000 quadruples, are identical to Python on
+    three targets. The zeitgeber's fast path gives different bits from its fallback in 5.9% of the cases that take
+    it.
+  - P3 scanned `crf32` exhaustively, 22.5 · 10⁹ arguments: 32 midpoints, all decided correctly; plain narrowing would
+    misround 18. Its 10⁷ sample hashes the same on three targets. The list is the golden `midpoints` module.
+  - P4 (slices) and P11 have 0 differences. P11 covers `stress`, its 10 tests and its bench, with their f64 twins
+    from `gen_f64.py --file`.
+  - P5: soorat's full grid allocates and frees, and 10⁴ cycles grow nothing.
+  - P7: JSON and Debug text are byte-identical, and 19 1.x document shapes go through bayan. Four bayan gaps are open
+    issues; M1 takes pramana's pre-pass (ledger L7).
+  - P10: `[lib]` builds for bare-metal ELF and AGNOS; the stdlib leaves are listed.
+  - P6's stall and rate tables are in ADR 005. P9 costs correct rounding at 2–3 times the builtins, and
+    `stress/recover` at 147 ns against Rust's 20 ns.
+- **Also:**
+  - `src/fmtf.cyr` (selah 1.0.1, `vendor_fmtf.py`), which `[lib]` takes at M1;
+  - `_jnt_f32_is_mid`'s fast path, which brings the tie-break from about 50 ns to about 6 ns;
+  - `rustsrc.decimal_to` fixed (`mpfr_strtofr`);
+  - `bayan` and `freelist` in `[deps]`;
+  - new CLAUDE.md rules on struct arrays, packed layout, shifts, and comments under the transform.
+- **Step 10:** 11 upstream drafts in `docs/development/issues/` (README). Nine are addenda to open ganita, cyrius and
+  bayan issues; two are new cyrius requests (WASM, `f32` generics).
+
 **M0 part 2, 2026-12-02** (in bites 2a–2c; `port-parity.md` §0–§3):
-- **Step 4, the math check:** `scripts/probes/p0_math.cyr`. Its 108 lines shared with mastishk's probe are
+- **Step 4, the math check:** `scripts/probes/p1_math.cyr`. Its 108 lines shared with mastishk's probe are
   byte-identical on this toolchain; jantu's `as usize`, `%` and f32 sections are new. `%` is silent on f32 too, and a
   decimal literal can double-round on its way to f32 (`1.0000000596046448`).
 - **Step 5, the reference tooling** (`scripts/oracle/`, Python and MPFR only): `golden.py` (the `g:` binary32 token),
@@ -80,19 +109,22 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 ## Source
 
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
-- **Cyrius port:** the shared math layer (`src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr`, `src/mathx.cyr`)
-  and the smoke stubs; no f32-tier module yet.
+- **Cyrius port:** the shared math layer (`src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr`, `src/mathx.cyr`),
+  the vendored float printer (`src/fmtf.cyr`, not yet in `[lib]`) and the smoke stubs; no f32-tier module yet.
 
 ## Tests
 
-The parity corpus: 13,447 rows, all ok (x86_64 ELF and `--bounds`). The smoke suite has 2 assertions. The Rust test
-ledger stands at 0 of 363 (252 unit, 6 integration, 105 doc).
+The parity corpus: 13,479 rows (constants 17, math 13,430, midpoints 32), all ok on x86_64 ELF, `--bounds`, PE and
+aarch64. The smoke suite has 2 assertions. The probes are gated in `scripts/gates.sh`. The Rust test ledger stands at
+0 of 363 (252 unit, 6 integration, 105 doc); P11 has ported `stress`'s 10 numeric tests as a probe, and M2 ports them
+for real.
 
 ## Dependencies
 
-- **stdlib** (`[deps]`): string, fmt, alloc, str, syscalls, io, math.
+- **stdlib** (`[deps]`): string, fmt, alloc, str, syscalls, io, math, bayan, freelist.
 - **test stdlib**: assert, bench, overflow (the harness's saturating ulp distance).
-- **vendored**: kimiya 2.0.1 and pramana 2.0.1 primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`).
+- **vendored**: kimiya 2.0.1 and pramana 2.0.1 primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`); selah
+  1.0.1's float printer (`src/fmtf.cyr`, `scripts/vendor_fmtf.py`).
 
 ## Consumers
 
@@ -100,6 +132,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M0 part 3: `scripts/gates.sh` and the three-target baselines (step 8: x86_64 PE and aarch64 join ELF), the probes
-P0–P11 (step 9: P3's enumeration of the binary32 midpoint arguments, P6's f32 table into ADR 005, P11's transform on
-`stress`, among them) and the upstream drafts (step 10).
+M1, Foundation (port plan §7): `error` (`JNT_ERR_*`), `logging` (`jnt_log_init` / `try_init` on sakshi), JSON (the
+codecs' base on bayan's tree with pramana's pre-pass as `_jnt_json_lift`, `UPSTREAM(L7)`; `src/fmtf.cyr` into
+`[lib]`), the generated defaults, `scripts/surface_parity.py` and `scripts/rust_test_ledger.py`.

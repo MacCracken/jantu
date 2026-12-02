@@ -37,7 +37,7 @@ decision is quoted here.
 | 12 | 1.x JSON documents (serde_json's f32 text) | **f32 tier**: byte-compatible both ways. **f64 tier**: read as the nearest f64 of the decimal text, written as f64 text (D6, ADR 004) | reader and writer rows, class A |
 | 13 | the `logging` feature's `EnvFilter` directives in `JANTU_LOG` | level names and `jantu=<level>`; other syntax refused with a warning (rasayan ADR 0002 row 8's grammar; details as built at M1) (D12) | parsing rows, class A |
 | 14 | `#[non_exhaustive]` unit enums (24) | integer enums with `JNT_` members and explicit, never-renumbered values, shared by both tiers; a function returns one as an i64 (Cyrius enums cannot be a return type) | class A |
-| 15 | `no_std` builds for bare-metal ARM and WASM | x86_64 ELF, x86_64 PE and aarch64 (gated); bare-metal ELF and AGNOS userspace probed (P10); no WASM target in Cyrius (D10) | — |
+| 15 | `no_std` builds for bare-metal ARM and WASM | x86_64 ELF, x86_64 PE and aarch64 (gated); no WASM target in Cyrius (D10). AGNOS userspace builds everything. Bare-metal ELF (x86_64, aarch64) builds the math core and every function that neither allocates, logs nor reads or writes JSON; `soorat`, the JSON codecs and `jnt_log_init` need a heap and I/O that Cyrius has no kernel arm for, so a bare-metal consumer includes their stdlib leaves by name and never calls them (P10, port-parity.md §4) | — |
 | 16 | `derive(PartialEq)` on 11 structs; `PartialOrd` on `DriveLevel`, `HierarchyPosition` | `jnt_<type>_eq`; `jnt_<type>_cmp` (D13) | class A |
 | 17 | f32 constants: `core::f32::consts::TAU` / `PI`, the 8 relatedness values | typed globals `var JNT_…: f32` (Cyrius refuses `const K: f32`); `JNT64_…: f64` in the f64 tier | class A |
 

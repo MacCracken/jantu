@@ -1,0 +1,153 @@
+# Probe 11's tests (port plan §5 step 9, P11): stress.rs's ten numeric #[test]s (rust-old/src/stress.rs `mod tests`),
+# hand-written to CLAUDE.md's two-tier conventions so that `scripts/gen_f64.py . --file` writes the other tier's twin,
+# as for the module. It includes nothing: scripts/probes/run.sh writes one driver per tier that includes
+# lib/assert.cyr, the tier's stress module and this file (or its twin), and runs it on three targets. The two serde
+# round trips port with the module's JSON codecs at M2. (Comments here avoid naming a precision: the transform
+# rewrites the word in comments too.)
+
+# |a - b| < 2^-23, the Rust tests' bound (EPSILON at single precision), kept in both tiers.
+fn p11t_close(a: f32, b: f32): i64 {
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < eps) { return 1; }
+    return 0;
+}
+
+# fresh_state_no_stress
+fn p11t_fresh_state_no_stress() {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var a: f32 = s.acute;
+    var c: f32 = s.chronic;
+    var r: f32 = s.resilience;
+    assert(a == zero, "fresh_state_no_stress: acute");
+    assert(c == zero, "fresh_state_no_stress: chronic");
+    assert(p11t_close(r, one), "fresh_state_no_stress: resilience");
+    return 0;
+}
+
+# stressor_raises_acute
+fn p11t_stressor_raises_acute() {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    jnt_stress_state_apply_stressor(&s, f32_from(0.8));
+    var a: f32 = s.acute;
+    assert(a > f32_from(0.3), "stressor_raises_acute");
+    return 0;
+}
+
+# repeated_stress_builds_chronic
+fn p11t_repeated_stress_builds_chronic() {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var i = 0;
+    while (i < 50) {
+        jnt_stress_state_apply_stressor(&s, f32_from(0.5));
+        i = i + 1;
+    }
+    var c: f32 = s.chronic;
+    assert(c > f32_from(0.3), "repeated_stress_builds_chronic");
+    return 0;
+}
+
+# resilience_erodes
+fn p11t_resilience_erodes() {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var i = 0;
+    while (i < 30) {
+        jnt_stress_state_apply_stressor(&s, f32_from(0.6));
+        i = i + 1;
+    }
+    var r: f32 = s.resilience;
+    assert(r < f32_from(0.8), "resilience_erodes");
+    return 0;
+}
+
+# recovery_reduces_acute
+fn p11t_recovery_reduces_acute() {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    jnt_stress_state_apply_stressor(&s, f32_from(0.9));
+    var before: f32 = s.acute;
+    jnt_stress_state_recover(&s, f32_from(10.0), f32_from(0.9));
+    var after: f32 = s.acute;
+    assert(after < before, "recovery_reduces_acute");
+    return 0;
+}
+
+# safe_environment_aids_recovery
+fn p11t_safe_environment_aids_recovery() {
+    var safe: JntStressState;
+    var dangerous: JntStressState;
+    jnt_stress_state_new(&safe);
+    jnt_stress_state_new(&dangerous);
+    jnt_stress_state_apply_stressor(&safe, f32_from(0.8));
+    jnt_stress_state_apply_stressor(&dangerous, f32_from(0.8));
+    jnt_stress_state_recover(&safe, f32_from(5.0), f32_from(1.0));
+    jnt_stress_state_recover(&dangerous, f32_from(5.0), f32_from(0.1));
+    var sa: f32 = safe.acute;
+    var da: f32 = dangerous.acute;
+    assert(sa < da, "safe_environment_aids_recovery");
+    return 0;
+}
+
+# chronic_stress_amplifies_anxiety_drives
+fn p11t_chronic_stress_amplifies_anxiety_drives() {
+    var anxious: f32 = jnt_stress_drive_modifier(f32_from(0.8), 1);
+    var luxury: f32 = jnt_stress_drive_modifier(f32_from(0.8), 0);
+    assert(anxious > f32_from(1.0), "chronic_stress_amplifies_anxiety_drives: anxiety drives amplified");
+    assert(luxury < f32_from(1.0), "chronic_stress_amplifies_anxiety_drives: luxury drives suppressed");
+    return 0;
+}
+
+# no_stress_no_modifier
+fn p11t_no_stress_no_modifier() {
+    var one: f32 = f32_from(1.0);
+    var a: f32 = jnt_stress_drive_modifier(f32_from(0.0), 1);
+    var b: f32 = jnt_stress_drive_modifier(f32_from(0.0), 0);
+    assert(p11t_close(a, one), "no_stress_no_modifier: anxiety");
+    assert(p11t_close(b, one), "no_stress_no_modifier: luxury");
+    return 0;
+}
+
+# chronic_stress_suppresses_immunity
+fn p11t_chronic_stress_suppresses_immunity() {
+    var healthy: f32 = jnt_stress_immune_function(f32_from(0.0), f32_from(1.0));
+    var stressed: f32 = jnt_stress_immune_function(f32_from(0.8), f32_from(0.5));
+    assert(healthy > stressed, "chronic_stress_suppresses_immunity");
+    return 0;
+}
+
+# behavioral_impact_bounded
+fn p11t_behavioral_impact_bounded() {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var i = 0;
+    while (i < 100) {
+        jnt_stress_state_apply_stressor(&s, f32_from(1.0));
+        i = i + 1;
+    }
+    var m: f32 = jnt_stress_state_behavioral_impact(&s);
+    assert(m >= f32_from(0.0), "behavioral_impact_bounded: >= 0");
+    assert(m <= f32_from(1.0), "behavioral_impact_bounded: <= 1");
+    return 0;
+}
+
+# Every test; the number failed.
+fn p11t_run(): i64 {
+    p11t_fresh_state_no_stress();
+    p11t_stressor_raises_acute();
+    p11t_repeated_stress_builds_chronic();
+    p11t_resilience_erodes();
+    p11t_recovery_reduces_acute();
+    p11t_safe_environment_aids_recovery();
+    p11t_chronic_stress_amplifies_anxiety_drives();
+    p11t_no_stress_no_modifier();
+    p11t_chronic_stress_suppresses_immunity();
+    p11t_behavioral_impact_bounded();
+    return assert_summary();
+}

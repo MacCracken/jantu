@@ -1,0 +1,152 @@
+# Probe 4 (port plan §5 step 9, P4; D8): the Cyrius forms of 1.2.0's slice reductions, against
+# scripts/probes/p4_slices.py's vectors (build/probes/p4/vectors.cyr):
+# - `dominant_instinct` over a (pointer, count) array of JntInstinct records (a nested one-field JntDriveLevel;
+#   strided by sizeof), returning the index of the last of equal maxima, -1 when empty;
+# - `aggregate_pressure` over a (pointer, count) array of JntInfluence records (the tuple slice), returning presence
+#   and filling an out-pointer JntPressure (state, total): never a struct of 8 bytes or less in a Result (port plan
+#   §1.2).
+# Cyrius does not subscript an array of structs (`p[i].f` is refused): a typed `p: *T` steps sizeof(T) with `p + i`,
+# and a local `var a: T[N]` is addressed as `&a + i * sizeof(T)` (port-parity.md §4).
+# Prints a line per check, and exits 1 on any difference. The shapes are the ones M2 and M3 port; the real modules add
+# D11's NaN rule to dominant_instinct.
+
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "build/probes/p4/vectors.cyr"
+
+struct P4DriveLevel { v: f32; }
+struct P4Instinct { kind: i64; drive: P4DriveLevel; priority: f32; }
+struct P4Influence { magnitude: f32; state: i64; }
+struct P4Pressure { state: i64; total: f32; }
+
+# 1.2.0's dominant_instinct: the index the max_by fold keeps (a later element replaces the kept one unless the kept one
+# compares Greater; a NaN compares Equal), or -1 for an empty slice.
+#must_use
+fn p4_dominant(p: *P4Instinct, n): i64 {
+    if (n <= 0) { return 0 - 1; }
+    var k = 0;
+    var i = 1;
+    while (i < n) {
+        var ek: *P4Instinct = p + k;
+        var ei: *P4Instinct = p + i;
+        var a: f32 = ek.priority;
+        var b: f32 = ei.priority;
+        var greater = 0;
+        if (a == a && b == b && a > b) { greater = 1; }
+        if (greater == 0) { k = i; }
+        i = i + 1;
+    }
+    return k;
+}
+
+# 1.2.0's aggregate_pressure: 1 and *out filled, or 0 for an empty slice.
+fn p4_aggregate(p: *P4Influence, n, out: *P4Pressure): i64 {
+    if (n <= 0) { return 0; }
+    var t: f32[4];
+    t[0] = 0.0;
+    t[1] = 0.0;
+    t[2] = 0.0;
+    t[3] = 0.0;
+    var i = 0;
+    while (i < n) {
+        var e: *P4Influence = p + i;
+        var s = e.state;
+        var m: f32 = e.magnitude;
+        var c: f32 = t[s];
+        var sum: f32 = c + m;
+        t[s] = sum;
+        i = i + 1;
+    }
+    var k = 0;
+    var j = 1;
+    while (j < 4) {
+        var a: f32 = t[k];
+        var b: f32 = t[j];
+        var greater = 0;
+        if (a == a && b == b && a > b) { greater = 1; }
+        if (greater == 0) { k = j; }
+        j = j + 1;
+    }
+    out.state = k;
+    var tot: f32 = t[k];
+    out.total = tot;
+    return 1;
+}
+
+# Both checks.
+fn main(): i64 {
+    alloc_init();
+    var fails = 0;
+    var buf: P4Instinct[16];
+    var a = 0;
+    while (a < P4_NARR) {
+        var s = P4_START[a];
+        var n = P4_START[a + 1] - s;
+        var i = 0;
+        while (i < n) {
+            var be: *P4Instinct = &buf + i * sizeof(P4Instinct);
+            be.kind = i;
+            var pv: f32 = P4_PRIO[s + i];
+            be.priority = pv;
+            be.drive.v = pv;
+            i = i + 1;
+        }
+        var got = p4_dominant(&buf, n);
+        if (got != P4_WANT[a]) {
+            fails = fails + 1;
+            if (fails <= 5) { print("  dominant #", 12); fmt_int(a); print(" got ", 5); fmt_int(got); println(""); }
+        }
+        a = a + 1;
+    }
+    print("p4 dominant_instinct: ", 22);
+    fmt_int(P4_NARR);
+    print(" arrays, sizeof(P4Instinct) ", 28);
+    fmt_int(sizeof(P4Instinct));
+    println("");
+    var ib: P4Influence[24];
+    var out: P4Pressure;
+    var c = 0;
+    while (c < P4_NINF) {
+        var s2 = P4_ISTART[c];
+        var n2 = P4_ISTART[c + 1] - s2;
+        var k = 0;
+        while (k < n2) {
+            var mv: f32 = P4_MAG[s2 + k];
+            var ie: *P4Influence = &ib + k * sizeof(P4Influence);
+            ie.magnitude = mv;
+            ie.state = P4_STATE[s2 + k];
+            k = k + 1;
+        }
+        out.state = 0 - 1;
+        var pres = p4_aggregate(&ib, n2, &out);
+        var ok = 1;
+        if (pres != P4_PRES[c]) { ok = 0; }
+        if (pres == 1) {
+            var tt: f32 = out.total;
+            var tb = load32(&tt);
+            var wb = P4_WTOT[c];
+            if (out.state != P4_WST[c]) { ok = 0; }
+            if (tb != wb && !((tb & 0x7FFFFFFF) > 0x7F800000 && (wb & 0x7FFFFFFF) > 0x7F800000)) { ok = 0; }
+        }
+        if (ok == 0) {
+            fails = fails + 1;
+            if (fails <= 5) { print("  aggregate #", 13); fmt_int(c); println(""); }
+        }
+        c = c + 1;
+    }
+    print("p4 aggregate_pressure: ", 23);
+    fmt_int(P4_NINF);
+    print(" lists, sizeof(P4Influence) ", 28);
+    fmt_int(sizeof(P4Influence));
+    println("");
+    print("p4: ", 4);
+    fmt_int(fails);
+    println(" differences");
+    if (fails != 0) { return 1; }
+    return 0;
+}
+
+var p4_rc = main();
+sys_exit_group(p4_rc);

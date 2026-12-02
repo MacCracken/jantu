@@ -1,0 +1,74 @@
+# Probe 10 (port plan §5 step 9, P10; D10): the library builds for Cyrius's bare-metal ELF targets (x86_64, aarch64)
+# and AGNOS userspace, the successors of 1.2.0's `no_std` builds. It includes the [lib] files and calls both tiers'
+# correctly rounded exp, with no I/O and no allocation (bare metal has neither `alloc_init` nor `println`). The smoke
+# binary src/main.cyr uses both, so it builds for AGNOS userspace only. scripts/probes/run.sh builds this for all three
+# and requires no warning line.
+#
+# The stdlib leaves the later modules need (-D P10_LEAF_<name>; run.sh's measurements build each on every target): a
+# bare-metal build does not resolve the manifest's [deps] stdlib, so every leaf is undefined there unless included by
+# name (-D P10_INCLUDE_STDLIB). Included, each compiles, but the heap and I/O behind it are the host OS's (lib/alloc.cyr
+# has Linux, Windows, macOS, AGNOS and cyrius-x arms, no kernel one): port-parity.md §4 lists what that leaves a
+# bare-metal consumer.
+#
+#   cyrius build --target=x86_64-bare-metal-elf scripts/probes/p10_platforms.cyr build/probes/p10
+#   cyrius build --target=aarch64-bare-metal-elf scripts/probes/p10_platforms.cyr build/probes/p10
+#   cyrius build --agnos scripts/probes/p10_platforms.cyr build/probes/p10
+#   cyrius build -D P10_LEAF_BAYAN [-D P10_INCLUDE_STDLIB] --target=x86_64-bare-metal-elf \
+#       scripts/probes/p10_platforms.cyr build/probes/p10
+
+#ifdef P10_INCLUDE_STDLIB
+include "lib/alloc.cyr"
+include "lib/string.cyr"
+include "lib/str.cyr"
+include "lib/freelist.cyr"
+include "lib/io.cyr"
+include "lib/bayan.cyr"
+#endif
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+#ifdef P10_LEAF_FMTF
+include "src/fmtf.cyr"
+#endif
+
+# Both tiers' exp, and a clamp, on fixed arguments; the result is the low bytes, so nothing is eliminated.
+fn p10_main(): i64 {
+    var x: f32 = 0.5;
+    var r = _jnt_cr_expf(x);
+    var d: f64 = 0.5;
+    var e: f64 = _jnt64_cr_exp(d);
+    var lo: f32 = 0.0;
+    var hi: f32 = 1.0;
+    var c = _jnt_clamp(x, lo, hi);
+    var leaf = 0;
+    #ifdef P10_LEAF_ALLOC
+    leaf = alloc(64);
+    #endif
+    #ifdef P10_LEAF_FREELIST
+    leaf = fl_alloc(64);
+    fl_free(leaf);
+    #endif
+    #ifdef P10_LEAF_STRB
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "x");
+    var bs = str_builder_build(sb);
+    leaf = str_len(bs);
+    #endif
+    #ifdef P10_LEAF_BAYAN
+    leaf = bayan_json_v_parse_buf("[1]", 3);
+    #endif
+    #ifdef P10_LEAF_FMTF
+    var sb2 = str_builder_new();
+    _jnt_fmt_f32_json(sb2, x);
+    var bs2 = str_builder_build(sb2);
+    leaf = str_len(bs2);
+    #endif
+    #ifdef P10_LEAF_PRINT
+    println("x");
+    #endif
+    return (r & 0xFF) + (load64(&e) & 0xFF) + (c & 0xFF) + (leaf & 0xFF);
+}
+
+p10_main();

@@ -1,0 +1,273 @@
+# Probe 2 (port plan §5 step 9, P2): src/mathx.cyr's exact remainder, `_jnt64_fmod` (binary64) and `_jnt_fmod`
+# (binary32), on 10^6 argument pairs each, against Python's exact math.fmod (scripts/probes/p2_fmod.py, which draws the
+# same pairs from the same xorshift64* stream). The pairs: raw bit patterns (NaN, infinities, subnormals, both signs),
+# phase-sized values against period-sized ones, exact multiples of 24 moved a few ulps, and extreme exponent gaps.
+# Each result (NaN canonicalised) feeds a running hash; the probe prints one line per precision, which must equal the
+# reference's on every target, plus a sample row every 100,000 pairs for diagnosis. Then the zeitgeber (port plan P2's
+# second half): circadian's `zeitgeber_correction` transcribed to the f32 tier's conventions with its fast path and
+# its `rem_euclid` fallback on `_jnt_fmod`, on 200,000 quadruples from the same stream (phases within a cycle, large
+# un-normalized ones, raw bit patterns, and light phases a few ulps from multiples of half a period); its results' hash,
+# and how many of the quadruples that take the fast path the fallback alone would answer with other bits.
+#
+#   cyrius build scripts/probes/p2_fmod.cyr build/probes/p2_fmod && ./build/probes/p2_fmod
+
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+
+var P2_S = 0x6A616E7432;
+
+# The next word of xorshift64* (`>>` is the zero-fill shift in Cyrius; `>>>` is arithmetic), wrapping multiply, as
+# scripts/oracle/gen.py's Rng.
+fn p2_next(): i64 {
+    var x = P2_S;
+    x = x ^ (x >> 12);
+    x = x ^ (x << 25);
+    x = x ^ (x >> 27);
+    P2_S = x;
+    return x * 0x2545F4914F6CDD1D;
+}
+
+# A binary64 pattern with a random sign and mantissa and its biased exponent drawn from [elo, ehi].
+fn p2_f64_in(elo, ehi): i64 {
+    var r = p2_next();
+    var e = elo + ((r >> 1) % (ehi - elo + 1));
+    var m = p2_next() & 0x000FFFFFFFFFFFFF;
+    return (r & 0x8000000000000000) | (e << 52) | m;
+}
+
+# A binary32 pattern likewise, its biased exponent from [elo, ehi].
+fn p2_f32_in(elo, ehi): i64 {
+    var r = p2_next();
+    var e = elo + ((r >> 1) % (ehi - elo + 1));
+    var m = p2_next() & 0x007FFFFF;
+    return (r & 0x80000000) | (e << 23) | m;
+}
+
+# Folds a result word into the hash.
+fn p2_mix(h, w): i64 {
+    return (h ^ w) * 0x100000001B3;
+}
+
+# Prints `<label> <i> <x> <y> <r>` in hex.
+fn p2_sample(label, i, x, y, r) {
+    print(label, strlen(label));
+    print(" ", 1);
+    fmt_int(i);
+    print(" ", 1);
+    fmt_hex0x(x);
+    print(" ", 1);
+    fmt_hex0x(y);
+    print(" ", 1);
+    fmt_hex0x(r);
+    println("");
+    return 0;
+}
+
+# The binary64 pair i: (x bits, y bits), by its kind.
+fn p2_pair64(): (i64, i64) {
+    var kind = p2_next() & 3;
+    if (kind == 0) { return (p2_next(), p2_next()); }
+    if (kind == 1) { return (p2_f64_in(993, 1053), p2_f64_in(1027, 1027)); }
+    if (kind == 2) {
+        var k = p2_next() & 0xFFFFFFFFFF;
+        var kd: f64 = f64_from(k);
+        var x: f64 = kd * 24.0;
+        var d = (p2_next() % 7) - 3;
+        var twenty_four: f64 = 24.0;
+        return (load64(&x) + d, load64(&twenty_four));
+    }
+    return (p2_f64_in(0, 2046), p2_f64_in(0, 2046));
+}
+
+# The binary32 pair: (x bits, y bits), by its kind.
+fn p2_pair32(): (i64, i64) {
+    var kind = p2_next() & 3;
+    if (kind == 0) { return (p2_next() & 0xFFFFFFFF, p2_next() & 0xFFFFFFFF); }
+    if (kind == 1) { return (p2_f32_in(97, 157), p2_f32_in(131, 131)); }
+    if (kind == 2) {
+        var k = p2_next() & 0xFFFFFF;
+        var kf: f32 = _jnt_of_int(k);
+        var tf: f32 = 24.0;
+        var x: f32 = kf * tf;
+        var d = (p2_next() % 7) - 3;
+        return ((load32(&x) + d) & 0xFFFFFFFF, load32(&tf));
+    }
+    return (p2_f32_in(0, 254), p2_f32_in(0, 254));
+}
+
+# circadian.rs's `zeitgeber_correction` in the f32 tier; `fast` 0 skips the one-wrap fast path (the measurement).
+fn p2_zeitgeber(cur: f32, light: f32, period: f32, rate_in: f32, fast): i64 {  # f32
+    var zero: f32 = 0.0;
+    var one: f32 = 1.0;
+    var c05: f32 = 0.5;
+    if (_jnt_is_finite(period) == 0 || !(period > zero)) { return load32(&zero); }
+    var rate: f32 = _jnt_clamp(rate_in, zero, one);
+    var half: f32 = period * c05;
+    var diff: f32 = light - cur;
+    var nhalf: f32 = -half;
+    if (fast == 1) {
+        if (diff >= half) {
+            diff = diff - period;
+        } elif (diff < nhalf) {
+            diff = diff + period;
+        }
+    }
+    if (diff < nhalf || diff >= half) {
+        var sh: f32 = diff + half;
+        var rr: f32 = _jnt_fmod(sh, period);
+        if (rr < zero) { rr = rr + period; }
+        diff = rr - half;
+    }
+    var out: f32 = diff * rate;
+    return load32(&out);
+}
+
+# 1 when the quadruple takes the fast path's wrap.
+fn p2_took_fast(cur: f32, light: f32, period: f32): i64 {
+    var zero: f32 = 0.0;
+    var c05: f32 = 0.5;
+    if (_jnt_is_finite(period) == 0 || !(period > zero)) { return 0; }
+    var half: f32 = period * c05;
+    var diff: f32 = light - cur;
+    var nhalf: f32 = -half;
+    if (diff >= half || diff < nhalf) { return 1; }
+    return 0;
+}
+
+# A result's bits, NaN canonicalised.
+fn p2_canon32(b): i64 {
+    var w = b & 0xFFFFFFFF;
+    if ((w & 0x7FFFFFFF) > 0x7F800000) { return 0x7FC00000; }
+    return w;
+}
+
+# Runs both precisions and prints their lines.
+fn main(): i64 {
+    alloc_init();
+    var n = 1000000;
+    var h = 0xCBF29CE484222325;
+    var i = 0;
+    while (i < n) {
+        var xb, yb = p2_pair64();
+        var x: f64 = xb;
+        var y: f64 = yb;
+        var r: f64 = _jnt64_fmod(x, y);
+        var rb = load64(&r);
+        if ((rb & 0x7FFFFFFFFFFFFFFF) > 0x7FF0000000000000) { rb = 0x7FF8000000000000; }
+        h = p2_mix(h, rb);
+        if (i % 100000 == 0) { p2_sample("s64", i, xb, yb, rb); }
+        i = i + 1;
+    }
+    print("p2 fmod64: ", 11);
+    fmt_int(n);
+    print(" pairs, hash ", 13);
+    fmt_hex0x(h);
+    println("");
+    var g = 0xCBF29CE484222325;
+    i = 0;
+    while (i < n) {
+        var xb32, yb32 = p2_pair32();
+        var x32: f32 = xb32;
+        var y32: f32 = yb32;
+        var r32 = _jnt_fmod(x32, y32) & 0xFFFFFFFF;
+        if ((r32 & 0x7FFFFFFF) > 0x7F800000) { r32 = 0x7FC00000; }
+        g = p2_mix(g, r32);
+        if (i % 100000 == 0) { p2_sample("s32", i, xb32, yb32, r32); }
+        i = i + 1;
+    }
+    print("p2 fmod32: ", 11);
+    fmt_int(n);
+    print(" pairs, hash ", 13);
+    fmt_hex0x(g);
+    println("");
+    var nz = 200000;
+    var z = 0xCBF29CE484222325;
+    var fast_n = 0;
+    var differ = 0;
+    var twenty_four: f32 = 24.0;
+    var unit: f32 = 1.0;
+    var twelve: f32 = 12.0;
+    i = 0;
+    while (i < nz) {
+        var cb = 0;
+        var lb = 0;
+        var pb = 0;
+        var rb = 0;
+        var kind = p2_next() & 3;
+        if (kind == 0) {
+            cb = p2_f32_in(100, 131) & 0x7FFFFFFF;
+            lb = p2_f32_in(100, 131) & 0x7FFFFFFF;
+            if ((p2_next() & 1) == 1) {
+                pb = load32(&twenty_four);
+            } else {
+                pb = p2_f32_in(125, 132) & 0x7FFFFFFF;
+            }
+            rb = p2_f32_in(110, 127) & 0x7FFFFFFF;
+        } elif (kind == 1) {
+            cb = p2_f32_in(127, 152);
+            lb = p2_f32_in(100, 131) & 0x7FFFFFFF;
+            pb = load32(&twenty_four);
+            if ((p2_next() & 1) == 1) {
+                rb = load32(&unit);
+            } else {
+                rb = p2_f32_in(110, 127) & 0x7FFFFFFF;
+            }
+        } elif (kind == 2) {
+            cb = p2_next() & 0xFFFFFFFF;
+            lb = p2_next() & 0xFFFFFFFF;
+            pb = p2_next() & 0xFFFFFFFF;
+            rb = p2_next() & 0xFFFFFFFF;
+        } else {
+            var k = p2_next() & 0xFFFF;
+            var dd = (p2_next() % 7) - 3;
+            var kf: f32 = _jnt_of_int(k);
+            var lt: f32 = kf * twelve;
+            lb = (load32(&lt) + dd) & 0xFFFFFFFF;
+            cb = 0;
+            pb = load32(&twenty_four);
+            rb = load32(&unit);
+        }
+        var cur: f32 = cb;
+        var light: f32 = lb;
+        var per: f32 = pb;
+        var rate: f32 = rb;
+        var out = p2_canon32(p2_zeitgeber(cur, light, per, rate, 1));
+        z = p2_mix(z, out);
+        if (p2_took_fast(cur, light, per) == 1) {
+            fast_n = fast_n + 1;
+            if (p2_canon32(p2_zeitgeber(cur, light, per, rate, 0)) != out) { differ = differ + 1; }
+        }
+        if (i % 20000 == 0) {
+            print("z32 ", 4);
+            fmt_int(i);
+            print(" ", 1);
+            fmt_hex0x(cb);
+            print(" ", 1);
+            fmt_hex0x(lb);
+            print(" ", 1);
+            fmt_hex0x(pb);
+            print(" ", 1);
+            fmt_hex0x(rb);
+            print(" ", 1);
+            fmt_hex0x(out);
+            println("");
+        }
+        i = i + 1;
+    }
+    print("p2 zeitgeber32: ", 16);
+    fmt_int(nz);
+    print(" quadruples, hash ", 18);
+    fmt_hex0x(z);
+    println("");
+    print("p2 zeitgeber32: the fast path taken ", 36);
+    fmt_int(fast_n);
+    print(" times; the fallback alone differs on ", 38);
+    fmt_int(differ);
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,6 +1,6 @@
 # 005 — Two precision tiers, f32 first
 
-**Status**: Accepted (probe P6's full table is appended at M0 part 3)
+**Status**: Accepted (probe P6's tables appended at M0 part 3)
 **Date**: 2026-12-02
 
 ## Context
@@ -62,7 +62,8 @@ The maintainer's direction (2026-12-02): "support both but lean into matching ru
   - The f32 tier keeps 1.2.0's stalls.
 - **Neutral**
   - The model-change backlog (D11) moves to 2.2, after the f64 tier.
-  - Probe P6 (M0 part 3) measures every stateful update in both tiers; its table is appended here.
+  - Probe P6 (M0 part 3) measured every stateful update in both tiers. Its tables are appended below, with the
+    processes it found that the context table missed.
 
 ## Alternatives considered
 
@@ -72,3 +73,85 @@ The maintainer's direction (2026-12-02): "support both but lean into matching ru
 - **Two hand-written tiers.** Rejected: it doubles every review, and the copies would drift.
 - **Generic functions over the precision.** Not possible at 6.7.18 (`f32` is refused as a type argument); revisit if
   L5 ships.
+
+## Appendix: probe P6 (M0 part 3, 2026-12-02)
+
+`scripts/probes/p6_f32_stall.py` models every stateful update of 1.2.0 in the source's operation order, once in
+binary32 (exp correctly rounded) and once in binary64. It bisects each update's stall threshold on the model, and
+measures the effective rate over 1,000 steps at points near the thresholds. Nothing here runs Rust (ADR 001). The f64
+tier's thresholds sit about 2²⁹ lower: no realistic parameter reaches them.
+
+### Stall thresholds
+
+One update leaves the state unchanged below these values (state near 0.75 for decays, at the value shown for additions).
+
+| Update | Parameter | dt | f32 tier | f64 tier |
+|---|---|---|---|---|
+| any `x *= exp(−k·dt)` decay | rate k | 1/60 | k ≤ 1.79e-06 | k ≤ 3.33e-15 |
+| any `x *= exp(−k·dt)` decay | rate k | 1/30 | k ≤ 8.94e-07 | k ≤ 1.67e-15 |
+| any `x *= exp(−k·dt)` decay | rate k | 0.1 | k ≤ 2.98e-07 | k ≤ 5.55e-16 |
+| any `x *= exp(−k·dt)` decay | rate k | 1 | k ≤ 2.98e-08 | k ≤ 5.55e-17 |
+| memory `forget`: k = 0.01/(1 + 0.2·count) | reinforcement count | 1/60 | ≥ 27,958 | ≥ 15,011,998,757,897 |
+| memory `forget`: k = 0.01/(1 + 0.2·count) | reinforcement count | 1/30 | ≥ 55,920 | ≥ 30,023,997,515,799 |
+| memory `forget`: k = 0.01/(1 + 0.2·count) | reinforcement count | 0.1 | ≥ 167,768 | ≥ 90,071,992,547,405 |
+| memory `forget`: k = 0.01/(1 + 0.2·count) | reinforcement count | 1 | ≥ 1,677,717 | ≥ 900,719,925,474,095 |
+| stress `recover`, chronic: k = 0.005·safety·resilience | safety·resilience | 1/60 | ≤ 0.000358 | ≤ 6.66e-13 |
+| stress `recover`, chronic: k = 0.005·safety·resilience | safety·resilience | 1/30 | ≤ 0.000179 | ≤ 3.33e-13 |
+| stress `recover`, chronic: k = 0.005·safety·resilience | safety·resilience | 0.1 | ≤ 5.96e-05 | ≤ 1.11e-13 |
+| stress `recover`, chronic: k = 0.005·safety·resilience | safety·resilience | 1 | ≤ 5.96e-06 | ≤ 1.11e-14 |
+| stress `recover`, resilience += 0.01·dt·safety·(1 − acute), at 0.75 | safety·(1 − acute) | 1/60 | ≤ 0.000179 | ≤ 3.33e-13 |
+| stress `recover`, resilience += 0.01·dt·safety·(1 − acute), at 0.75 | safety·(1 − acute) | 1/30 | ≤ 8.94e-05 | ≤ 1.67e-13 |
+| stress `recover`, resilience += 0.01·dt·safety·(1 − acute), at 0.75 | safety·(1 − acute) | 0.1 | ≤ 2.98e-05 | ≤ 5.55e-14 |
+| stress `recover`, resilience += 0.01·dt·safety·(1 − acute), at 0.75 | safety·(1 − acute) | 1 | ≤ 2.98e-06 | ≤ 5.55e-15 |
+| `DriveLevel` ± a, `TerritoryMark::decay(a)`, at 0.1 | amount a per call | any | ≤ 3.73e-09 | ≤ 6.94e-18 |
+| `DriveLevel` ± a, `TerritoryMark::decay(a)`, at 0.5 | amount a per call | any | ≤ 2.98e-08 | ≤ 5.55e-17 |
+| `DriveLevel` ± a, `TerritoryMark::decay(a)`, at 0.75 | amount a per call | any | ≤ 2.98e-08 | ≤ 5.55e-17 |
+| stress `apply_stressor`: chronic += 0.05·i·(2 − resilience), at 0.5, resilience 1 | intensity i | — | ≤ 5.96e-07 | ≤ 1.11e-15 |
+| habituation `expose`: sensitization += 0.3·i, at 1 (no ceiling) | intensity i | — | ≤ 1.99e-07 | ≤ 3.7e-16 |
+| habituation `expose`: sensitization += 0.3·i, at 10 (no ceiling) | intensity i | — | ≤ 1.59e-06 | ≤ 2.96e-15 |
+| habituation `expose`: sensitization += 0.3·i, at 100 (no ceiling) | intensity i | — | ≤ 1.27e-05 | ≤ 2.37e-14 |
+| pheromone `evaporate(r)`: x *= 1 − r | rate r | any | ≤ 2.98e-08 (1 − r rounds to 1) | ≤ 5.55e-17 |
+
+### Rate errors over 1,000 steps (effective rate against exact)
+
+| Update | Point | dt | f32 tier | f64 tier |
+|---|---|---|---|---|
+| memory `forget` | count 1,000 (k = 4.98e-05) | 1/60 | +0.7% | -5e-11% |
+| memory `forget` | count 1,000 (k = 4.98e-05) | 0.1 | -0.3% | -1e-09% |
+| memory `forget` | count 10,000 (k = 5e-06) | 1/60 | -28.4% | -3e-08% |
+| memory `forget` | count 10,000 (k = 5e-06) | 0.1 | -4.6% | -3e-09% |
+| memory `forget` | count 100,000 (k = 5e-07) | 1/60 | -100.0% | +4e-07% |
+| memory `forget` | count 100,000 (k = 5e-07) | 0.1 | +19.2% | +9e-08% |
+| stress resilience gain | safety 0.01, acute 0 | 1/60 | +0.1% | +7e-10% |
+| stress resilience gain | safety 0.01, acute 0 | 0.1 | +0.1% | -5e-10% |
+| stress resilience gain | safety 0.001, acute 0 | 1/60 | +7.3% | +1e-08% |
+| stress resilience gain | safety 0.001, acute 0 | 0.1 | +1.3% | +3e-09% |
+| stress resilience gain | safety 0.0002, acute 0 | 1/60 | +78.8% | -5e-08% |
+| stress resilience gain | safety 0.0002, acute 0 | 0.1 | -10.6% | +3e-09% |
+| habituation decay (default 0.003) | k = 0.003 | 1/60 | +0.02% | +8e-11% |
+| sensitization decay (default 0.05) | k = 0.05 | 1/60 | -0.00% | +6e-12% |
+| acute stress, safety 1 | k = 0.1 | 1/60 | +0.00% | -2e-12% |
+| chronic stress, safety 0.1, resilience 0.5 | k = 0.00025 | 1/60 | +0.35% | -1e-09% |
+
+### What P6 adds to the context table
+
+The context table holds for memory and resilience. P6 confirms these, at the thresholds above:
+- `forget` stops at reinforcement count ≥ 27,958 at dt = 1/60, and decays 19% fast at count 100,000 and dt = 0.1;
+- resilience gain is 7.3% fast at safety 0.001 and stops below safety·(1 − acute) ≈ 1.8e-4 at dt = 1/60.
+
+The model also found processes the context table did not list. Each one is a behaviour the f32 tier keeps, as 1.2.0
+does, and the f64 tier removes:
+- **Memory decays too slowly well before it stops**: 28% slow at count 10,000 and dt = 1/60.
+- **Chronic stress stops decaying** at safety·resilience ≤ 3.6e-4 (dt = 1/60), for example safety 0.0003 at full
+  resilience. A chronically stressed animal in a nearly unsafe place keeps its chronic stress forever. At safety 0.1
+  and resilience 0.5 it is within 0.35%.
+- **Small per-call amounts vanish.** `DriveLevel::increase` / `decrease` and `TerritoryMark::decay` do nothing for
+  amounts ≤ 3.0e-8 near 0.5–0.75 (≤ 3.7e-9 near 0.1). So `apply_stressor` adds no chronic stress below intensity
+  6e-7, and `Pheromone::evaporate(r)` does nothing for r ≤ 3.0e-8, because 1 − r rounds to 1.
+- **Sensitization stops growing** as it climbs, since `expose` has no ceiling. At sensitization 100, an exposure below
+  intensity 1.3e-5 adds nothing.
+
+None changes a discrete outcome at 1.2.0's defaults. Each needs a rate, an amount or a dt far below them, or a count
+in the tens of thousands. Each is a class F row at M8, in both tiers, and `docs/guides/precision.md` (M8) names them
+when it says which tier to choose.
+

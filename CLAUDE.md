@@ -47,12 +47,15 @@ python3 -I -B scripts/oracle/gen.py --write .     # write tests/golden/ (never c
 python3 -I -B scripts/oracle/gen.py --check .     # regenerate in memory: digests and generated files agree
 python3 -I -B scripts/oracle/mpfr_ref.py --check .   # every class-C and -T row against MPFR
 python3 -I -B scripts/vendor_crmath.py . --check  # src/crmath*.cyr against kimiya's and pramana's tags
+python3 -I -B scripts/vendor_fmtf.py . --check    # src/fmtf.cyr against selah's tag
 python3 -I -B scripts/gen_f64.py . --check        # src/f64/ is the transform of the f32 tier
+bash scripts/probes/run.sh --gate                 # the M0 probes P0–P11 (without --gate: the measurements too)
 ```
 
 Generated files are never edited by hand: `src/constants.cyr`, `src/<module>_data.cyr` and the golden corpus
-(`gen.py`); `src/crmath.cyr`, `src/crmath_data.cyr` (`vendor_crmath.py`); everything under `src/f64/` and the
-transformed tests and benches (`gen_f64.py`).
+(`gen.py`); `src/crmath.cyr`, `src/crmath_data.cyr` (`vendor_crmath.py`); `src/fmtf.cyr` (`vendor_fmtf.py`);
+everything under `src/f64/` and the transformed tests and benches (`gen_f64.py`). `scripts/oracle/f32_midpoints.tsv`
+is written by `scripts/probes/p3_midpoints.py --scan` (minutes, by hand) and checked by its `--check`.
 
 ## Development Process
 
@@ -171,7 +174,9 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
   - every transcendental goes through `_jnt_cr_<fn>f` (`src/crf32.cyr`);
   - widen only with `f32_to`, and only inside the math shims: an f32 assigned or passed to an f64 copies the bits
     silently;
-  - names are `jnt_` / `Jnt` / float `JNT_`; enum members, error codes and integer constants are shared `JNT_*`.
+  - names are `jnt_` / `Jnt` / float `JNT_`; enum members, error codes and integer constants are shared `JNT_*`;
+  - the transform also rewrites `f32` and `jnt_` inside comments and strings, so a comment that must stay true in
+    both tiers names no precision (P11).
 - **f32 hygiene.** An f32 left operand reads its right operand's low 32 bits: `x * 0.5` is 0 and only warns. Write
   `x * f32_from(0.5)` or use a typed f32. Never `const K: f32` (refused); use a typed global `var`.
 
@@ -229,6 +234,10 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
 - Never `alloc_reset`.
 - No struct of 8 bytes or less as a `Result` payload. No closures in `src/`, since a captured float is untyped.
 - Struct fields cannot be arrays. Use consecutive fields with an index helper.
+- An array of structs cannot be subscripted (`p[i].f` is refused). Step a typed pointer (`var e: *T = p + i;`, which
+  advances `i · sizeof(T)`), or address a local `var a: T[N]` as `&a + i * sizeof(T)` (P4).
+- Structs pack with no padding: `{ f32; i64 }` is 12 bytes with the i64 at offset 4. Put 8-byte fields first.
+- `>>` is the zero-fill shift and `>>>` the arithmetic one, the reverse of Java and JavaScript (P2).
 - Generics refuse `f32` as a type argument; that is why the f64 tier is generated.
 
 ### Generated data, names and build

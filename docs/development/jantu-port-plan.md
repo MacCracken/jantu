@@ -691,6 +691,11 @@ Confirm each at 6.7.18 before drafting, and link the existing issue or proposal 
   (I/2026-11-15-f32-returns-consts-and-f16) as another requester. It would remove the bits-in-an-`i64` return shape
   from jantu's public API; jantu would then add typed wrappers alongside, keeping the `i64` forms until a major
   release.
+- **L7: bayan's tree gaps** (P7, port-parity.md §4). bayan 1.11.1 refuses a document holding an integer at or above
+  2⁶³ (a u64 `owner_id`), reads `-0` as +0, accepts a raw control byte in a string, and reads `1e400` as ±inf. Each
+  is an open bayan issue with sections from impetus, ushma, bijli, soorat and pramana; jantu adds its own. M1's
+  readers take pramana's pre-pass (`pramana/src/json.cyr` `_pmn_json_lift`, its ledger L11) as `_jnt_json_lift`
+  (`UPSTREAM(L7)`), and refuse a non-finite number, so every document reads as 1.x reads it.
 - **`vec` keeps its outgrown buffer and aborts** (rasayan's addendum), which bears on D8's soorat buffers.
 - **Struct-copy and inlining costs** (I/2026-11-02-memcpy-memset-byte-loops…, I/2026-11-11-inline-refuses-small-numeric-helpers):
   add P9's numbers as an addendum.
@@ -741,7 +746,7 @@ code disagree.
 
 | Milestone | Status | Golden rows | Rust tests ported | Bench twins | Notes |
 |---|---|---|---|---|---|
-| M0 Prep + scaffold + tooling + probes | part 1 done 2026-12-02 (steps 0–3: freeze checks, `cyrius port`, repairs, ADRs 001–005, manifest; `cyrius audit` clean). Part 2 done 2026-12-02 in bites 2a–2c (steps 4–7): the math check (p0, 108 lines byte-identical to mastishk's); `golden.py` with the `g:` token, `mpfr_ref.py` at 24 and 53 bits, `rustsrc.py`, `gen.py`, digests; `src/mathx.cyr` (both tiers); `vendor_crmath.py` (kimiya's exp/pow/sin/cos and the accurate-path internals, pramana's log1p) and `src/crf32.cyr` (binary32 by narrowing with the midpoint tie-break; f64 wrappers); `src/constants.cyr`; the harness with binary32 ulps; `gen_f64.py` (self-test, `--check`); `[lib]` and `dist/jantu.cyr`; CI's reference steps. Part 3 (steps 8–10) next | constants 17, math 13,430 (A 6,690 · B 442 · C 6,298, both tiers): **13,447 ok** on x86_64 ELF and `--bounds` | — | — | crates.io reverse dependencies: bhava, kiran. No float literal double-rounds (D9) |
+| M0 Prep + scaffold + tooling + probes | part 1 done 2026-12-02 (steps 0–3: freeze checks, `cyrius port`, repairs, ADRs 001–005, manifest; `cyrius audit` clean). Part 2 done 2026-12-02 in bites 2a–2c (steps 4–7): the math check (p0, 108 lines byte-identical to mastishk's); `golden.py` with the `g:` token, `mpfr_ref.py` at 24 and 53 bits, `rustsrc.py`, `gen.py`, digests; `src/mathx.cyr` (both tiers); `vendor_crmath.py` (kimiya's exp/pow/sin/cos and the accurate-path internals, pramana's log1p) and `src/crf32.cyr` (binary32 by narrowing with the midpoint tie-break; f64 wrappers); `src/constants.cyr`; the harness with binary32 ulps; `gen_f64.py` (self-test, `--check`); `[lib]` and `dist/jantu.cyr`; CI's reference steps. Part 3 done 2026-12-02 in bites 3a–3e (steps 8–10): `scripts/gates.sh`; `cr_verify.py`; the probes P0–P11 (`scripts/probes/run.sh`, port-parity.md §4); P3's exhaustive midpoint scan (`f32_midpoints.tsv`, the golden `midpoints` module); P6's tables in ADR 005; `src/fmtf.cyr` (`vendor_fmtf.py`); 11 upstream drafts (`docs/development/issues/`) | constants 17, math 13,430 (A 6,690 · B 442 · C 6,298, both tiers), midpoints 32 (C): **13,479 ok** on x86_64 ELF, `--bounds`, PE and aarch64, one summary line on all four | — | — | crates.io reverse dependencies: bhava, kiran. No float literal double-rounds (D9). P2: the zeitgeber's fast path is load-bearing (5.9%). P7: four bayan gaps, read through pramana's pre-pass (L7). P10: bare metal takes the math core and the pure functions |
 | M1 Foundation | — | — | 0 of 9 (7 unit, 2 doc) | — | |
 | M2 Drives and state | — | — | 0 of 79 (55 unit, 24 doc) | 0 of 13 | |
 | M3 Social and group | — | — | 0 of 89 (60 unit, 29 doc) | 0 of 14 | |

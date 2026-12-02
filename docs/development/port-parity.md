@@ -6,8 +6,8 @@ harness baselines on three targets, the probes, then each module's parity. The p
 
 ## 0. Math check: the stdlib against Rust's float semantics (M0 step 4, 2026-12-02)
 
-**Probe:** `scripts/probes/p0_math.cyr` (`cyrius build scripts/probes/p0_math.cyr build/p0_math && ./build/p0_math`,
-Cyrius 6.7.18, x86_64 Linux). It is mastishk's probe 0 (rasayan 2.0.1's before it) without its `powi` and `as u64`
+**Probe:** `scripts/probes/p1_math.cyr` (`cyrius build scripts/probes/p1_math.cyr build/p1_math && ./build/p1_math`,
+Cyrius 6.7.18, x86_64 Linux). It is mastishk's probe 1 (rasayan 2.0.1's before it) without its `powi` and `as u64`
 sections, which jantu does not need, plus jantu's `as usize`, `%` and f32 sections. **The 108 lines the two probes
 share are byte-identical** to mastishk's run on this toolchain, and mastishk's were byte-identical to rasayan's, so
 their findings ([mastishk §0](../../../mastishk/docs/development/port-parity.md),
@@ -136,7 +136,13 @@ binary32 `g:` token added (parsing, `_par_got_g`, the class rules in binary32 ul
 |---|---|
 | x86_64 ELF | 2 modules, 0 failing; 13,447 ok, 0 failed, 0 measured, 0 pending |
 | x86_64 ELF `--bounds` | the same line |
-| x86_64 PE (wine), aarch64 (qemu) | M0 part 3 (`scripts/gates.sh`) |
+| x86_64 PE (wine), aarch64 (qemu) | M0 part 3, below |
+
+**M0 part 3** (`scripts/gates.sh`, 2026-12-02). The corpus is now 13,479 rows: P3's `midpoints` module adds 32. Each
+target runs on its own, and all four print one summary line: **3 modules, 0 failing; 13,479 ok, 0 failed**, with 0
+warning lines. Apart from the ungated builtin shadow lines, their per-function lines match ELF's.
+`cr_verify.py --quick` finds every result of the vendored binary64 primitives correctly rounded and identical on ELF,
+aarch64 and PE (51 s).
 
 `mpfr_ref.py --check` re-evaluates all 6,298 class-C rows independently of `gen.py`: 0 differ.
 
@@ -160,4 +166,196 @@ binary32 row through `src/crf32.cyr`'s narrowing and every binary64 row through 
 the `# f32` marker, `f32_from` literals, `_jnt_cr_expf`, `_jnt_clamp`, a float constant beside a shared enum member) and
 compares it with the expected f64 text: identical. Both the sample and its f64 twin compile without warnings, and both
 give the MPFR model's bits at their own precision (impact `0x3ecccccd` / `0x3fd999999999999a`; a decayed state
-`0x3e3c5ab2` / `0x3fc78b56362cef38`). Probe P11 (part 3) repeats this on the real `stress` module with its golden rows.
+`0x3e3c5ab2` / `0x3fc78b56362cef38`). Probe P11 repeats this on the real `stress` module, its tests and its bench (§4.7).
+
+## 4. The probes (M0 part 3, 2026-12-02)
+
+`scripts/probes/run.sh --gate`, step 5 of `scripts/gates.sh`, builds every probe and checks each one against its
+reference, target by target. `run.sh` without `--gate` adds the measurements. All runs used Cyrius 6.7.18 on an
+x86_64 Linux host, with aarch64 under qemu-user and x86_64 PE under wine. Timings were taken at a load average of
+about 7, so treat them as ratios, not records.
+
+| Probe | Question (port plan §5 step 9) | Result | Gated |
+|---|---|---|---|
+| P0 | the f32 language facts (§0.3) | 18 run-time facts hold on ELF, aarch64 and PE. Four compile-time variants: `fn f(): f32` and `const K: f32` are refused, `f32` as a type argument is refused, and an f64 literal right of an f32 warns. One of the facts: no FMA contraction at either precision | yes |
+| P1 | Rust's float semantics in the stdlib | §0; the golden `math` rows (13,430) gate the helpers on four targets | through the corpus |
+| P2 | `_jnt_fmod` and the zeitgeber | 10⁶ pairs per precision, then 200,000 zeitgeber quadruples: identical to Python on three targets (§4.1) | yes |
+| P3 | the binary32 narrowing's midpoints | 32 midpoint arguments, all decided correctly, from an exhaustive scan. A 10⁷ sample hashes the same on three targets (§4.2) | the list and the sample |
+| P4 | slices and out-pointer payloads | 412 instinct arrays and 406 influence lists: 0 differences on three targets. `sizeof` 16 and 12 | yes |
+| P5 | soorat's memory | the full `MAX_CELLS` grid (50,331,648 B) allocates, holds and frees; 2⁴⁷ B returns 0; 10⁴ cycles grow neither the bump heap nor the address space (§4.3) | yes |
+| P6 | what binary32 costs the stateful updates | the stall and rate tables, now in ADR 005 | measurement |
+| P7 | JSON and Debug text; 1.x documents | byte-identical text at both precisions; every 1.x f32 text reads exactly; 19 document shapes through bayan (§4.4) | yes |
+| P8 | float hygiene | 10 diagnostics as recorded. An exponent literal is a compile error. No FMA in Cyrius (P0) or in the Python model | yes |
+| P9 | what correct rounding costs | §4.5 | measurement |
+| P10 | bare metal and AGNOS userspace | `[lib]` builds warning-free for both; the stdlib leaves are listed in §4.6 | the `[lib]` build |
+| P11 | the f64 transform on a real module | stress.rs's numeric surface, its 10 numeric tests and its bench, each with a generated f64 twin: 0 differences across 12,012 steps, 308 states and 354 pairs per tier; 15/15 assertions per tier on three targets (§4.7) | yes |
+
+### 4.1 P2: the exact remainder and the zeitgeber
+
+`_jnt64_fmod` and `_jnt_fmod` were run on 10⁶ pairs each, drawn from one xorshift64* stream: raw bit patterns (NaN, ±inf,
+subnormals), phase-sized values against period-sized ones, exact multiples of 24 moved by up to 3 ulps, and extreme
+exponent gaps. On x86_64 ELF, aarch64 and PE they hash identically to Python's `math.fmod`:
+`0xe9604e727c853b62` (binary64) and `0x3f8991b0c103cc68` (binary32).
+
+The second half of P2 is circadian's `zeitgeber_correction`, transcribed to the f32 conventions with its fast path and
+its `rem_euclid` fallback on `_jnt_fmod`. It ran on 200,000 quadruples: phases within a cycle, large un-normalized
+phases, raw bit patterns, and light phases a few ulps from multiples of half a period. Its results match the Python
+model of the source on all three targets, with hash `0x96dd9d9d2c55b6b5`.
+
+The fast path is not an optimisation the port may drop. Of the 118,209 quadruples that take it, **7,020 (5.9%) get
+different bits from the fallback alone**: `rem_euclid(diff + half, period) − half` rounds twice where `diff ± period`
+rounds once. CLAUDE.md's rule to transcribe the zeitgeber's fast path and fallback exactly rests on this.
+
+### 4.2 P3: the binary32 midpoints
+
+`scripts/probes/p3_midpoints.py --scan` ran `src/crf32.cyr` over:
+- all 2³² binary32 inputs of `expf`, `log1pf`, `sinf` and `cosf` (11.8 · 10⁹ arguments after symmetry);
+- every positive binary32 base of `powf` at each exponent the library passes: 0.75, 0.25, −0.25, −0.3 and the
+  documented 0.667 (10.7 · 10⁹ arguments).
+
+It lists every argument whose correctly rounded binary64 result is an exact binary32 midpoint. Those are the only
+arguments where narrowing needs the accurate path's tie-break. Each listed argument was checked against MPFR at 53 and
+24 bits.
+
+| Function | Arguments scanned | Midpoints | Decided correctly | Plain narrowing would misround |
+|---|---|---|---|---|
+| `expf` | 4,278,190,082 | 0 | — | — |
+| `log1pf` | 3,204,448,258 | 11 | 11 | 9 |
+| `sinf` | 2,139,095,041 (plus mirrors) | 4 | 4 | 2 |
+| `cosf` | 2,139,095,041 (plus mirrors) | 8 | 8 | 4 |
+| `powf` (5 exponents) | 10,695,475,205 | 9 (at −0.3 and 0.667) | 9 | 3 |
+
+The 32 arguments are `scripts/oracle/f32_midpoints.tsv`, committed. They become the golden `midpoints` rows (class C),
+which run on every target. The scan takes 3 minutes for the one-argument functions and 5 minutes for `powf`, on 8
+processes, and runs by hand. The gate runs `--check`, which re-verifies the list against MPFR.
+
+The gate also runs a strided sample: every 2063rd binary32 pattern through each of the five functions (`powf` at 0.75),
+10,368,860 arguments, NaN canonicalised and hashed. The five hashes are identical on x86_64 ELF, aarch64 and PE.
+
+`powf` at other exponents is two-argument and is not enumerated. It is covered by the golden `math` rows (156 special
+pairs and 800 draws over the Kleiber and migration ranges) and by §1's side-function checks.
+
+### 4.3 P5: soorat's memory
+
+The probe uses the f32 tier's layout through the stdlib freelist: a density f32 and a velocity `[f32; 2]` per cell,
+12 bytes a cell.
+- A full grid at `MAX_CELLS` = 2048² (4,194,304 cells, 50,331,648 B) allocates, holds sampled words and frees, 21
+  times.
+- A 2⁴⁷-byte request returns 0. The out-of-memory path is a value (`JNT_ERR_OUT_OF_MEMORY` in the port), never an
+  abort.
+- 10,000 build-and-drop cycles of a 64 × 64 grid leave the bump heap where ten cycles left it. Every one of 20,000
+  frees of a grid buffer (larger than 4,096 B, so its own mapping) returned 0, meaning the mapping was released. A
+  freed 4,096-byte class block is reused on every one of 10,000 cycles.
+- Address space before and after 10,000 cycles, from `/proc/self/statm`, gated on native ELF only: 65,679 pages both
+  times. Under qemu-user and wine the file describes the emulator's process, which grows on its own.
+
+"One past `MAX_CELLS`" is a property of `SwarmField::from_agents`'s cap, not of memory. It is a row with the module at
+M6.
+
+### 4.4 P7: JSON, Debug, and 1.x documents
+
+- **Writers.** `src/fmtf.cyr` is vendored from selah 1.0.1, whose model was checked against selah's 24,060 recorded
+  Rust rows (0 differ). For binary32, its serde_json, Display and Debug forms of 12,425 values are byte-identical to
+  the model. For binary64, its serde_json and Display forms of 15,597 values are byte-identical.
+- **f32 reads.** 24,812 texts of 1.x f32 values, in serde_json's form and the other layout, each read through
+  `bayan_f64_parse` then `f32_from`, give the nearest binary32 of the text. The same texts as one array through bayan's
+  tree give the same.
+- **Document shapes** (`forms.tsv`, 19 documents). bayan's tree must print the tree each document's reference gives,
+  on all three targets.
+
+| Document | bayan 1.11.1 | serde_json 1.0.154 |
+|---|---|---|
+| an `Instinct` as 1.x writes it (`"Fear"`, a bare `DriveLevel`) | read; keys in order | the same |
+| `drive` 1.5, `priority` `-0.0` | read; −0.0 keeps its sign | the same (the reader clamps `drive`) |
+| an integer `1` where an f32 goes; `1e-7` | an int node; a float node | reads both as f32 |
+| `1e39`, `-1E-45`, an unknown field | read | `as f32` gives inf and −1.4e-45; the field is ignored |
+| `JantuError` tagged, with escapes, raw UTF-8, a surrogate pair, `\u0000` | read exactly | the same |
+| a bare unit enum, the literals, i64::MAX and MIN, 2³² and 2⁵³ + 1 | read exactly | the same |
+| `[9223372036854775808]`, `[18446744073709551615]` (u64 `owner_id`s) | **refuses the document** | reads them |
+| a duplicate field; trailing characters; a lone surrogate; `\x`; `01`; `NaN` | refuses | refuses |
+| a raw control byte in a string | **reads it** | refuses |
+| `[1e400]` | **reads +inf** | refuses ("number out of range") |
+| `[-0]` | **reads integer 0** | reads −0.0 |
+
+The four bold cells are open bayan issues, and other ports already have sections on them. pramana's pre-pass
+(`_pmn_json_lift`) closes three of them before bayan sees the text, and its readers refuse a non-finite number. M1
+takes both (`UPSTREAM(L7)`, port plan §10), so every document above reads as 1.x reads it.
+
+One more note for M1's readers, separate from the pre-pass. serde reads a JSON integer into an f32 with Rust's
+`as f32`, which rounds once. Converting through an f64 first can round twice for an integer past 2⁵³, so the readers
+convert integer nodes to binary32 directly.
+
+### 4.5 P9: what correct rounding costs
+
+Per call on jantu's argument ranges, 2 · 10⁶ calls each, including an 11 ns loop floor:
+
+| Function | f32 tier (`_jnt_cr_*f`) | builtin, narrowed (not correctly rounded) | f64 tier (`_jnt64_cr_*`) |
+|---|---|---|---|
+| exp | 65 ns | 30 ns | 59 ns |
+| log1p | 106 ns | 38 ns (`f64_ln(1 + x)`) | 104 ns |
+| sin | 113 ns | 55 ns | 101 ns |
+| cos | 109 ns | 55 ns | 100 ns |
+| pow | 159 ns | 86 ns (`exp(y·ln x)`) | 154 ns |
+
+- **The binary32 tie-break.** It costs about 6 ns over the binary64 primitive, after `_jnt_f32_is_mid`'s fast path
+  (two integer tests on the bits for every normal binary32 result). Before that path the cost was about 50 ns.
+- **The helpers.** `_jnt_clamp` costs 14 ns and `_jnt_clamp01` 19 ns (3 and 8 ns over the floor). Both stay calls,
+  because `#inline` refuses a body with `if` or `var` (cyrius issue 2026-11-11-inline-refuses-small-numeric-helpers).
+  The single-expression helpers (`is_nan`, `is_finite`, `abs`) inline.
+- **`StressState::recover`.** The f32 tier's transcription takes 147 ns, against Rust 1.2.0's recorded 20 ns. Its
+  two `expf` calls are about 110 ns of that. P11's bench (§4.7) agrees.
+
+### 4.6 P10: bare metal and AGNOS userspace
+
+`[lib]` builds warning-free for `x86_64-bare-metal-elf`, `aarch64-bare-metal-elf` and `--agnos`: constants, the
+vendored primitives, `crf32` and `mathx`, both tiers. The smoke binary `src/main.cyr` uses `alloc_init` and
+`println`, so it builds for AGNOS userspace only.
+
+A bare-metal build does not resolve the manifest's `[deps] stdlib`, so each stdlib leaf a later module needs is
+undefined there until it is included by name:
+
+| Leaf (a later module's need) | bare metal | bare metal, included by name | AGNOS userspace |
+|---|---|---|---|
+| `alloc` | undefined | builds | builds |
+| `fl_alloc` / `fl_free` (soorat) | undefined | builds | builds |
+| `str_builder` (JSON writers) | undefined | builds | builds |
+| `bayan_json_v_parse_buf` (JSON readers) | undefined | builds (x86_64: 84 warnings that unicode table initializers run after the program in a kernel build) | builds |
+| `src/fmtf.cyr` (float text) | undefined | builds | builds |
+| `println` (logging) | undefined | builds | builds |
+
+Included by name, every leaf compiles, but what is behind it is the host's. `lib/alloc.cyr` has Linux, Windows,
+macOS, AGNOS and cyrius-x arms and no kernel one, so the heap, the freelist and output are host syscalls that a kernel
+does not serve.
+
+For a bare-metal consumer, then:
+- the math core and every function that neither allocates, logs nor reads or writes JSON (all of 1.2.0's behaviour
+  modules) is usable;
+- `soorat`, the JSON codecs and `jnt_log_init` need a heap and I/O the kernel would have to supply.
+
+ADR 002 row 15 records this. AGNOS userspace builds everything.
+
+### 4.7 P11: the transform on a real module
+
+`scripts/probes/p11_stress.cyr` is stress.rs's numeric surface hand-written to the f32 conventions:
+`StressState::new`, `apply_stressor`, `recover`, the two predicates, `behavioral_impact`, `stress_drive_modifier` and
+`immune_function`. `gen_f64.py --file` writes its f64 twin. The driver checks both against `p11_stress.py`'s model of
+the source, at each tier's precision: 64 sessions (12,012 steps, dt from 1/60 to 600, with NaN, ±inf and negative
+inputs), 308 states and 354 pairs. **0 differences in either tier on ELF, aarch64 and PE.**
+
+The module's 10 numeric `#[test]`s (`p11_tests.cyr`) and its criterion group (`p11_bench.cyr`) are written the same
+way and transformed the same way, and both build warning-free. In both tiers, 15 of 15 assertions pass on all three
+targets.
+
+| Bench | f32 tier | f64 tier | Rust 1.2.0 |
+|---|---|---|---|
+| `stress/apply_stressor` | 28 ns | 28 ns | 3 ns |
+| `stress/recover` | 148 ns | 136 ns | 20 ns |
+
+The Rust figures are 1.2.0's recorded benches (`rust-old/bench-history.csv`). `apply_stressor` is three clamps and six
+flops. Its clamps stay calls, because `#inline` refuses their bodies (§4.5), and Rust inlines the whole function into
+its loop. `recover` is dominated by its two correctly rounded `expf` calls. Both gaps are M2's benchmark work: the
+record (`docs/benchmarks-rust-v-cyrius.md`) takes them with the module.
+
+The transform rewrites `f32` and `jnt_` in comments and strings too. A test comment that named `f32::EPSILON` became
+a false `f64::EPSILON` in the twin, which is now a CLAUDE.md rule. The two serde round-trip tests port with the
+module's JSON codecs at M2.

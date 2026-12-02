@@ -16,6 +16,8 @@ python3 -I -B scripts/oracle/mpfr_ref.py --check .   # every class-C row against
 python3 -I -B scripts/vendor_crmath.py . --check     # src/crmath*.cyr against kimiya's and pramana's 2.0.1 tags
 python3 -I -B scripts/gen_f64.py . --check           # src/f64/ is the transform of the f32 tier
 python3 -I -B scripts/gen_f64.py . --self-test       # the transform on its sample module
+python3 -I -B scripts/oracle/cr_verify.py --quick --targets elf,aarch64,pe   # the vendored primitives against MPFR
+python3 -I -B scripts/probes/p3_midpoints.py --check # f32_midpoints.tsv against MPFR (--scan rewrites it: minutes)
 ```
 
 | File | What it is |
@@ -25,6 +27,8 @@ python3 -I -B scripts/gen_f64.py . --self-test       # the transform on its samp
 | `rustsrc.py` | The spec's readers, from mastishk's: `const` items evaluated per tier (D9: rustc's literal rounding, through `mpfr_set_str`), the module paths (including `integration/`), and every float literal for D9's double-rounding check |
 | `gen.py` | The generator: each module's input vectors, accurate outputs in both tiers, and generated files |
 | `digests.txt` | One sha256 per golden file (D2): `--check` requires the corpus to match it, on any host |
+| `cr_verify.py` | mastishk's verifier: the vendored binary64 primitives (and their accurate paths) against MPFR, on up to three targets, with a tamper self-test |
+| `f32_midpoints.tsv` | Every binary32 argument at which `crf32`'s narrowing needs its tie-break (P3's exhaustive scan; committed, written by `scripts/probes/p3_midpoints.py --scan`): the `midpoints` module's input |
 
 ## Format 1
 
@@ -47,13 +51,14 @@ One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`.
   - T: trajectory;
   - F: functional, measured, never gated.
 
-## What's generated (M0 part 2c)
+## What's generated (M0 parts 2c and 3)
 
 | Output | Rows / lines | What it is |
 |---|---|---|
 | `tests/golden/constants.tsv` | 17 | Every scalar const of the spec's library code, class A: the 8 relatedness values once per tier (`const`: binary32, `const64`: binary64) and `SwarmField::MAX_CELLS` once (an integer). `gen.py` proves the coverage of all 9 `const` / `static` items |
 | `tests/golden/math.tsv` | 13,430 | Each Rust float method the library calls (port plan §8.1), in both tiers (`f32::…`, `f64::…`): `abs`, `neg`, `is_finite`, `is_nan`, `min`, `max`, `clamp` (every literal bound pair of the spec's `.clamp` calls), `clamp01`, `ceil`, `as_usize`, `from_int`, `rem` (A); `sqrt` (B); `exp`, `ln_1p`, `sin`, `cos`, `powf` (C, MPFR). Special values, jantu's ranges and seeded draws (xorshift64*) |
-| `tests/golden/modules.txt` | 2 | The module list the harness reads |
+| `tests/golden/midpoints.tsv` | 32 | P3's list (`f32_midpoints.tsv`), class C: `exp`, `ln_1p`, `sin`, `cos` and `powf` at every binary32 argument whose correctly rounded binary64 result is a binary32 midpoint, each re-checked against MPFR as it is written |
+| `tests/golden/modules.txt` | 3 | The module list the harness reads |
 | `src/constants.cyr` | 9 items | Every scalar const: a float one as a typed f32 global `JNT_<MODULE>_<SCOPE>_<NAME>` and an f64 global `JNT64_…`, an integer one as a shared `const JNT_…`, under its Rust doc comment |
 | `tests/parity_const.cyr` | — | The harness's `const` / `const64` dispatcher, one comparison per constant |
 

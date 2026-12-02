@@ -1,0 +1,131 @@
+# Probe 0 (port plan §5 step 9, P0): the Cyrius 6.7.18 f32 facts the f32 tier is built on (port plan §0.3; ADR 005).
+# The run-time facts check themselves: each prints `ok` or `FAILED`, and the probe exits 1 if any changed, so a
+# toolchain that changes one shows at the next gate run. The compile-time facts are -D variants that
+# scripts/probes/run.sh builds and expects to fail (or warn) with a given message:
+#   -D P0_F32_RETURN   `fn f(): f32` is refused ("type 'f32' cannot be a fn return type")
+#   -D P0_F32_CONST    `const K: f32` is refused ("a const takes no type annotation")
+#   -D P0_F32_GENERIC  generics refuse f32 ("unknown type 'f32' as a type argument")
+#   -D P0_F32_LITERAL  an f64 literal right of an f32 warns ("f32 arithmetic with a non-f32 right operand")
+#
+#   cyrius build scripts/probes/p0_f32.cyr build/p0_f32 && ./build/p0_f32
+
+var FAILS = 0;
+
+# Prints `ok <label>` or `FAILED <label>: got <bits> want <bits>` and counts a failure.
+fn fact(label, got, want) {
+    if (got == want) {
+        print("ok ", 3);
+        println(label);
+        return 0;
+    }
+    print("FAILED ", 7);
+    print(label, strlen(label));
+    print(": got ", 6);
+    fmt_hex0x(got);
+    print(" want ", 6);
+    fmt_hex0x(want);
+    println("");
+    FAILS = FAILS + 1;
+    return 0;
+}
+
+struct P0Three { a: f32; b: f32; c: f32; }
+
+# a·b + c in binary32, returned as its bits in an i64 (the f32 tier's return form).
+fn p0_mul_add(a: f32, b: f32, c: f32): i64 {
+    var r: f32 = a * b + c;
+    return r;
+}
+
+# Rust's max: a NaN second operand is ignored; equal operands give the second.
+fn p0_max(a: f32, b: f32): i64 {
+    if (b != b) { return a; }
+    if (a > b) { return a; }
+    return b;
+}
+
+# The bits of an f32 parameter.
+fn p0_bits(x: f32): i64 {
+    return load32(&x);
+}
+
+# A typed f32 global initialized from a decimal: rounded once to binary32.
+var P0_K: f32 = 0.99;
+
+#ifdef P0_F32_RETURN
+fn p0_refused(x: f32): f32 { return x; }
+#endif
+
+#ifdef P0_F32_CONST
+const P0_KC: f32 = 0.99;
+#endif
+
+#ifdef P0_F32_GENERIC
+fn p0_twice<T>(x: T): T { var r: T = x + x; return r; }
+fn p0_generic(): i64 { var a: f32 = 1.5; var b: f32 = p0_twice<f32>(a); return load32(&b); }
+#endif
+
+#ifdef P0_F32_LITERAL
+fn p0_trap(x: f32): i64 { var r: f32 = x * 0.5; return r; }
+#endif
+
+# Every run-time fact, in port plan §0.3's order.
+fn main() {
+    alloc_init();
+    var a: f32 = 1.5;
+    var b: f32 = 0.1;
+    var c: f32 = a * b;
+    fact("binary32 arithmetic: 1.5 * 0.1 = 0x3e19999a", load32(&c), 0x3e19999a);
+    var h: f32 = 0.5;
+    var d: f32 = c * h;
+    fact("product by a typed 0.5 = 0x3d99999a", load32(&d), 0x3d99999a);
+    fact("a·b + c through an i64 return = 0x3f266666", p0_mul_add(a, b, h), 0x3f266666);
+    var s: P0Three;
+    s.a = 0.25;
+    s.b = s.a * h;
+    var sb: f32 = s.b;
+    fact("a field product = 0x3e000000", load32(&sb), 0x3e000000);
+    fact("three f32 fields pack into 12 bytes", sizeof(P0Three), 12);
+    var z: f32 = 0.0;
+    var nan: f32 = z / z;
+    fact("NaN < 1.5 is false", nan < a, 0);
+    fact("NaN != NaN", nan != nan, 1);
+    var two: f32 = 2.0;
+    fact("an f32 returned in an i64 has clean upper bits", p0_max(a, two), 0x40000000);
+    var one: f32 = 1.0;
+    fact("an i64 result passed to an f32 parameter keeps its bits", p0_max(p0_max(a, two), one), 0x40000000);
+    var w = p0_max(a, two);
+    var back: f32 = w;
+    fact("an untyped word assigned to an f32 keeps its bits", load32(&back), 0x40000000);
+    var nz: f32 = -z;
+    fact("unary minus on +0 gives -0", load32(&nz), 0x80000000);
+    fact("load32 of an f32 parameter gives its bits", p0_bits(nz), 0x80000000);
+    var k: f32 = P0_K;
+    fact("var K: f32 = 0.99 rounds once: 0x3f7d70a4", load32(&k), 0x3f7d70a4);
+    var y: f64 = a;
+    fact("an f32 assigned to an f64 copies the bits (the trap): 0x3fc00000", load64(&y), 0x3fc00000);
+    var yw: f64 = f32_to(a);
+    fact("f32_to widens exactly: 0x3ff8000000000000", load64(&yw), 0x3ff8000000000000);
+    var mid: f32 = 1.0000000596046448;
+    fact("a literal at a binary32 midpoint double-rounds: 0x3f800000 (rustc: 0x3f800001)", load32(&mid), 0x3f800000);
+    # No fused multiply-add (P8): a·b rounds before − 1, as in Rust and in the Python model. With FMA,
+    # (1 + 2^-30)(1 − 2^-30) − 1 would be −2^-60 in binary64, and (1 + 2^-13)(1 − 2^-13) − 1 −2^-26 in binary32.
+    var pa: f64 = 1.000000000931322574615478515625;
+    var pb: f64 = 0.999999999068677425384521484375;
+    var pp: f64 = pa * pb;
+    var pr: f64 = pp - 1.0;
+    fact("binary64 a·b − 1 rounds the product first (no FMA): +0", load64(&pr), 0);
+    var qa: f32 = 1.0001220703125;
+    var qb: f32 = 0.9998779296875;
+    var qp: f32 = qa * qb;
+    var qr: f32 = qp - one;
+    fact("binary32 a·b − 1 rounds the product first (no FMA): +0", load32(&qr), 0);
+    print("p0: ", 4);
+    fmt_int(FAILS);
+    println(" facts changed");
+    return FAILS;
+}
+
+var r = main();
+if (r > 0) { r = 1; }
+sys_exit_group(r);

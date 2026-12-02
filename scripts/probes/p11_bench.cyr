@@ -1,0 +1,45 @@
+# Probe 11's bench (port plan §5 step 9, P11): rust-old/benches/benchmarks.rs's `stress` group (apply_stressor(0.5) on
+# one state; apply_stressor(0.7) once, then recover(1.0, 0.8) on it), hand-written to CLAUDE.md's two-tier
+# conventions so that `scripts/gen_f64.py . --file` writes the other tier's twin. It includes nothing:
+# scripts/probes/run.sh writes one driver per tier (lib/bench.cyr, the tier's stress module, this file or its twin),
+# builds both in its gate and times them outside it, against Rust 1.2.0's recorded 20 ns for `stress/recover`
+# (rust-old/bench-history.csv). The bench names carry the tier, which the transform rewrites.
+
+# The two benches, a million calls each in batches of 1,000.
+fn p11b_run(): i64 {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var x: f32 = f32_from(0.5);
+    var b = bench_new("stress/apply_stressor (f32)");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            jnt_stress_state_apply_stressor(&s, x);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var t: JntStressState;
+    jnt_stress_state_new(&t);
+    jnt_stress_state_apply_stressor(&t, f32_from(0.7));
+    var dt: f32 = f32_from(1.0);
+    var safety: f32 = f32_from(0.8);
+    var c = bench_new("stress/recover (f32)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            jnt_stress_state_recover(&t, dt, safety);
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    return 0;
+}

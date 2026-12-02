@@ -4,6 +4,7 @@
     python3 -I -B scripts/gen_f64.py .             # write src/f64/<module>.cyr (and tests/f64/, from M1)
     python3 -I -B scripts/gen_f64.py . --check     # exit 1 when a generated file differs, or a source breaks the rules
     python3 -I -B scripts/gen_f64.py . --self-test # the transform on a sample f32 module, against its expected f64 text
+    python3 -I -B scripts/gen_f64.py . --file IN OUT  # one f32 file to its f64 twin (probe P11), rules checked
 
 Cyrius generics refuse `f32` as a type argument (port plan §1.2), so the f64 tier cannot be a generic instance; two
 hand-written tiers would drift. Instead every f32-tier module follows CLAUDE.md's f32 conventions, and this script
@@ -185,6 +186,20 @@ def self_test():
 def main():
     if SELF_TEST:
         return self_test()
+    if "--file" in sys.argv:
+        k = sys.argv.index("--file")
+        src, dst = sys.argv[k + 1], sys.argv[k + 2]
+        with open(src, encoding="utf-8") as f:
+            text = f.read()
+        bad = violations(text)
+        if bad:
+            print("gen_f64: " + src + " breaks the conventions:\n  " + "\n  ".join(f"{n}: {w}" for n, w in bad))
+            return 1
+        name = os.path.splitext(os.path.basename(src))[0]
+        with open(dst, "w", encoding="utf-8") as f:
+            f.write(HEADER.format(name=name).replace(f"src/{name}.cyr", src) + transform(text, float_constants(ROOT)))
+        print(f"gen_f64: wrote {dst}")
+        return 0
     files, bad = generate(ROOT)
     if bad:
         print("gen_f64: the f32 tier breaks the conventions:\n  " + "\n  ".join(bad))

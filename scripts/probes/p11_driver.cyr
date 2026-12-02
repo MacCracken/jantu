@@ -1,0 +1,192 @@
+# Probe 11's driver (port plan §5 step 9, P11): scripts/probes/p11_stress.cyr (the f32 tier, hand-written) and its
+# generated f64 twin build/probes/p11_stress64.cyr (`scripts/gen_f64.py . --file`), against
+# scripts/probes/p11_stress.py's vectors (build/probes/p11/vectors.cyr), bit for bit (a NaN matches any NaN). Prints a
+# line per tier and check, and exits 1 on any difference. scripts/probes/run.sh builds and runs it on three targets.
+
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "scripts/probes/p11_stress.cyr"
+include "build/probes/p11_stress64.cyr"
+include "build/probes/p11/vectors.cyr"
+
+var P11_FAILS = 0;
+
+# 1 when the words are the same value: identical bits, or both NaN at width w.
+#must_use
+fn p11_same(got, want, w): i64 {
+    if (w == 32) {
+        var g = got & 0xFFFFFFFF;
+        if (g == want) { return 1; }
+        if ((g & 0x7FFFFFFF) > 0x7F800000 && (want & 0x7FFFFFFF) > 0x7F800000) { return 1; }
+        return 0;
+    }
+    if (got == want) { return 1; }
+    if ((got & 0x7FFFFFFFFFFFFFFF) > 0x7FF0000000000000 && (want & 0x7FFFFFFFFFFFFFFF) > 0x7FF0000000000000) {
+        return 1;
+    }
+    return 0;
+}
+
+# Counts and reports one difference.
+fn p11_bad(label, i, got, want) {
+    P11_FAILS = P11_FAILS + 1;
+    if (P11_FAILS <= 10) {
+        print("  ", 2);
+        print(label, strlen(label));
+        print(" #", 2);
+        fmt_int(i);
+        print(" got ", 5);
+        fmt_hex0x(got);
+        print(" want ", 6);
+        fmt_hex0x(want);
+        println("");
+    }
+    return 0;
+}
+
+# Prints `p11 <label>: <n> checked`.
+fn p11_say(label, n) {
+    print("p11 ", 4);
+    print(label, strlen(label));
+    print(": ", 2);
+    fmt_int(n);
+    println(" checked");
+    return 0;
+}
+
+# The f32 tier.
+fn p11_tier32() {
+    var s = 0;
+    var st: JntStressState;
+    var k = 0;
+    while (s < P11_NSES) {
+        jnt_stress_state_new(&st);
+        var i = P11_START[s];
+        while (i < P11_START[s + 1]) {
+            var a: f32 = P11_A32[i];
+            var b: f32 = P11_B32[i];
+            if (P11_KIND[i] == 0) {
+                jnt_stress_state_apply_stressor(&st, a);
+            } else {
+                jnt_stress_state_recover(&st, a, b);
+            }
+            var ga: f32 = st.acute;
+            var gc: f32 = st.chronic;
+            var gr: f32 = st.resilience;
+            if (p11_same(load32(&ga), P11_SA32[i], 32) == 0) { p11_bad("f32 acute", i, load32(&ga), P11_SA32[i]); }
+            if (p11_same(load32(&gc), P11_SC32[i], 32) == 0) { p11_bad("f32 chronic", i, load32(&gc), P11_SC32[i]); }
+            if (p11_same(load32(&gr), P11_SR32[i], 32) == 0) { p11_bad("f32 resil.", i, load32(&gr), P11_SR32[i]); }
+            k = k + 1;
+            i = i + 1;
+        }
+        s = s + 1;
+    }
+    p11_say("f32 trajectory steps", k);
+    var j = 0;
+    while (j < P11_NST) {
+        var q: JntStressState;
+        var qa: f32 = P11_STA32[j];
+        var qc: f32 = P11_STC32[j];
+        var qr: f32 = P11_STR32[j];
+        q.acute = qa;
+        q.chronic = qc;
+        q.resilience = qr;
+        if (jnt_stress_state_is_distressed(&q) != P11_DIS32[j]) { p11_bad("f32 distressed", j, 0, P11_DIS32[j]); }
+        if (jnt_stress_state_is_chronically_stressed(&q) != P11_CHR32[j]) { p11_bad("f32 chronic?", j, 0, 0); }
+        var im = jnt_stress_state_behavioral_impact(&q);
+        if (p11_same(im, P11_IMP32[j], 32) == 0) { p11_bad("f32 impact", j, im, P11_IMP32[j]); }
+        j = j + 1;
+    }
+    p11_say("f32 states", P11_NST);
+    j = 0;
+    while (j < P11_NPR) {
+        var c: f32 = P11_PC32[j];
+        var r: f32 = P11_PR32[j];
+        var ma = jnt_stress_drive_modifier(c, 1);
+        var mb = jnt_stress_drive_modifier(c, 0);
+        var mi = jnt_stress_immune_function(c, r);
+        if (p11_same(ma, P11_MODA32[j], 32) == 0) { p11_bad("f32 modifier+", j, ma, P11_MODA32[j]); }
+        if (p11_same(mb, P11_MODB32[j], 32) == 0) { p11_bad("f32 modifier-", j, mb, P11_MODB32[j]); }
+        if (p11_same(mi, P11_IMM32[j], 32) == 0) { p11_bad("f32 immune", j, mi, P11_IMM32[j]); }
+        j = j + 1;
+    }
+    p11_say("f32 pairs", P11_NPR);
+    return 0;
+}
+
+# The f64 tier (the generated twin).
+fn p11_tier64() {
+    var s = 0;
+    var st: Jnt64StressState;
+    var k = 0;
+    while (s < P11_NSES) {
+        jnt64_stress_state_new(&st);
+        var i = P11_START[s];
+        while (i < P11_START[s + 1]) {
+            var a: f64 = P11_A64[i];
+            var b: f64 = P11_B64[i];
+            if (P11_KIND[i] == 0) {
+                jnt64_stress_state_apply_stressor(&st, a);
+            } else {
+                jnt64_stress_state_recover(&st, a, b);
+            }
+            var ga: f64 = st.acute;
+            var gc: f64 = st.chronic;
+            var gr: f64 = st.resilience;
+            if (p11_same(load64(&ga), P11_SA64[i], 64) == 0) { p11_bad("f64 acute", i, load64(&ga), P11_SA64[i]); }
+            if (p11_same(load64(&gc), P11_SC64[i], 64) == 0) { p11_bad("f64 chronic", i, load64(&gc), P11_SC64[i]); }
+            if (p11_same(load64(&gr), P11_SR64[i], 64) == 0) { p11_bad("f64 resil.", i, load64(&gr), P11_SR64[i]); }
+            k = k + 1;
+            i = i + 1;
+        }
+        s = s + 1;
+    }
+    p11_say("f64 trajectory steps", k);
+    var j = 0;
+    while (j < P11_NST) {
+        var q: Jnt64StressState;
+        var qa: f64 = P11_STA64[j];
+        var qc: f64 = P11_STC64[j];
+        var qr: f64 = P11_STR64[j];
+        q.acute = qa;
+        q.chronic = qc;
+        q.resilience = qr;
+        if (jnt64_stress_state_is_distressed(&q) != P11_DIS64[j]) { p11_bad("f64 distressed", j, 0, P11_DIS64[j]); }
+        if (jnt64_stress_state_is_chronically_stressed(&q) != P11_CHR64[j]) { p11_bad("f64 chronic?", j, 0, 0); }
+        var im: f64 = jnt64_stress_state_behavioral_impact(&q);
+        if (p11_same(load64(&im), P11_IMP64[j], 64) == 0) { p11_bad("f64 impact", j, load64(&im), P11_IMP64[j]); }
+        j = j + 1;
+    }
+    p11_say("f64 states", P11_NST);
+    j = 0;
+    while (j < P11_NPR) {
+        var c: f64 = P11_PC64[j];
+        var r: f64 = P11_PR64[j];
+        var ma: f64 = jnt64_stress_drive_modifier(c, 1);
+        var mb: f64 = jnt64_stress_drive_modifier(c, 0);
+        var mi: f64 = jnt64_stress_immune_function(c, r);
+        if (p11_same(load64(&ma), P11_MODA64[j], 64) == 0) { p11_bad("f64 modifier+", j, load64(&ma), P11_MODA64[j]); }
+        if (p11_same(load64(&mb), P11_MODB64[j], 64) == 0) { p11_bad("f64 modifier-", j, load64(&mb), P11_MODB64[j]); }
+        if (p11_same(load64(&mi), P11_IMM64[j], 64) == 0) { p11_bad("f64 immune", j, load64(&mi), P11_IMM64[j]); }
+        j = j + 1;
+    }
+    p11_say("f64 pairs", P11_NPR);
+    return 0;
+}
+
+# Both tiers.
+fn main(): i64 {
+    alloc_init();
+    p11_tier32();
+    p11_tier64();
+    print("p11: ", 5);
+    fmt_int(P11_FAILS);
+    println(" differences");
+    if (P11_FAILS != 0) { return 1; }
+    return 0;
+}
+
+var p11_rc = main();
+sys_exit_group(p11_rc);

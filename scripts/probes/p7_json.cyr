@@ -1,0 +1,328 @@
+# Probe 7 (port plan §5 step 9, P7; D6, D13, ADR 004): JSON and Debug text for both tiers, and 1.x documents read.
+# The inputs and expected values come from scripts/probes/p7_json.py (into build/probes/p7/), whose model is checked
+# against the Rust text selah recorded:
+# - floats32.tsv: src/fmtf.cyr's serde_json, Display and Debug forms of binary32 values, byte for byte (the f32 tier's
+#   writers, byte-identical to 1.x);
+# - floats64.tsv: its serde_json and Display forms of binary64 values (the f64 tier's writers);
+# - f32text.tsv: each 1.x f32 text through bayan_f64_parse and f32_from, against the binary32 1.x reads (the f32 tier's
+#   reader);
+# - doc.json: the same texts as one array through bayan's value tree;
+# - forms.tsv: the documents' shapes a 1.x reader meets, and malformed ones, through bayan's value tree: each tree is
+#   printed as a `p7 form <i>:` line, and scripts/probes/run.sh requires forms.expect's lines (the trees bayan must
+#   give; each note there says what serde_json does).
+# Prints a summary line per check, and exits 1 when a gated one differs. After mastishk's probe 8.
+#
+#   python3 -I -B scripts/probes/p7_json.py build/probes/p7
+#   cyrius build scripts/probes/p7_json.cyr build/probes/p7_json && ./build/probes/p7_json
+
+include "src/fmtf.cyr"
+
+var P7_BUF = 0;
+var P7_LEN = 0;
+var P7_AT = 0;
+
+# Reads a whole input file; 0 if it can't be read.
+fn p7_open(path): i64 {
+    var lenw[8];
+    var b = file_read_whole(path, &lenw);
+    if (b == 0) { return 0; }
+    P7_BUF = b;
+    P7_LEN = load64(&lenw);
+    P7_AT = 0;
+    return 1;
+}
+
+# The next tab- or newline-ended field's offset, its length in *lenp; -1 at the end.
+fn p7_field(lenp): i64 {
+    if (P7_AT >= P7_LEN) { return 0 - 1; }
+    var s = P7_AT;
+    while (P7_AT < P7_LEN) {
+        var c = load8(P7_BUF + P7_AT);
+        if (c == 9 || c == 10) { break; }
+        P7_AT = P7_AT + 1;
+    }
+    store64(lenp, P7_AT - s);
+    P7_AT = P7_AT + 1;
+    return s;
+}
+
+# A hex digit's value.
+#must_use
+fn p7_hexd(c): i64 {
+    if (c >= 97) { return c - 87; }
+    return c - 48;
+}
+
+# n hex digits at p as a word.
+#must_use
+fn p7_hex(p, n): i64 {
+    var b = 0;
+    var k = 0;
+    while (k < n) {
+        b = (b << 4) | p7_hexd(load8(p + k));
+        k = k + 1;
+    }
+    return b;
+}
+
+# Prints `label n`.
+fn p7_say(label, n): i64 {
+    print(label, strlen(label));
+    fmt_int(n);
+    println("");
+    return 0;
+}
+
+# Compares the builder's text with [p, p + n); prints the first few differences under `what`. 1 if they differ.
+fn p7_cmp(sb, p, n, what, count): i64 {
+    if (load64(sb + 8) == n && memeq(load64(sb), p, n) == 1) { return 0; }
+    if (count < 5) {
+        print("  ", 2);
+        print(what, strlen(what));
+        print(" ", 1);
+        print(load64(sb), load64(sb + 8));
+        print(" want ", 6);
+        print(p, n);
+        println("");
+    }
+    return 1;
+}
+
+# fmtf's binary32 forms against floats32.tsv; returns the number of differences.
+fn p7_floats32(): i64 {
+    if (p7_open("build/probes/p7/floats32.tsv") == 0) {
+        println("p7: no build/probes/p7/floats32.tsv");
+        return 1;
+    }
+    var n = 0;
+    var jne = 0;
+    var dne = 0;
+    var gne = 0;
+    var bl[8];
+    var jl[8];
+    var dl[8];
+    var gl[8];
+    var sb = str_builder_new();
+    while (1 == 1) {
+        var bp = p7_field(&bl);
+        if (bp < 0) { break; }
+        var jp = p7_field(&jl);
+        var dp = p7_field(&dl);
+        var gp = p7_field(&gl);
+        if (jp < 0 || dp < 0 || gp < 0) { break; }
+        n = n + 1;
+        var x: f32 = p7_hex(P7_BUF + bp, 8);
+        store64(sb + 8, 0);
+        _jnt_fmt_f32_json(sb, x);
+        jne = jne + p7_cmp(sb, P7_BUF + jp, load64(&jl), "f32 json", jne);
+        store64(sb + 8, 0);
+        _jnt_fmt_f32_display(sb, x);
+        dne = dne + p7_cmp(sb, P7_BUF + dp, load64(&dl), "f32 display", dne);
+        store64(sb + 8, 0);
+        _jnt_fmt_f32_debug(sb, x);
+        gne = gne + p7_cmp(sb, P7_BUF + gp, load64(&gl), "f32 debug", gne);
+    }
+    p7_say("p7: binary32 values ", n);
+    p7_say("p7: fmtf f32 serde_json form differs ", jne);
+    p7_say("p7: fmtf f32 Display form differs ", dne);
+    p7_say("p7: fmtf f32 Debug form differs ", gne);
+    return jne + dne + gne;
+}
+
+# fmtf's binary64 forms against floats64.tsv; returns the number of differences.
+fn p7_floats64(): i64 {
+    if (p7_open("build/probes/p7/floats64.tsv") == 0) {
+        println("p7: no build/probes/p7/floats64.tsv");
+        return 1;
+    }
+    var n = 0;
+    var jne = 0;
+    var dne = 0;
+    var bl[8];
+    var jl[8];
+    var dl[8];
+    var sb = str_builder_new();
+    while (1 == 1) {
+        var bp = p7_field(&bl);
+        if (bp < 0) { break; }
+        var jp = p7_field(&jl);
+        var dp = p7_field(&dl);
+        if (jp < 0 || dp < 0) { break; }
+        n = n + 1;
+        var x: f64 = p7_hex(P7_BUF + bp, 16);
+        store64(sb + 8, 0);
+        _jnt_fmt_f64_json(sb, x);
+        jne = jne + p7_cmp(sb, P7_BUF + jp, load64(&jl), "f64 json", jne);
+        store64(sb + 8, 0);
+        _jnt_fmt_f64_display(sb, x);
+        dne = dne + p7_cmp(sb, P7_BUF + dp, load64(&dl), "f64 display", dne);
+    }
+    p7_say("p7: binary64 values ", n);
+    p7_say("p7: fmtf f64 serde_json form differs ", jne);
+    p7_say("p7: fmtf f64 Display form differs ", dne);
+    return jne + dne;
+}
+
+# bayan_f64_parse then f32_from of each 1.x f32 text; then the whole array through bayan's tree. The differences.
+fn p7_reads(): i64 {
+    if (p7_open("build/probes/p7/f32text.tsv") == 0) {
+        println("p7: no build/probes/p7/f32text.tsv");
+        return 1;
+    }
+    var n = 0;
+    var ne = 0;
+    var tl[8];
+    var bl[8];
+    var cap = 40000;
+    var want = alloc(8 * cap);
+    while (1 == 1) {
+        var tp = p7_field(&tl);
+        if (tp < 0) { break; }
+        var bp = p7_field(&bl);
+        if (bp < 0) { break; }
+        var b = p7_hex(P7_BUF + bp, 8);
+        if (n < cap) { store64(want + 8 * n, b); }
+        n = n + 1;
+        var d: f64 = bayan_f64_parse(P7_BUF + tp, load64(&tl));
+        if ((f32_from(d) & 0xFFFFFFFF) != b) {
+            ne = ne + 1;
+            if (ne <= 5) {
+                print("  bayan_f64_parse + f32_from misreads ", 38);
+                print(P7_BUF + tp, load64(&tl));
+                println("");
+            }
+        }
+    }
+    p7_say("p7: 1.x f32 texts ", n);
+    p7_say("p7: bayan_f64_parse + f32_from misreads ", ne);
+    if (p7_open("build/probes/p7/doc.json") == 0) {
+        println("p7: no build/probes/p7/doc.json");
+        return ne + 1;
+    }
+    var v = bayan_json_v_parse_buf(P7_BUF, P7_LEN);
+    if (v == 0) {
+        println("p7: bayan refused doc.json");
+        return ne + 1;
+    }
+    var m = bayan_json_v_arr_len(v);
+    var tne = 0;
+    var i = 0;
+    while (i < m && i < cap) {
+        var e = bayan_json_v_arr_get(v, i);
+        var ef: f64 = bayan_json_v_float(e);
+        if ((f32_from(ef) & 0xFFFFFFFF) != load64(want + 8 * i)) { tne = tne + 1; }
+        i = i + 1;
+    }
+    p7_say("p7: doc.json elements ", m);
+    p7_say("p7: value-tree floats differ ", tne);
+    if (m != n) {
+        println("p7: doc.json's length differs from f32text.tsv");
+        tne = tne + 1;
+    }
+    return ne + tne;
+}
+
+# Prints a value of bayan's tree: `null`, `bool <0|1>`, `int <n>`, `float <bits>`, `str <UTF-8 bytes in hex>`,
+# `arr <n> (<elements>)`, `obj <n> [<key> <value>]...` (p7_json.py's render).
+fn p7_show(v): i64 {
+    if (bayan_json_v_is_null(v)) {
+        print("null", 4);
+    } elif (bayan_json_v_is_bool(v)) {
+        print("bool ", 5);
+        fmt_int(bayan_json_v_bool(v));
+    } elif (bayan_json_v_is_int(v)) {
+        print("int ", 4);
+        fmt_int(bayan_json_v_int(v));
+    } elif (bayan_json_v_is_float(v)) {
+        print("float ", 6);
+        fmt_hex0x(bayan_json_v_float(v));
+    } elif (bayan_json_v_is_str(v)) {
+        var s = bayan_json_v_str(v);
+        var d = str_data(s);
+        print("str ", 4);
+        var i = 0;
+        while (i < str_len(s)) {
+            var b = load8(d + i);
+            if (b < 16) { print("0", 1); }
+            fmt_hex(b);
+            i = i + 1;
+        }
+    } elif (bayan_json_v_is_arr(v)) {
+        var n = bayan_json_v_arr_len(v);
+        print("arr ", 4);
+        fmt_int(n);
+        print(" (", 2);
+        var j = 0;
+        while (j < n) {
+            if (j > 0) { print(", ", 2); }
+            p7_show(bayan_json_v_arr_get(v, j));
+            j = j + 1;
+        }
+        print(")", 1);
+    } else {
+        var m = bayan_json_v_obj_len(v);
+        print("obj ", 4);
+        fmt_int(m);
+        var k = 0;
+        while (k < m) {
+            var key = bayan_json_v_obj_key(v, k);
+            print(" [", 2);
+            print(str_data(key), str_len(key));
+            print(" ", 1);
+            p7_show(bayan_json_v_obj_val(v, k));
+            print("]", 1);
+            k = k + 1;
+        }
+    }
+    return 0;
+}
+
+# forms.tsv's documents through bayan's tree, one `p7 form <i>: <tree | refused>` line each (run.sh compares them).
+fn p7_forms(): i64 {
+    if (p7_open("build/probes/p7/forms.tsv") == 0) {
+        println("p7: no build/probes/p7/forms.tsv");
+        return 1;
+    }
+    var dl[8];
+    var tl[8];
+    var nl[8];
+    var i = 0;
+    while (1 == 1) {
+        var dp = p7_field(&dl);
+        if (dp < 0) { break; }
+        var tp = p7_field(&tl);
+        var np = p7_field(&nl);
+        if (tp < 0 || np < 0) { break; }
+        var n = load64(&dl) / 2;
+        var doc = alloc(n + 1);
+        var k = 0;
+        while (k < n) {
+            store8(doc + k, p7_hex(P7_BUF + dp + 2 * k, 2));
+            k = k + 1;
+        }
+        print("p7 form ", 8);
+        fmt_int(i);
+        print(": ", 2);
+        var v = bayan_json_v_parse_buf(doc, n);
+        if (v == 0) {
+            print("refused", 7);
+        } else {
+            p7_show(v);
+        }
+        println("");
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Every check.
+fn main(): i64 {
+    alloc_init();
+    var bad = p7_floats32() + p7_floats64() + p7_reads() + p7_forms();
+    p7_say("p7: differences ", bad);
+    if (bad != 0) { return 1; }
+    return 0;
+}
+
+var p7_rc = main();
+sys_exit_group(p7_rc);

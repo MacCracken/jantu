@@ -1,0 +1,107 @@
+# Probe 11 (port plan §0.3, §5 step 9, P11): the f64 tier's transform on a real module. This is stress.rs's numeric
+# surface (rust-old/src/stress.rs: StressState's new, apply_stressor, recover, is_distressed,
+# is_chronically_stressed, behavioral_impact; stress_drive_modifier, immune_function), hand-written to the f32 tier's
+# conventions (CLAUDE.md, "The two tiers"). scripts/probes/run.sh writes its f64 twin with
+# `scripts/gen_f64.py . --file`, and the driver scripts/probes/p11_driver.cyr checks both against
+# scripts/probes/p11_stress.py's model, at their own precisions, on three targets. It is the starting point of
+# src/stress.cyr at M2, which adds the serde codecs, Debug, the enum and the remaining tests.
+
+# Acute and chronic stress and resilience, each in [0, 1] (rust-old/src/stress.rs `StressState`).
+struct JntStressState { acute: f32; chronic: f32; resilience: f32; }
+
+# A calm state: no stress, full resilience. Rust: `StressState::new`.
+fn jnt_stress_state_new(out: *JntStressState) {
+    out.acute = f32_from(0.0);
+    out.chronic = f32_from(0.0);
+    out.resilience = f32_from(1.0);
+    return 0;
+}
+
+# A stressor of the given intensity: acute spikes, chronic builds (faster at low resilience), resilience erodes.
+# Rust: `StressState::apply_stressor`.
+fn jnt_stress_state_apply_stressor(p: *JntStressState, intensity_in: f32) {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var intensity: f32 = _jnt_clamp(intensity_in, zero, one);
+    var a: f32 = p.acute + intensity * f32_from(0.5);
+    var ac: f32 = _jnt_clamp(a, zero, one);
+    p.acute = ac;
+    var gain: f32 = intensity * f32_from(0.05) * (f32_from(2.0) - p.resilience);
+    var c: f32 = p.chronic + gain;
+    var cc: f32 = _jnt_clamp(c, zero, one);
+    p.chronic = cc;
+    var r: f32 = p.resilience - intensity * f32_from(0.02);
+    var rc: f32 = _jnt_clamp(r, zero, one);
+    p.resilience = rc;
+    return 0;
+}
+
+# Recovery over dt in conditions of the given safety: acute and chronic decay exponentially (chronic only when safe and
+# resilient), and resilience recovers. Rust: `StressState::recover`.
+fn jnt_stress_state_recover(p: *JntStressState, dt: f32, safety_in: f32) {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var safety: f32 = _jnt_clamp(safety_in, zero, one);
+    var acute_rate: f32 = f32_from(0.1) * (f32_from(0.5) + safety * f32_from(0.5));
+    var ka: f32 = -acute_rate * dt;
+    var ea: f32 = _jnt_cr_expf(ka);
+    var a: f32 = p.acute * ea;
+    p.acute = a;
+    if (p.acute < f32_from(0.000001)) { p.acute = zero; }
+    var chronic_rate: f32 = f32_from(0.005) * safety * p.resilience;
+    var kc: f32 = -chronic_rate * dt;
+    var ec: f32 = _jnt_cr_expf(kc);
+    var c: f32 = p.chronic * ec;
+    p.chronic = c;
+    if (p.chronic < f32_from(0.000001)) { p.chronic = zero; }
+    var gain: f32 = f32_from(0.01) * dt * safety * (one - p.acute);
+    var rs: f32 = p.resilience + gain;
+    var rc: f32 = _jnt_clamp(rs, zero, one);
+    p.resilience = rc;
+    return 0;
+}
+
+# 1 when acute stress is above 0.7. Rust: `StressState::is_distressed`.
+#must_use
+fn jnt_stress_state_is_distressed(p: *JntStressState): i64 {
+    if (p.acute > f32_from(0.7)) { return 1; }
+    return 0;
+}
+
+# 1 when chronic stress is above 0.6. Rust: `StressState::is_chronically_stressed`.
+#must_use
+fn jnt_stress_state_is_chronically_stressed(p: *JntStressState): i64 {
+    if (p.chronic > f32_from(0.6)) { return 1; }
+    return 0;
+}
+
+# The combined behavioral impact in [0, 1], acute weighted 0.6 and chronic 0.4. Rust: `StressState::behavioral_impact`.
+#must_use
+fn jnt_stress_state_behavioral_impact(p: *JntStressState): i64 {  # f32
+    var ai: f32 = p.acute * f32_from(0.6);
+    var ci: f32 = p.chronic * f32_from(0.4);
+    var s: f32 = ai + ci;
+    var r: f32 = _jnt_clamp(s, f32_from(0.0), f32_from(1.0));
+    return r;
+}
+
+# How chronic stress scales a drive: up to 1.5× for an anxiety drive, down to 0.4× otherwise. Rust:
+# `stress_drive_modifier`.
+#must_use
+fn jnt_stress_drive_modifier(chronic_in: f32, is_anxiety_drive): i64 {  # f32
+    var c: f32 = _jnt_clamp(chronic_in, f32_from(0.0), f32_from(1.0));
+    var r: f32 = f32_from(1.0) - c * f32_from(0.6);
+    if (is_anxiety_drive != 0) { r = f32_from(1.0) + c * f32_from(0.5); }
+    return r;
+}
+
+# Immune function from chronic stress and resilience. Rust: `immune_function`.
+#must_use
+fn jnt_stress_immune_function(chronic_in: f32, resilience_in: f32): i64 {  # f32
+    var c: f32 = _jnt_clamp(chronic_in, f32_from(0.0), f32_from(1.0));
+    var r: f32 = _jnt_clamp(resilience_in, f32_from(0.0), f32_from(1.0));
+    var a: f32 = f32_from(1.0) - c * f32_from(0.5);
+    var b: f32 = f32_from(0.5) + r * f32_from(0.5);
+    var o: f32 = a * b;
+    return o;
+}
