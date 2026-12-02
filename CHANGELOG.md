@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
+[`docs/development/jantu-port-plan.md`](docs/development/jantu-port-plan.md); decisions in `docs/adr/`.
+
+### Changed
+- **Language**: jantu is being ported from Rust to Cyrius 6.7.18. The Rust crate 1.2.0 moved to `rust-old/` as the
+  functional spec, read as text only (ADR 001). Rust users stay on crates.io 1.2.x.
+- **Build**: `cyrius.cyml` replaces `Cargo.toml` (`version = "${file:VERSION}"`, `dce = true`); the scaffold's Cyrius
+  CI and release workflows replace the Rust ones, which moved to `rust-old/.github/workflows/`.
+- **Docs**: `CLAUDE.md` rewritten for the Cyrius process (the f32 conventions, the generated f64 tier, no Rust in the
+  tooling); `docs/development/roadmap.md` maps the 1.2.0 backlog to the port's releases; `docs/development/state.md`
+  added.
+
+### Added
+- **ADRs 001–005**: the port and its accepted decisions D1–D14; API divergences; correct rounding at both precisions;
+  JSON byte-identical to serde_json and Rust's Debug text; two precision tiers, f32 first.
+
 ## [1.2.0] - 2026-12-01
 
 P(-1) scaffold-hardening release: full audit with toolchain and dependency refresh.

@@ -6,9 +6,9 @@ Proposed to Accepted, or to Superseded or Deprecated. Accepted records are amend
 | ADR | Title | Status |
 |---|---|---|
 | [001](001-cyrius-port-rust-spec-accuracy-reference.md) | Port to Cyrius: Rust 1.2.0 is the functional spec, accuracy is the reference, f32 first | Accepted |
-| 002 | API divergences from Rust 1.2.0 | to be written at M0 step 2 |
-| 003 | Correct rounding at both precisions | to be written at M0 step 2 |
-| 004 | JSON byte-identical to serde_json, and Rust's Debug text | to be written at M0 step 2 |
-| 005 | Two precision tiers, f32 first (with probe P6's table) | to be written at M0 step 2 |
+| [002](002-port-api-divergences.md) | API divergences from Rust 1.2.0 | Accepted (rows appended as the port finds them) |
+| [003](003-correct-rounding-at-both-precisions.md) | Correct rounding at both precisions | Accepted |
+| [004](004-serde-compatible-json-and-debug.md) | JSON byte-identical to serde_json, and Rust's Debug text | Accepted |
+| [005](005-two-precision-tiers-f32-first.md) | Two precision tiers, f32 first | Accepted (P6's table appended at M0 part 3) |
 
 The plan of record is the [port plan](../development/jantu-port-plan.md); ADR 001 records its accepted decisions.

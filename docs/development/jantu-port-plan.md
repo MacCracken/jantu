@@ -36,7 +36,7 @@
 | Rust benchmark record | 56 criterion benches, recorded 2026-12-01T21:09:23Z on the 1.2.0 code (`bench-history.csv`). Most run 0–9 ns; `stress/recover` 20 ns, `contagion/aggregate_pressure_20` 26 ns, `social/group_cohesion_100` 40 ns, `soorat/swarm_field_1000_agents_64x64` 7.07 µs | `bench-history.csv` |
 | Cyrius toolchain | **6.7.18** (installed; `~/.cyrius/current`) | `cyrius/VERSION` |
 | Cyrius libraries | stdlib: math, alloc, freelist, vec, result, tagged, str, fmt, io, **bayan** (JSON), **sakshi** + log. Vendored: correctly rounded `exp` / `pow` / `sin` / `cos` (kimiya 2.0.1's, as pramana and soorat vendor them) and `log1p` (pramana 2.0.1's `crmath_ext.cyr`), narrowed to binary32 by soorat's `crf32.cyr` method; NaN-semantic `min` / `max` / `clamp` (rasayan's `mathx.cyr`, and soorat's f32 helpers); the shortest-digit f32 and f64 printer (`fmtf.cyr`, pravash's and selah's) | sibling `cyrius.cyml` files |
-| Dependents | **bhava 2.0.0** (Rust): optional `instinct` feature → `jantu = "1"`, `default-features = false`. `src/compat.rs` uses `ThreatResponse`, `StressState`, `Instinct` / `InstinctType` / `DriveLevel` / `dominant_instinct`, `HierarchyPosition`, `Signal` and its two enums, `MemoryTrace` / `MemoryType`, `StimulusResponse` / `HabituationParams`, `BehavioralGenome` / `HeritableTrait`, `CircadianClock` / `ActivityPattern`, `EmotionalState` and `territorial_response`. kiran and joshua have no local repo. soorat (Cyrius port in progress) takes no jantu type: jantu's `soorat-compat` structures stand alone. The zugot recipe (`marketplace/jantu.cyml`) still names 1.1.0. **No Cyrius consumer yet** | `~/Repos/*/Cargo.toml`, `cyrius.cyml` |
+| Dependents | **bhava 2.0.0** (Rust): optional `instinct` feature → `jantu = "1"`, `default-features = false`. `src/compat.rs` uses `ThreatResponse`, `StressState`, `Instinct` / `InstinctType` / `DriveLevel` / `dominant_instinct`, `HierarchyPosition`, `Signal` and its two enums, `MemoryTrace` / `MemoryType`, `StimulusResponse` / `HabituationParams`, `BehavioralGenome` / `HeritableTrait`, `CircadianClock` / `ActivityPattern`, `EmotionalState` and `territorial_response`. crates.io lists **bhava and kiran** as reverse dependencies (checked 2026-12-02); kiran and joshua have no local repo. soorat (Cyrius port in progress) takes no jantu type: jantu's `soorat-compat` structures stand alone. The zugot recipe (`marketplace/jantu.cyml`) still names 1.1.0. **No Cyrius consumer yet** | `~/Repos/*/Cargo.toml`, `cyrius.cyml` |
 | Upstream it depends on | **None.** 1.2.0 removed the unused `bhava`, `hisab` and `tracing`. `bridge` converts plain values from raasta, vanaspati, badal and garjan (garjan is already Cyrius) without depending on them | `Cargo.toml` |
 | Target | jantu **2.0.0** (f32 tier), then **2.1.0** (f64 tier), Cyrius | this document |
 
@@ -424,7 +424,8 @@ the roadmap's v2.0 criteria). Nothing observable is dropped except the WASM targ
    - Run `cyrius port --dry-run .`, then `cyrius port .`. It moves `Cargo.toml`, `src/`, `tests/`, `benches/`,
      `examples/` and `target/` into `rust-old/`.
    - Move by hand into `rust-old/`: `Makefile`, `deny.toml`, `rust-toolchain.toml`, `scripts/bench-history.sh`,
-     `bench-history.csv`, `docs/architecture/overview.md` and the Rust workflows.
+     `scripts/version-bump.sh`, `bench-history.csv`, `docs/architecture/overview.md`, `docs/guides/usage.md` and the
+     Rust workflows. (As run: `cyrius port` moved the manifest files and `bench-history.csv` itself.)
    - Add `rust-old/LINES_OF_SOURCE.txt`. Do not track `rust-old/Cargo.lock`: nothing builds the crate.
 2. **Repair what the scaffold overwrites.** This is an open issue at 6.7.18:
    - Restore `CLAUDE.md`, merging this repo's process with the Cyrius rule translations (rasayan's and mastishk's):
@@ -739,7 +740,7 @@ code disagree.
 
 | Milestone | Status | Golden rows | Rust tests ported | Bench twins | Notes |
 |---|---|---|---|---|---|
-| M0 Prep + scaffold + tooling + probes | not started; D1–D14 accepted 2026-12-02 (ADR 001) | — | — | — | |
+| M0 Prep + scaffold + tooling + probes | part 1 done 2026-12-02 (steps 0–3: freeze checks, `cyrius port`, repairs, ADRs 001–005, manifest; `cyrius audit` clean); part 2 (steps 4–7) next | — | — | — | crates.io reverse dependencies: bhava, kiran |
 | M1 Foundation | — | — | 0 of 9 (7 unit, 2 doc) | — | |
 | M2 Drives and state | — | — | 0 of 79 (55 unit, 24 doc) | 0 of 13 | |
 | M3 Social and group | — | — | 0 of 89 (60 unit, 29 doc) | 0 of 14 | |

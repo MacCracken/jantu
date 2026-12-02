@@ -1,0 +1,28 @@
+[package]
+name = "jantu"
+version = "${file:VERSION}"
+description = "jantu — ethology and creature behavior engine: instincts, survival, stress, memory, social hierarchy, swarm intelligence, foraging, game theory, mating, migration, circadian rhythms"
+license = "GPL-3.0-only"
+repository = "https://github.com/MacCracken/jantu"
+language = "cyrius"
+cyrius = "6.7.18"
+
+[build]
+entry = "src/main.cyr"
+output = "build/jantu"
+# Dead-code elimination: a consumer that never calls the soorat builders carries none of that code (port plan D5).
+dce = true
+
+# stdlib leaves, vendored into lib/ by `cyrius deps` and prepended to every compile. The list grows as modules land
+# (port plan §5 step 3): math (the f64 basics under the correctly rounded primitives and the f32 narrowing), then
+# result / tagged, freelist (soorat, D8), bayan (JSON, D6), sakshi + log (D12).
+[deps]
+stdlib = ["string", "fmt", "alloc", "str", "syscalls", "io", "math"]
+
+# Test / bench / fuzz compiles only.
+[test]
+stdlib = ["assert", "bench"]
+
+# [lib] (the f32 tier, 2.0.0) is added when the first module lands at M1, in the order of port plan §5 step 3:
+# error, constants, crmath_data, crmath, crf32, mathx, fmtf, json, logging, then the f32 modules, soorat last.
+# [lib.f64] and [lib.dual] arrive at M8 (2.1.0), from the generated src/f64/ modules (D1, D5).

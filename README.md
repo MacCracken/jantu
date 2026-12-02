@@ -2,6 +2,11 @@
 
 **Jantu** (Sanskrit: जन्तु — creature, living being) — ethology and creature behavior engine for the AGNOS ecosystem.
 
+> **Porting to Cyrius.** jantu is moving from Rust to Cyrius: 2.0.0 keeps 1.2.0's f32 types with correctly rounded
+> results, and 2.1.0 adds an f64 tier ([port plan](docs/development/jantu-port-plan.md)). The Rust crate 1.2.0 is
+> frozen in `rust-old/` and stays on [crates.io](https://crates.io/crates/jantu); the rest of this README describes
+> it until the port's release rewrites it.
+
 Provides instinct modeling, survival drives, territorial behavior, social hierarchy, swarm intelligence, pack dynamics, and creature lifecycle scaling. The biological foundation layer that [bhava](https://github.com/MacCracken/bhava)'s human personality builds upon.
 
 ## Modules

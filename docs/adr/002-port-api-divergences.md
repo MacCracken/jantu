@@ -1,0 +1,61 @@
+# 002 — API divergences from Rust 1.2.0
+
+**Status**: Accepted
+**Date**: 2026-12-02
+
+## Context
+
+The Cyrius API follows the Rust API, but some Rust shapes have no Cyrius equivalent:
+- `: f32` return types and `f32` constants (refused at 6.7.18);
+- `String` error payloads, owned `Vec`s and `String`s, `Option` returns and borrowed slices;
+- `#[non_exhaustive]` enums as return types.
+
+Some spec behaviour is also wrong and must not be copied: the 1.2.0 audit's deferred API items (port plan D11). The
+Rust code is frozen (ADR 001), so every such difference is made in the port only. Each one is named here, so that the
+parity harness can still compare the function rather than exempt it.
+
+## Decision
+
+Each row differs from the spec on purpose; its last column says how the golden corpus still compares it. Rows 1–17
+are the port plan's §4.3 list. Further rows are appended one per function family as the port finds them, with
+**As built** notes as modules land. Anything that moves results noticeably goes to the maintainer first, and the
+decision is quoted here.
+
+| # | Rust 1.2.0 | Cyrius 2.0.0 (f32 tier) / 2.1.0 (f64 tier) | Golden comparison |
+|---|---|---|---|
+| 1 | f32 state, parameters, `dt` and returns | **f32 tier**: the same types, except that a function returns its f32 as bits in an `i64` (Cyrius refuses `: f32` returns); a caller binds it with `var r: f32 = jnt_…(…)`. **f64 tier**: `jnt64_*` with f64 throughout (ADR 005) | each tier against its reference (classes A–T); Rust's glibc bits as class F |
+| 2 | `JantuError`: `InvalidBehavior(String)`, `InvalidDrive(String)`, `InvalidSocialState(String)`, `ComputationError(String)`, with thiserror's Display text | `JNT_ERR_*` codes, append-only, numbered at M1 in variant order, plus Cyrius-only `JNT_ERR_OUT_OF_MEMORY`, `JNT_ERR_DESERIALIZE` and `JNT_ERR_BUFFER_TOO_SMALL` (D7). `jnt_error_name(code)` and `jnt_error_message(code)` exist | the error **code**, class A; message text not compared |
+| 3 | methods on types; `impl Default for T`; `new` constructors | free functions `jnt_<type>_<method>(p, …)` taking `p: *T`; `jnt_<type>_default(out)` and `jnt_<type>_new(out, …)`, filled from constants generated from the source literals | per function, by its class |
+| 4 | `&[f32]`, `&[Instinct]`, `&[(f32, EmotionalState)]`, `&[f32; 5]` | (pointer, count) over strided arrays; `JntInfluence { weight; state; }` records for the tuple slice; a pointer to `f32[5]` (D8) | element-wise |
+| 5 | `aggregate_pressure -> Option<(EmotionalState, f32)>`, `dominant_instinct -> Option<&Instinct>` | presence plus out-pointer; `dominant_instinct` returns the index, or −1 for none | class A on presence and index |
+| 6 | `integration::soorat` structs owning `Vec` and `String` | freelist-owned with `jnt_<type>_drop`, built into caller storage; allocation fallible (`JNT_ERR_OUT_OF_MEMORY`). A full `SwarmField` grid is ~50 MB in the f32 tier, as in 1.2.0, and ~100 MB in the f64 tier (D8) | element-wise, class A / B |
+| 7 | integer parameters (`u32` counts, `u64` ids, `usize`) | i64; the Rust type's range is the domain, and a value outside it saturates into it (a negative count is 0) (D9) | rows at 0, the maximum and just outside |
+| 8 | `TerritoryRegion::owner_id: u32` beside `TerritoryMark::owner_id: u64` | u64 in both (D11) | class A |
+| 9 | `bourgeois_payoff(…, _contest_cost)`, the parameter unused | the parameter dropped (D11) | per function |
+| 10 | `dominant_instinct`: with a NaN priority in a custom `PriorityWeights`, `max_by` + `partial_cmp(…).unwrap_or(Equal)` makes the result depend on input order | a NaN priority ranks below every number; ties among numbers still go to the last, as `max_by` (D11) | rows with NaN at each position, class A |
+| 11 | public fields of `Susceptibility`, `TraitMatchup`, `HeritableTrait`, `Signal`, `MemoryTrace` bypass the documented ranges; derived `Deserialize` accepts out-of-range values | constructors clamp, and the JSON readers clamp on read, as `DriveLevel` does (D11). Cyrius struct fields are public, so read-time validation stands in for private fields | reader rows, class A |
+| 12 | 1.x JSON documents (serde_json's f32 text) | **f32 tier**: byte-compatible both ways. **f64 tier**: read as the nearest f64 of the decimal text, written as f64 text (D6, ADR 004) | reader and writer rows, class A |
+| 13 | the `logging` feature's `EnvFilter` directives in `JANTU_LOG` | level names and `jantu=<level>`; other syntax refused with a warning (rasayan ADR 0002 row 8's grammar; details as built at M1) (D12) | parsing rows, class A |
+| 14 | `#[non_exhaustive]` unit enums (24) | integer enums with `JNT_` members and explicit, never-renumbered values, shared by both tiers; a function returns one as an i64 (Cyrius enums cannot be a return type) | class A |
+| 15 | `no_std` builds for bare-metal ARM and WASM | x86_64 ELF, x86_64 PE and aarch64 (gated); bare-metal ELF and AGNOS userspace probed (P10); no WASM target in Cyrius (D10) | — |
+| 16 | `derive(PartialEq)` on 11 structs; `PartialOrd` on `DriveLevel`, `HierarchyPosition` | `jnt_<type>_eq`; `jnt_<type>_cmp` (D13) | class A |
+| 17 | f32 constants: `core::f32::consts::TAU` / `PI`, the 8 relatedness values | typed globals `var JNT_…: f32` (Cyrius refuses `const K: f32`); `JNT64_…: f64` in the f64 tier | class A |
+
+## Consequences
+
+- **Positive**
+  - Every difference is named, with how it is still compared, so no row is exempted silently.
+  - Consumers get one migration list (`docs/guides/migration-2.0.md`, M7) drawn from this table.
+  - The roadmap's v2.0 criteria (rows 8–11) are met by the port's major release.
+- **Negative**
+  - The 2.0 API differs from 1.x in shape (free functions, codes, out-pointers, bits-in-an-`i64` returns).
+    Consumers migrate.
+- **Neutral**
+  - Row 1's `i64` return shape becomes an ordinary typed return if Cyrius accepts `: f32` returns (port plan L6);
+    typed wrappers would then be added beside the `i64` forms.
+
+## Alternatives considered
+
+- **Mirror Rust's shapes literally**, e.g. a `Vec` of pointers to allocated structs and error strings. Rejected: each
+  fights the language (port plan §1.2) or the bump heap, and none is how a Cyrius library is built.
+- **Leave differences undocumented and exempt their rows.** Rejected: a row that is not compared is not checked.

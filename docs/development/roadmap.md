@@ -1,8 +1,26 @@
 # Roadmap
 
+## Now: the Cyrius port
+
+jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the functional spec, frozen in
+`rust-old/`. The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), its decisions are in
+[ADR 001](../adr/001-cyrius-port-rust-spec-accuracy-reference.md), and progress is in [`state.md`](state.md).
+
+| Milestone | Scope | Release |
+|---|---|---|
+| M0 | scaffold, Python + MPFR reference tooling, parity harness, probes | — |
+| M1 | foundation: correctly rounded primitives (binary64 and binary32), NaN-semantic helpers, errors, logging, JSON | — |
+| M2 | drives and state: instinct, survival, stress, habituation, memory | — |
+| M3 | social and group: social, contagion, kin, pack, swarm, territory, signals | — |
+| M4 | ecology and life history: foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle | — |
+| M5 | rhythms, movement and bridges: circadian, migration, bridge | — |
+| M6 | visualization: soorat | — |
+| M7 | the f32 tier: the same types as 1.2.0, correctly rounded at binary32 | **2.0.0** |
+| M8 | the f64 tier (`jnt64_*`), generated from the f32 source | **2.1.0** |
+
 ## Completed
 
-### 1.2.0 — P(-1) audit & hardening
+### 1.2.0 — P(-1) audit & hardening (the final Rust release)
 - [x] Genuine `no_std`: libm float math without `std` (intrinsics with `std`); thiserror without `std`; bare-metal CI target
 - [x] Default-feature (`no_std`) test suite compiles and runs (`cargo test --no-default-features`)
 - [x] MSRV 1.100, criterion 0.8, unused dependencies removed (bhava, hisab, tracing)
@@ -20,39 +38,46 @@
 ### 1.0.x
 - [x] `no_std + alloc` default, WASM, 22 modules (foraging, gametheory, kin, landscape, …)
 
-## Backlog
+## The 1.2.0 backlog, mapped to the port (port plan D11)
 
-Findings from the 1.2.0 audit deferred because they change model behavior or public API:
+**In 2.0.0** (API fixes; ADR 002 rows 8–11):
+- [ ] **instinct**: `dominant_instinct` demotes a NaN priority instead of depending on input order
+- [ ] **range-documented structs** (`Susceptibility`, `TraitMatchup`, `HeritableTrait`, `Signal`, `MemoryTrace`):
+  constructors clamp and the JSON readers clamp on read (Cyrius fields are public, so read-time validation stands in
+  for private fields)
+- [ ] **soorat**: `TerritoryRegion::owner_id` becomes u64, like `TerritoryMark::owner_id`
+- [ ] **gametheory**: `bourgeois_payoff` drops its unused `_contest_cost` parameter
 
-- [ ] **habituation**: sensitization accumulates linearly with no ceiling between `decay()` calls — consider a saturating form (behavior change)
-- [ ] **bridge**: `temperature_to_activity_scale` drops from ~0.17 to 0.0 at the −10 °C / 50 °C cut-offs — consider tapering to zero (behavior change)
-- [ ] **instinct**: `dominant_instinct` ordering is input-order-dependent if a custom `PriorityWeights` contains NaN — consider `total_cmp` with NaN demotion
-- [ ] **range-documented structs** (`Susceptibility`, `TraitMatchup`, `HeritableTrait`, `Signal`, `MemoryTrace`): public fields bypass constructor clamping, and derived `Deserialize` accepts out-of-range values — consider private fields + accessors (breaking, 2.0)
-- [ ] **soorat**: `TerritoryRegion::owner_id` is `u32` while `TerritoryMark::owner_id` is `u64` (breaking, 2.0)
-- [ ] **gametheory**: `bourgeois_payoff` takes an unused `_contest_cost` parameter (breaking, 2.0)
-- [ ] Benchmark regression gate in CI (compare against `bench-history.csv`)
-- [ ] Opt-in feature to force `libm` under `std` for cross-platform bit-identical results (lockstep networking in kiran, reproducible joshua runs)
-- [ ] Benchmark the `no_std` (libm) path in `bench-history.sh` alongside `--all-features`
+**Met by the port's design:**
+- [ ] Bit-identical results on every platform (the "force `libm`" opt-in): correctly rounded primitives in both tiers
+  (ADR 003), checked on three targets
+- Benchmarking the `no_std` path: not applicable, since Cyrius has no `std` / `no_std` split
 
-## Future
+**In 2.2** (model changes, after the f64 tier; no new physics in 2.0 or 2.1):
+- [ ] **habituation**: sensitization accumulates linearly with no ceiling between `decay()` calls — a saturating form
+- [ ] **bridge**: `temperature_to_activity_scale` drops from ~0.17 to 0.0 at the −10 °C / 50 °C cut-offs — taper to zero
+- [ ] A benchmark regression gate against the Cyrius record
 
-- [ ] Boids/flocking (Reynolds 1986) — vertebrate herding, schooling, flocking
-- [ ] Play behavior — locomotor/object/social play, context-dependent activation
-- [ ] Thermoregulation — ectotherm shuttling, endotherm energy costs, huddling
-- [ ] Parasite behavioral manipulation — host behavior modification by parasites
-- [ ] Ideal free distribution (Fretwell & Lucas 1970) — habitat selection model
-- [ ] Producer-scrounger dynamics — frequency-dependent equilibrium (payoff function exists in `gametheory`)
-- [ ] Sleep/torpor (Borbély two-process) — sleep pressure, hibernation, ultradian rhythms
-- [ ] Coalition formation and reciprocal altruism (Trivers 1971)
-- [ ] Behavioral inertia / hysteresis in instinct switching
-- [ ] Benchmark-driven SIMD optimizations for batch creature updates
-- [ ] Integration guides for kiran and joshua
+## v2.0 Criteria (met by the port's 2.0.0)
 
-## v2.0 Criteria
+- Range-documented structs enforce their invariants — validating constructors and readers (ADR 002 row 11)
+- Consistent entity-id type across `territory` and `integration::soorat` (row 8)
+- Unused parameters removed (row 9); the deprecated `personality` feature is not carried
+- A migration guide for every breaking change (`docs/guides/migration-2.0.md`, M7)
 
-A 2.0 release is warranted once the breaking backlog items above are batched:
+## After the port
 
-- Range-documented structs enforce their invariants (private fields, validating `Deserialize`)
-- Consistent entity-id type across `territory` and `integration::soorat`
-- Unused parameters removed; deprecated `personality` feature removed
-- Migration guide in CHANGELOG for every breaking change
+- **2.0.x**: delete `rust-old/` (the maintainer); move the zugot recipe to the Cyrius bundle; a deprecation notice for
+  crates.io 1.2.x; bit-identical performance work.
+- **2.3 onward**, the feature list:
+  - [ ] Boids/flocking (Reynolds 1986) — vertebrate herding, schooling, flocking
+  - [ ] Play behavior — locomotor/object/social play, context-dependent activation
+  - [ ] Thermoregulation — ectotherm shuttling, endotherm energy costs, huddling
+  - [ ] Parasite behavioral manipulation — host behavior modification by parasites
+  - [ ] Ideal free distribution (Fretwell & Lucas 1970) — habitat selection model
+  - [ ] Producer-scrounger dynamics — frequency-dependent equilibrium (payoff function exists in `gametheory`)
+  - [ ] Sleep/torpor (Borbély two-process) — sleep pressure, hibernation, ultradian rhythms
+  - [ ] Coalition formation and reciprocal altruism (Trivers 1971)
+  - [ ] Behavioral inertia / hysteresis in instinct switching
+  - [ ] Batched creature updates on Cyrius's `f32v4` / `f32v8` SIMD types, benchmark-driven
+  - [ ] Integration guides for kiran and joshua

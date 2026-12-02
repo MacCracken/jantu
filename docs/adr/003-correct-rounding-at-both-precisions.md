@@ -1,0 +1,70 @@
+# 003 — Correct rounding at both precisions
+
+**Status**: Accepted
+**Date**: 2026-12-02
+
+## Context
+
+jantu 1.2.0 calls these through its private `src/math.rs`: glibc's f32 functions when built with `std`, the `libm`
+crate without, so its bits depend on the build and the host:
+
+- `exp` at 10 sites (stress, habituation and memory decay, `social_recognition`, hunt success, the signal sigmoid,
+  the bridge's temperature curve);
+- `ln_1p` at 3 (mating competition, the refuge penalty);
+- `cos` at 3 (circadian activity), `sin` at 1 (the seasonal pulse);
+- `powf` at 2 (Kleiber scaling, migration energy cost).
+
+Neither is correctly rounded everywhere: soorat measured glibc's `cosf` misrounding about 1 argument in 75. The Cyrius
+6.7.18 builtins are within 1 ulp but not correctly rounded, and `exp` / `ln` give different bits on x86 (x87) and
+aarch64 (a polyfill); ganita's `ganita_f32_*` narrow those builtins. The stdlib has no `log1p` or `fmod`, and its
+`f64_min` / `f64_max` ignore a NaN only as the first operand, where Rust ignores it in either position; jantu has 116
+`min` / `max` / `clamp` sites and 4 NaN-sanitising `clamp01`s.
+
+The maintainer's standing policy, shared by kimiya, ushma, rasayan, pramana and mastishk, is to be better than glibc.
+Under ADR 001 the golden values are correctly rounded at each tier's precision, so the port's primitives must be too.
+
+## Decision
+
+1. **Every transcendental jantu calls is correctly rounded and target-independent, in both tiers.**
+   - **binary64**: `exp`, `pow`, `sin` and `cos` vendored from kimiya 2.0.1, and `log1p` from pramana 2.0.1's
+     `crmath_ext.cyr`, by `scripts/vendor_crmath.py` (pramana's and mastishk's tool): the dependency closure of those
+     roots, renamed `_km_` → `_jnt_km_` and `_pmn_` → `_jnt_`, in `src/crmath.cyr` and `src/crmath_data.cyr`.
+     `--check` re-derives both from the tags. The f64 tier calls them as `_jnt64_cr_*`.
+   - **binary32**: `_jnt_cr_expf`, `_jnt_cr_log1pf`, `_jnt_cr_sinf`, `_jnt_cr_cosf` and `_jnt_cr_powf` in
+     `src/crf32.cyr`, by soorat's method: evaluate the correctly rounded binary64 function on the widened argument and
+     narrow it. The narrowing is the correctly rounded binary32 unless the binary64 result is exactly an f32
+     midpoint; then the function's accurate path settles the tie. Probe P3 enumerates every such argument over all
+     2³² inputs for the one-argument functions, and each becomes a golden row.
+   - `sqrt` and `ceil` go through f64 (`f32_from(f64_sqrt(f32_to(x)))`), which is correctly rounded in binary32 too,
+     since 53 ≥ 2·24 + 2.
+   - `UPSTREAM(L1)` until ganita's correctly rounded tier lands, with a binary32 tier.
+2. **Rust's semantics where they are load-bearing**, in jantu's own `src/mathx.cyr`, at both precisions:
+   `_jnt_min`, `_jnt_max` and `_jnt_clamp` follow Rust's NaN rules; `_jnt_clamp01` keeps 1.2.0's NaN → 0;
+   `_jnt_is_finite` and `_jnt_is_nan` are bit tests; `_jnt_fmod` is exact (`UPSTREAM(L2)`, after mastishk's
+   stand-in), and an f32 `fmod` computed exactly in f64 narrows exactly.
+3. **Class C compares at 0 ulp against the MPFR-evaluated reference at the tier's precision.** There is no "accepted
+   where glibc misrounds" category. A port value that matches glibc's misrounding on a row is a failure. 1.2.0's glibc
+   bits are measured as class F, not gated.
+4. **Functional parity is unchanged.** Results, error codes, check order and branches follow the spec. If a correctly
+   rounded primitive changes a branch, the reference takes the other branch, and so must the port.
+
+## Consequences
+
+- **Positive**
+  - Results are the best each precision can hold, and identical on x86_64 ELF, PE and aarch64. The 1.2.0 backlog item
+    "force libm for bit-identical results" is met by construction.
+- **Negative**
+  - jantu carries another private copy of the primitives, plus a binary32 narrowing layer, larger than jantu itself,
+    until ganita's correctly rounded tier lands. It joins that issue as a consumer.
+  - A correctly rounded `exp` costs several times glibc's `expf`. This is measured (probe P9), not gated.
+- **Neutral**
+  - Bit-identical speedups stay in scope: caching `exp(−rate·dt)` per (`rate`, `dt`), or later a dedicated binary32
+    algorithm per function, checked against the narrowing over all 2³² inputs.
+
+## Alternatives considered
+
+- **The stdlib builtins or ganita's f32 functions (≤ 1 ulp).** Rejected: not correctly rounded, and not the same bits
+  on every target.
+- **Matching glibc's bits.** Rejected: it defines correct as one implementation's output, which ADR 001 rules out.
+- **Narrowing the binary64 result without the midpoint test.** Rejected: double rounding gives the wrong binary32 at
+  every argument whose binary64 result is an exact midpoint.
