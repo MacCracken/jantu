@@ -299,7 +299,8 @@ def fn_body(src, name):
 
 
 def struct_fields(body):
-    """`field: value` pairs of a struct literal's body, values as text (commas inside brackets kept)."""
+    """`field: value` pairs of a struct literal's body, values as text (commas inside brackets kept); a shorthand field
+    (`instinct_type,`) is its own name as its value."""
     out, depth, cur = [], 0, ""
     for c in body.strip()[1:-1] + ",":
         if c in "([{":
@@ -308,8 +309,11 @@ def struct_fields(body):
             depth -= 1
         if c == "," and depth == 0:
             if cur.strip():
-                f, v = cur.split(":", 1)
-                out.append((f.strip(), " ".join(v.split())))
+                if ":" in cur:
+                    f, v = cur.split(":", 1)
+                    out.append((f.strip(), " ".join(v.split())))
+                else:
+                    out.append((cur.strip(), cur.strip()))
             cur = ""
         else:
             cur += c
@@ -320,6 +324,15 @@ def struct_names(src, ty):
     """A struct's field names in declaration order (pub or private), attributes skipped."""
     body = block(src, rf"pub struct {ty}\b[^{{;]*\{{")
     return re.findall(r"^\s*(?:pub(?:\(crate\))? )?(\w+):", body[1:-1], re.M)
+
+
+def new_fields(src, ty, names):
+    """The `Self { … }` literal of `impl <ty>`'s fn new, as (field, value text) pairs."""
+    imp = block(src, rf"impl {ty} \{{")
+    g = struct_fields(block(fn_body(imp, "new")[1:], r"Self \{"))
+    if [k for k, _ in g] != names:
+        raise ValueError(f"{ty}::new fields {[k for k, _ in g]} != {names}")
+    return g
 
 
 def default_fields(src, ty, names):

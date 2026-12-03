@@ -6,7 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2:
-# each module's readers (stress), with a round trip on what they take. The soorat builders' float inputs join at M6.
+# each module's readers (stress, instinct), with a round trip on what they take. The soorat builders' float inputs
+# join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -19,8 +20,12 @@ include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"
+include "src/stress_data.cyr"
 include "src/stress_shared.cyr"
 include "src/stress.cyr"
+include "src/instinct_data.cyr"
+include "src/instinct_shared.cyr"
+include "src/instinct.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -308,6 +313,55 @@ fn fuzz_modules(data, len) {
         _fz_mod_read = _fz_mod_read + 1;
         if (vk < 0 || vk >= JNT_STRESSOR_TYPE_COUNT) { _fz_bad = _fz_bad + 1; }
     }
+    fuzz_instinct(data, len);
+    return 0;
+}
+
+# 1 when the drive's value is in [0, 1] (no NaN): the invariant every DriveLevel reader keeps.
+fn fz_drive_ok(d: *JntDriveLevel): i64 {
+    var v: f32 = d.value;
+    if (v >= f32_from(0.0) && v <= f32_from(1.0)) { return 1; }
+    return 0;
+}
+
+# instinct's readers on one input: a drive read is in [0, 1] wherever it comes from, and a value read writes back to a
+# document that reads to the same bits (an instinct whose priority is infinite writes `null`, which no f32 reads).
+fn fuzz_instinct(data, len) {
+    var d: JntDriveLevel;
+    var td, vd = jnt_drive_level_from_json(data, len, &d);
+    if (is_err_result(td) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (fz_drive_ok(&d) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var ti, vi = jnt_instinct_type_from_json(data, len);
+    if (is_err_result(ti) == 0 && (vi < 0 || vi >= JNT_INSTINCT_TYPE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var w: JntPriorityWeights;
+    var tw, vw = jnt_priority_weights_from_json(data, len, &w);
+    if (is_err_result(tw) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        var sbw = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var nw = jnt_priority_weights_to_json(sbw, &w);
+        var w2: JntPriorityWeights;
+        var tw2, vw2 = jnt_priority_weights_from_json(_fz_json_out, nw, &w2);
+        if (is_err_result(tw2) == 0 && memeq(&w, &w2, 36) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var it: JntInstinct;
+    var tn, vn = jnt_instinct_from_json(data, len, &it);
+    if (is_err_result(tn) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        var dd: JntDriveLevel = it.drive;
+        if (fz_drive_ok(&dd) == 0) { _fz_bad = _fz_bad + 1; }
+        var pr: f32 = it.priority;
+        if (_jnt_is_finite(pr) == 1) {
+            var sbi = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+            var ni = jnt_instinct_to_json(sbi, &it);
+            var it2: JntInstinct;
+            var tn2, vn2 = jnt_instinct_from_json(_fz_json_out, ni, &it2);
+            if (is_err_result(tn2) == 1 || memeq(&it, &it2, 16) == 0) { _fz_bad = _fz_bad + 1; }
+        }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        if (jnt_instinct_debug(sbd, &it, fz_below(2), fz_below(3)) != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
     return 0;
 }
 
@@ -319,7 +373,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 36;
+    var nseeds = 40;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -357,6 +411,10 @@ fn main() {
     store64(seeds + 264, "[0.25,0.5,1.0]");
     store64(seeds + 272, "{\"resilience\":1,\"acute\":-0.0,\"chronic\":1e39,\"extra\":[{}]}");
     store64(seeds + 280, "\"ResourceScarcity\"");
+    store64(seeds + 288, "{\"instinct_type\":\"Fear\",\"drive\":9.0,\"priority\":0.1}");
+    store64(seeds + 296, "-3.5");
+    store64(seeds + 304, "[2.0,1.5,1.8,0.7,0.8,1.0,0.5,1.0,1.0]");
+    store64(seeds + 312, "[\"Rest\",0.25,-0.0]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

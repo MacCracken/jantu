@@ -131,3 +131,19 @@ to core 5, at a load average of 8:
 
 What is left in `recover` is two 26 ns calls, and the clamp and arithmetic of the transcription, about 40 ns. The fast
 path is 13 float operations at Cyrius's about 1.4 ns each.
+
+## M2 part 2: instinct (2026-12-02)
+
+1.2.0's criterion group `instinct`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 5.
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `instinct/drive_level_new` (0.75) | 0 ns | 12 ns |
+| `instinct/update_priority` (fear, drive 0.8) | 1 ns | 20 ns |
+| `instinct/dominant_instinct_9` | 4 ns | 46 ns |
+
+**Findings.** No transcendental here, so the cost is the call shape. `drive_level_new` is `_jnt_clamp01`, which the
+compiler won't inline (19 ns as P9 measured it, 8 over the floor), plus the store. `update_priority` builds the
+default weights, then calls `for_type` and `_jnt_clamp`. `dominant_instinct` walks nine instincts at about 5 ns each.
+Rust inlines all of it into a few instructions. The `#inline` gap is the cyrius issue the M0 addendum covers.

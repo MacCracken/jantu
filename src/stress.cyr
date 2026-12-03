@@ -1,6 +1,6 @@
 # stress.cyr — stress accumulation and its effects on drive baselines (Rust 1.2.0's `stress.rs`), the f32 tier.
 # scripts/gen_f64.py writes its f64 twin, src/f64/stress.cyr; StressorType and the field names are shared
-# (src/stress_shared.cyr).
+# (src/stress_shared.cyr), and `new`'s literals are generated (src/stress_data.cyr).
 #
 # Allostatic load, in two tiers (McEwen & Stellar, 1993): acute stress rises and decays fast, a cortisol-like
 # response; chronic stress builds and decays slowly, the cumulative damage of repeated stressors, and wears down
@@ -15,9 +15,9 @@ struct JntStressState { acute: f32; chronic: f32; resilience: f32; }
 # Fills *out with a fresh, unstressed state: no acute or chronic stress, full resilience. Returns 0. Rust:
 # `StressState::new()`.
 fn jnt_stress_state_new(out: *JntStressState): i64 {
-    out.acute = f32_from(0.0);
-    out.chronic = f32_from(0.0);
-    out.resilience = f32_from(1.0);
+    out.acute = JNT_STRESS_STATE_NEW_ACUTE;
+    out.chronic = JNT_STRESS_STATE_NEW_CHRONIC;
+    out.resilience = JNT_STRESS_STATE_NEW_RESILIENCE;
     return 0;
 }
 

@@ -2,7 +2,7 @@
 # Do not edit: change the f32 source or the transform. Regenerate: python3 -I -B scripts/gen_f64.py .
 # stress.cyr — stress accumulation and its effects on drive baselines (Rust 1.2.0's `stress.rs`), the f64 tier.
 # scripts/gen_f64.py writes its f64 twin, src/f64/stress.cyr; StressorType and the field names are shared
-# (src/stress_shared.cyr).
+# (src/stress_shared.cyr), and `new`'s literals are generated (src/stress_data.cyr).
 #
 # Allostatic load, in two tiers (McEwen & Stellar, 1993): acute stress rises and decays fast, a cortisol-like
 # response; chronic stress builds and decays slowly, the cumulative damage of repeated stressors, and wears down
@@ -17,9 +17,9 @@ struct Jnt64StressState { acute: f64; chronic: f64; resilience: f64; }
 # Fills *out with a fresh, unstressed state: no acute or chronic stress, full resilience. Returns 0. Rust:
 # `StressState::new()`.
 fn jnt64_stress_state_new(out: *Jnt64StressState): i64 {
-    out.acute = 0.0;
-    out.chronic = 0.0;
-    out.resilience = 1.0;
+    out.acute = JNT64_STRESS_STATE_NEW_ACUTE;
+    out.chronic = JNT64_STRESS_STATE_NEW_CHRONIC;
+    out.resilience = JNT64_STRESS_STATE_NEW_RESILIENCE;
     return 0;
 }
 

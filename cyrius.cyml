@@ -42,6 +42,10 @@ modules = [
     "src/json.cyr",
     "src/debug.cyr",
     "src/logging.cyr",
+    "src/stress_data.cyr",
     "src/stress_shared.cyr",
     "src/stress.cyr",
+    "src/instinct_data.cyr",
+    "src/instinct_shared.cyr",
+    "src/instinct.cyr",
 ]

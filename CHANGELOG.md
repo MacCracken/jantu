@@ -67,6 +67,15 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   (class T). `tests/stress.tcyr` holds stress.rs's 12 tests and 4 doc tests, plus 34 more assertions on the Cyrius
   surface. `scripts/gen_f64.py` writes its f64 twin, `src/f64/stress.cyr`, and the f64 suite
   `tests/f64/stress.tcyr`, which passes.
+- **instinct** (M2 part 2, `src/instinct.cyr` with `src/instinct_shared.cyr`; port-parity.md §9): DriveLevel (clamped
+  in its constructor, updates and reader; `eq` and `cmp`), InstinctType, PriorityWeights (`default`, `for_type`),
+  Instinct (`new`, `update_priority`, `update_priority_with`) and `dominant_instinct`, which returns an index or −1 and
+  ranks a NaN priority lowest (D11, ADR 002 row 10). Each type has its serde codec and Debug. Its 1,319 rows pass at 0
+  ulp. `tests/instinct.tcyr` holds instinct.rs's 12 tests and 8 doc tests, plus the Cyrius surface (78 assertions),
+  and its f64 twin passes.
+- **Generated constructor literals**: `gen.py` writes each module's `Default` and `new` literals as
+  `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand).
+  `_jnt_partial_cmp` / `_jnt64_partial_cmp` (Rust's `partial_cmp`) join `src/mathx.cyr`.
 - **Codec helpers** for an all-float struct and a unit enum (`_jnt_jw_fields`, `_jnt_jr_fields`,
   `_jnt_fields_from_json` with `_jnt64_` twins, `_jnt_jw_variant`, `_jnt_variant_from_json`, `_jnt_dbg_fields`,
   `_jnt_dbg_variant`): each type's codec and Debug is a line. A refused document leaves the caller's struct untouched.
@@ -74,8 +83,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   `JantuError`'s codec, the float Debug writers and the stress readers, under `--poison --bounds`. Every number read
   writes back to text that reads to the same bits, and every StressState read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
-  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732. The corpus is 87,971
-  rows, all ok on four targets.
+  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732; `instinct`, 1,319.
+  The corpus is 89,290 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

@@ -566,3 +566,38 @@ a StressorType: 1,220 values of 50,000 inputs, each round-tripped bit for bit, u
 
 **mpfr_ref --check** re-evaluates every primitive row against MPFR. It now counts a module's class C and T rows (a
 method calling those primitives), which `gen.py --check` re-derives (mastishk's rule): 3,439 of them.
+
+## 9. instinct (M2 part 2, 2026-12-02)
+
+`src/instinct.cyr`, the f32 tier, with `src/instinct_shared.cyr` (InstinctType, its codec and Debug, the field names)
+and the generated `src/instinct_data.cyr`, which holds `PriorityWeights::default()`'s nine weights and `Instinct::new`'s
+two literals in both tiers. Every module's `Default` and `new` literals now come from the spec's text this way. stress's
+`new` moved to its own `src/stress_data.cyr` here, as CLAUDE.md asks. `gen_f64.py` renames the generated names to
+their f64 twins, and its suite `tests/f64/instinct.tcyr` passes.
+
+| Rows (`tests/golden/instinct.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `DriveLevel::new`, `is_critical`, `is_sated` over NaN (with a payload), ±inf, ±0, the smallest subnormal, 0.2, 0.8 and 1 with their binary32 neighbours, and draws | A | 51 each |
+| `increase`, `decrease` (every clamped value against 13 amounts, NaN and ±inf among them) | B | 182 each |
+| `eq`, `cmp` (Rust's `partial_cmp`: −1, 0, 1, or 2 for `None`) | A | 147 each |
+| `PriorityWeights::default`, `for_type` (default, drawn and edge weights, every type) | A | 1, 27 |
+| `Instinct::new`, `update_priority`, `update_priority_with` | A, B, B | 9, 81, 162 |
+| `dominant_instinct`: empty, ties, ±0, infinities, a NaN at each of six positions, all-NaN, drawn and quantized priorities | A | 31 |
+| the codecs and Debug of DriveLevel, InstinctType, PriorityWeights and Instinct | A | 27 + 18 + 27; 9 + 24 + 9; 7 + 9 + 7; 24 + 12 + 24 |
+
+`for_type`'s map from InstinctType to a field is read from the spec's `match` arms, not assumed. Every row passes at 0
+ulp on the four targets.
+
+**What 1.2.0 does that the port keeps, and the one change.**
+- **The clamped drive.** `DriveLevel` clamps in its constructor, its two updates and its JSON reader, NaN to 0:
+  `"5.0"` reads as 1.0, `1e39` as 1.0, and a drive nested in an Instinct document too.
+- **Its comparison.** Its derived `PartialOrd` is `jnt_drive_level_cmp`, which returns 2 (`JNT_CMP_UNORDERED`) for
+  Rust's `None`, through `_jnt_partial_cmp` in `src/mathx.cyr` (ADR 002 row 16, as built).
+- **The one change, D11.** `dominant_instinct` returns an index, or −1 for none (ADR 002 row 5). It keeps `max_by`'s
+  last of equal maxima, but a NaN priority now ranks below every number (row 10). In 1.2.0 a NaN at the end of the
+  slice won and one at the start lost.
+
+**Tests.** `tests/instinct.tcyr` has 78 assertions: instinct.rs's twelve tests and eight doc tests, the NaN rule at both
+ends, an empty slice, an unordered comparison, and a type that is no variant (−1 from the writers, NaN from
+`for_type`). The fuzz harness reads every input as each of the four types: a drive read from anywhere is in [0, 1],
+and every value read round-trips.

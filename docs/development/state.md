@@ -23,8 +23,29 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | done 2026-12-02 |
 | M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | done 2026-12-02: **M1 complete** |
 | M2 part 1: stress (the first f32-tier module, its shared part, its f64 twin and suite) | done 2026-12-02 |
-| M2 part 2 onward: instinct, survival, habituation, memory | next |
+| M2 part 2: instinct (DriveLevel, PriorityWeights, Instinct, dominant_instinct; generated `Default` / `new` literals) | done 2026-12-02 |
+| M2 part 3 onward: survival, habituation, memory | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M2 part 2, 2026-12-02** (port-parity.md §9, ADR 002 rows 5, 10 and 16 as built):
+- **`src/instinct.cyr`** (the f32 tier), with **`src/instinct_shared.cyr`** (InstinctType, its codec and Debug, the
+  field names):
+  - DriveLevel, clamped in its constructor, its updates and its reader, with `eq` and `cmp` (Rust's `partial_cmp`,
+    2 for `None`);
+  - PriorityWeights with `default` and `for_type`;
+  - Instinct with `new` and its two priority updates;
+  - `dominant_instinct`, returning an index or −1, a NaN priority ranked lowest (D11).
+
+  Each type has its serde codec and Debug.
+- **Generated literals:** every module's `Default` and `new` literals are now `src/<module>_data.cyr`, written by
+  `gen.py` from the spec's text in both tiers (`src/instinct_data.cyr`; stress's `new` moved to
+  `src/stress_data.cyr`). `gen_f64.py` renames them in the f64 tier.
+- **Rows:** `instinct` has 1,319, all at 0 ulp. The corpus is 89,290 rows on four targets.
+- **Tests:** `tests/instinct.tcyr`, 78 assertions: instinct.rs's twelve tests and eight doc tests, and the surface. The
+  f64 suite passes the same 78. The fuzz harness reads every input as each instinct type.
+- **Bookkeeping:** instinct has 38 of 38 items; the ledger, 45 of 363 tests; coverage 96%.
+- **Benches:** `drive_level_new` 12 ns (Rust 0), `update_priority` 20 ns (Rust 1), `dominant_instinct_9` 46 ns
+  (Rust 4): clamp and call costs the compiler won't inline.
 
 **The binary32 exp's fast path, 2026-12-02** (port-parity.md §4.8, ADR 003 as built), between M2's parts:
 `_jnt_cr_expf` evaluates e^x in binary64 to 2⁻⁴⁵ (kimiya's reduction and table, a degree-3 polynomial) and narrows it
@@ -246,7 +267,8 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 - **Cyrius port:**
   - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
   - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr`, `src/json.cyr` and `src/debug.cyr`;
-  - the f32 tier: `src/stress.cyr` with `src/stress_shared.cyr`; the generated f64 tier: `src/f64/stress.cyr`;
+  - the f32 tier: `src/stress.cyr` and `src/instinct.cyr`, each with its `_shared.cyr` and generated `_data.cyr`; the
+    generated f64 tier: `src/f64/stress.cyr` and `src/f64/instinct.cyr`;
   - the vendored float printer, `src/fmtf.cyr`;
   - the smoke stubs.
 
@@ -254,17 +276,17 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 
 ## Tests
 
-The parity corpus: 87,971 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
-debug 25,342, stress 5,732), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
-- **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/logging.tcyr` 75,
-  `tests/stress.tcyr` 50 (and its f64 twin, `tests/f64/stress.tcyr`, 50), `tests/debug.tcyr` 34, `tests/math.tcyr` 17
-  and the smoke suite 2.
+The parity corpus: 89,290 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
+debug 25,342, stress 5,732, instinct 1,319), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
+- **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/instinct.tcyr` 78,
+  `tests/logging.tcyr` 75, `tests/stress.tcyr` 50, `tests/debug.tcyr` 34, `tests/math.tcyr` 17 and the smoke suite 2;
+  the f64 twins `tests/f64/stress.tcyr` 50 and `tests/f64/instinct.tcyr` 78.
 - **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers, `JantuError`'s codec, the float Debug
   writers).
 - **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
   recorded) and `debug_xcheck.py` (rustc's Debug of 9,436 floats and 49 structs; 12,030 Display values).
 - **Probes:** gated in `scripts/gates.sh`.
-- **Rust test ledger** (`rust-test-ledger.md`): 25 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
+- **Rust test ledger** (`rust-test-ledger.md`): 45 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
   later part. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
 
 ## Dependencies
@@ -280,7 +302,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M2 part 2: `instinct`, which bhava's `instinct` feature uses most. `DriveLevel` (a clamped newtype whose reader
-clamps, D11), `InstinctType` (9 variants), `PriorityWeights`, `Instinct` and `dominant_instinct` (D11: a NaN priority
-loses rather than depending on input order; `max_by`'s last-of-equals transcribed exactly), with their codecs and Debug
-on the M1 helpers and stress's shared-file pattern. Then survival, habituation and memory.
+M2 part 3: `survival` (threat assessment and response selection, `select_threat_response`'s enum results), then
+habituation and memory, the two remaining stateful updates (transcribed exactly, sessions as class T), and the M2
+exit: the reference scenarios and bhava's shapes (port plan §9).

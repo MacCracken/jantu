@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 25 ported; 64 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 45 ported; 44 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -20,7 +20,7 @@
 | `src/gametheory.rs` | 13 | 6 | 0 | 0 | 0 | 19 (M4) |
 | `src/genetics.rs` | 11 | 5 | 0 | 0 | 0 | 16 (M4) |
 | `src/habituation.rs` | 11 | 4 | 0 | 0 | 0 | 15 (M2) |
-| `src/instinct.rs` | 12 | 8 | 0 | 0 | 0 | 20 (M2) |
+| `src/instinct.rs` | 12 | 8 | 20 | 0 | 0 | — |
 | `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
 | `src/kin.rs` | 9 | 4 | 0 | 0 | 0 | 13 (M3) |
 | `src/landscape.rs` | 9 | 5 | 0 | 0 | 0 | 14 (M4) |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
 | `tests/integration.rs` | 6 | 0 | 0 | 0 | 0 | 1 (M2), 4 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **25** | **0** | **0** | |
+| **Total** | **258** | **105** | **45** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -48,6 +48,26 @@
 | `src/error.rs` `error_display` | `tests/error.tcyr` `error_display` |
 | `src/error.rs` `implements_core_error` | `tests/error.tcyr` `implements_core_error` |
 | `src/error.rs` `serde_roundtrip_jantu_error` | `tests/error.tcyr` `serde_roundtrip_jantu_error` |
+| `src/instinct.rs` `doc DriveLevel` | `tests/instinct.tcyr` `doc_drive_level` |
+| `src/instinct.rs` `doc DriveLevel::decrease` | `tests/instinct.tcyr` `doc_drive_level_decrease` |
+| `src/instinct.rs` `doc DriveLevel::increase` | `tests/instinct.tcyr` `doc_drive_level_increase` |
+| `src/instinct.rs` `doc Instinct` | `tests/instinct.tcyr` `doc_instinct` |
+| `src/instinct.rs` `doc Instinct::update_priority_with` | `tests/instinct.tcyr` `doc_instinct_update_priority_with` |
+| `src/instinct.rs` `doc InstinctType` | `tests/instinct.tcyr` `doc_instinct_type` |
+| `src/instinct.rs` `doc PriorityWeights` | `tests/instinct.tcyr` `doc_priority_weights` |
+| `src/instinct.rs` `doc dominant_instinct` | `tests/instinct.tcyr` `doc_dominant_instinct` |
+| `src/instinct.rs` `dominant_instinct_selection` | `tests/instinct.tcyr` `dominant_instinct_selection` |
+| `src/instinct.rs` `drive_critical` | `tests/instinct.tcyr` `drive_critical` |
+| `src/instinct.rs` `drive_increase_decrease` | `tests/instinct.tcyr` `drive_increase_decrease` |
+| `src/instinct.rs` `drive_level_clamps` | `tests/instinct.tcyr` `drive_level_clamps` |
+| `src/instinct.rs` `drive_level_deserialize_clamps_untrusted_input` | `tests/instinct.tcyr` `drive_level_deserialize_clamps_untrusted_input` |
+| `src/instinct.rs` `drive_level_nan_becomes_zero` | `tests/instinct.tcyr` `drive_level_nan_becomes_zero` |
+| `src/instinct.rs` `drive_sated` | `tests/instinct.tcyr` `drive_sated` |
+| `src/instinct.rs` `fear_highest_priority` | `tests/instinct.tcyr` `fear_highest_priority` |
+| `src/instinct.rs` `serde_roundtrip_drive_level` | `tests/instinct.tcyr` `serde_roundtrip_drive_level` |
+| `src/instinct.rs` `serde_roundtrip_instinct` | `tests/instinct.tcyr` `serde_roundtrip_instinct` |
+| `src/instinct.rs` `serde_roundtrip_instinct_type` | `tests/instinct.tcyr` `serde_roundtrip_instinct_type` |
+| `src/instinct.rs` `serde_roundtrip_priority_weights` | `tests/instinct.tcyr` `serde_roundtrip_priority_weights` |
 | `src/logging.rs` `doc try_init` | `tests/logging.tcyr` `doc_try_init` |
 | `src/logging.rs` `repeated_init_does_not_panic` | `tests/logging.tcyr` `repeated_init_does_not_panic` |
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |

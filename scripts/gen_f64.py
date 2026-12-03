@@ -63,12 +63,17 @@ FORBIDDEN = [
 
 
 def float_constants(root):
-    """The float constants' base names: `var JNT_<NAME>: f32` lines of src/constants.cyr."""
-    path = os.path.join(root, "src", "constants.cyr")
-    if not os.path.exists(path):
-        return set()
-    with open(path, encoding="utf-8") as f:
-        return set(re.findall(r"^var JNT_(\w+): f32 =", f.read(), re.M))
+    """The float constants' base names: `var JNT_<NAME>: f32` lines of src/constants.cyr and of the generated
+    src/<module>_data.cyr files (each constructor's literals)."""
+    src = os.path.join(root, "src")
+    names = set()
+    if not os.path.isdir(src):
+        return names
+    for f in sorted(os.listdir(src)):
+        if f == "constants.cyr" or f.endswith("_data.cyr"):
+            with open(os.path.join(src, f), encoding="utf-8") as fh:
+                names |= set(re.findall(r"^var JNT_(\w+): f32 =", fh.read(), re.M))
+    return names
 
 
 def twin(name):

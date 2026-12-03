@@ -20,8 +20,12 @@ include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"
+include "src/stress_data.cyr"
 include "src/stress_shared.cyr"
 include "src/stress.cyr"
+include "src/instinct_data.cyr"
+include "src/instinct_shared.cyr"
+include "src/instinct.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -166,6 +170,74 @@ fn bench_expf(): i64 {
     }
     bench_report(c);
     if (acc == 7) { println("bench: unreachable"); }
+    return 0;
+}
+
+# 1.2.0's criterion group `instinct` (rust-old/benches/benchmarks.rs `bench_instinct`), the same bodies:
+# DriveLevel::new(0.75); update_priority on a fear instinct at drive 0.8; dominant_instinct over the nine types, drive
+# i/9 each, priorities updated. A million calls each, in batches of 1,000. Returns 0.
+fn bench_instinct(): i64 {
+    var d: JntDriveLevel;
+    var x: f32 = f32_from(0.75);
+    var b = bench_new("instinct/drive_level_new");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            jnt_drive_level_new(&d, x);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var fear: JntInstinct;
+    jnt_instinct_new(&fear, JNT_INSTINCT_TYPE_FEAR);
+    jnt_drive_level_new(&d, f32_from(0.8));
+    fear.drive = d;
+    var c = bench_new("instinct/update_priority");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            jnt_instinct_update_priority(&fear);
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    var arr: JntInstinct[9];
+    var base: *JntInstinct = &arr;
+    var t = 0;
+    while (t < 9) {
+        var e: *JntInstinct = base + t;
+        jnt_instinct_new(e, t);
+        var dv: JntDriveLevel;
+        var tf: f32 = _jnt_of_int(t);
+        var q: f32 = tf / f32_from(9.0);
+        jnt_drive_level_new(&dv, q);
+        e.drive = dv;
+        jnt_instinct_update_priority(e);
+        t = t + 1;
+    }
+    var acc = 0;
+    var dm = bench_new("instinct/dominant_instinct_9");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(dm);
+        var m = 0;
+        while (m < 1000) {
+            acc = acc + jnt_dominant_instinct(base, 9);
+            m = m + 1;
+        }
+        bench_batch_stop(dm, 1000);
+        k = k + 1;
+    }
+    bench_report(dm);
+    if (acc < 0) { println("bench: dominant_instinct found none"); }
     return 0;
 }
 
@@ -354,6 +426,7 @@ fn main(): i64 {
     bench_report(b);
     bench_expf();
     bench_stress();
+    bench_instinct();
     return 0;
 }
 

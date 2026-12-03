@@ -32,7 +32,9 @@
 # - `debug` rows (M1 part 4): src/debug.cyr's `{:?}` of an f32 and an f64, and the derived layout of jantu's shapes,
 #   built here from the helpers as a type's writer builds it, in both forms (`{:?}` then `{:#?}`), class A;
 # - `stress` rows (M2 part 1): src/stress.cyr, the f32 tier: every method one step at a time, its sessions (class T)
-#   replayed frame by frame from the row's state, and the serde codecs and Debug of StressState and StressorType.
+#   replayed frame by frame from the row's state, and the serde codecs and Debug of StressState and StressorType;
+# - `instinct` rows (M2 part 2): src/instinct.cyr, the f32 tier: DriveLevel, PriorityWeights, Instinct and
+#   dominant_instinct (a slice built here), and their serde codecs and Debug.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -46,8 +48,12 @@ include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"
+include "src/stress_data.cyr"
 include "src/stress_shared.cyr"
 include "src/stress.cyr"
+include "src/instinct_data.cyr"
+include "src/instinct_shared.cyr"
+include "src/instinct.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
 
@@ -634,6 +640,215 @@ fn _par_stress(fp, fl): i64 {
     return 0;
 }
 
+# ── instinct rows ───────────────────────────────────────────────────────────────────
+
+# Fills the n consecutive binary32 slots at p from the `g:` inputs k … k + n − 1 (a PriorityWeights, its fields
+# packed in declaration order). Returns 0.
+fn _par_f32s_in(p, k, n): i64 {
+    var i = 0;
+    while (i < n) {
+        store32(p + 4 * i, _par_in(k + i));
+        i = i + 1;
+    }
+    return 0;
+}
+
+# The InstinctType of `e:` input k, or -1.
+#must_use
+fn _par_itype_in(k): i64 {
+    return _par_variant_in(k, _JNT_INSTINCT_TYPE_NAMES, JNT_INSTINCT_TYPE_COUNT);
+}
+
+# Appends the `e:` token of instinct type k. Returns 1, or -1 for no variant.
+fn _par_got_itype(k): i64 {
+    var name = _jnt_name_at(_JNT_INSTINCT_TYPE_NAMES, JNT_INSTINCT_TYPE_COUNT, k);
+    if (name == 0) { return 0 - 1; }
+    _par_got_e(_par_variant_tok_of("InstinctType.", name));
+    return 1;
+}
+
+# Fills *p from inputs k (`e:` its type), k + 1 (its drive's value) and k + 2 (its priority). 1, or -1.
+fn _par_instinct_in(p: *JntInstinct, k): i64 {
+    var t = _par_itype_in(k);
+    if (t < 0) { return 0 - 1; }
+    p.instinct_type = t;
+    var d: JntDriveLevel;
+    var dv: f32 = _par_in(k + 1);
+    d.value = dv;
+    p.drive = d;
+    var pr: f32 = _par_in(k + 2);
+    p.priority = pr;
+    return 1;
+}
+
+# Appends the instinct's type, drive and priority. 1, or -1.
+fn _par_got_instinct(p: *JntInstinct): i64 {
+    if (_par_got_itype(p.instinct_type) != 1) { return 0 - 1; }
+    var d: f32 = p.drive.value;
+    var pr: f32 = p.priority;
+    _par_got_g(load32(&d));
+    _par_got_g(load32(&pr));
+    return 1;
+}
+
+# Writes a row's text twice, in `{:?}` and `{:#?}`, through the Debug writer fp (sb, p, alt, depth) on p. 1, or -1.
+fn _par_debug_both(fp, p): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_text(sb, fncall4(fp, sb, p, 0, 0)) != 1) { return 0 - 1; }
+    var hdr2[24];
+    var buf2[_PAR_TEXT_CAP];
+    var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
+    return _par_text(sb2, fncall4(fp, sb2, p, 1, 0));
+}
+
+# One `instinct` row (src/instinct.cyr and src/instinct_shared.cyr).
+fn _par_instinct(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var d: JntDriveLevel;
+    var w: JntPriorityWeights;
+    var it: JntInstinct;
+    var lw[8];
+    var np = 0;
+    if (_par_eq(fp, fl, "instinct::dominant_instinct") == 1) {
+        var arr: JntInstinct[16];
+        var base: *JntInstinct = &arr;
+        var i = 0;
+        while (i < _par_in_n && i < 16) {
+            var e: *JntInstinct = base + i;
+            var pr: f32 = _par_in(i);
+            e.priority = pr;
+            e.instinct_type = 0;
+            i = i + 1;
+        }
+        _par_got_i(jnt_dominant_instinct(base, _par_in_n));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "instinct::PriorityWeights::default") == 1) {
+        jnt_priority_weights_default(&w);
+        var k = 0;
+        while (k < 9) {
+            _par_got_g(load32(&w + 4 * k));
+            k = k + 1;
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "instinct::Instinct::new") == 1) {
+        jnt_instinct_new(&it, _par_itype_in(0));
+        return _par_got_instinct(&it);
+    }
+    if (_par_eq(fp, fl, "instinct::InstinctType::to_json") == 1) {
+        return _par_text(sb, jnt_instinct_type_to_json(sb, _par_itype_in(0)));
+    }
+    if (_par_eq(fp, fl, "instinct::InstinctType::debug") == 1) {
+        return _par_text(sb, jnt_instinct_type_debug(sb, _par_itype_in(0)));
+    }
+    if (_par_eq(fp, fl, "instinct::InstinctType::from_json") == 1
+        || _par_eq(fp, fl, "instinct::DriveLevel::from_json") == 1
+        || _par_eq(fp, fl, "instinct::PriorityWeights::from_json") == 1
+        || _par_eq(fp, fl, "instinct::Instinct::from_json") == 1) {
+        np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var n = load64(&lw);
+        if (_par_eq(fp, fl, "instinct::InstinctType::from_json") == 1) {
+            var t1, v1 = jnt_instinct_type_from_json(np, n);
+            if (is_err_result(t1) == 1) { _par_got_err(v1); return 1; }
+            return _par_got_itype(v1);
+        }
+        if (_par_eq(fp, fl, "instinct::DriveLevel::from_json") == 1) {
+            var t2, v2 = jnt_drive_level_from_json(np, n, &d);
+            if (is_err_result(t2) == 1) { _par_got_err(v2); return 1; }
+            var dv: f32 = d.value;
+            _par_got_g(load32(&dv));
+            return 1;
+        }
+        if (_par_eq(fp, fl, "instinct::PriorityWeights::from_json") == 1) {
+            var t3, v3 = jnt_priority_weights_from_json(np, n, &w);
+            if (is_err_result(t3) == 1) { _par_got_err(v3); return 1; }
+            var j = 0;
+            while (j < 9) {
+                _par_got_g(load32(&w + 4 * j));
+                j = j + 1;
+            }
+            return 1;
+        }
+        var t4, v4 = jnt_instinct_from_json(np, n, &it);
+        if (is_err_result(t4) == 1) { _par_got_err(v4); return 1; }
+        return _par_got_instinct(&it);
+    }
+    if (_par_eq(fp, fl, "instinct::PriorityWeights::for_type") == 1) {
+        _par_f32s_in(&w, 0, 9);
+        _par_got_g(jnt_priority_weights_for_type(&w, _par_itype_in(9)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "instinct::PriorityWeights::to_json") == 1) {
+        _par_f32s_in(&w, 0, 9);
+        return _par_text(sb, jnt_priority_weights_to_json(sb, &w));
+    }
+    if (_par_eq(fp, fl, "instinct::PriorityWeights::debug") == 1) {
+        _par_f32s_in(&w, 0, 9);
+        return _par_debug_both(&jnt_priority_weights_debug, &w);
+    }
+    if (_par_eq(fp, fl, "instinct::Instinct::update_priority") == 1
+        || _par_eq(fp, fl, "instinct::Instinct::update_priority_with") == 1
+        || _par_eq(fp, fl, "instinct::Instinct::to_json") == 1
+        || _par_eq(fp, fl, "instinct::Instinct::debug") == 1) {
+        if (_par_instinct_in(&it, 0) != 1) { return 0 - 1; }
+        if (_par_eq(fp, fl, "instinct::Instinct::update_priority") == 1) {
+            jnt_instinct_update_priority(&it);
+            return _par_got_instinct(&it);
+        }
+        if (_par_eq(fp, fl, "instinct::Instinct::update_priority_with") == 1) {
+            _par_f32s_in(&w, 3, 9);
+            jnt_instinct_update_priority_with(&it, &w);
+            return _par_got_instinct(&it);
+        }
+        if (_par_eq(fp, fl, "instinct::Instinct::to_json") == 1) {
+            return _par_text(sb, jnt_instinct_to_json(sb, &it));
+        }
+        return _par_debug_both(&jnt_instinct_debug, &it);
+    }
+    # The DriveLevel rows: input 0 is its value (as stored, unclamped), input 1 an amount or a second drive.
+    var x: f32 = _par_in(0);
+    d.value = x;
+    if (_par_eq(fp, fl, "instinct::DriveLevel::new") == 1) {
+        jnt_drive_level_new(&d, x);
+        var nv: f32 = d.value;
+        _par_got_g(load32(&nv));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "instinct::DriveLevel::is_critical") == 1) {
+        _par_got_i(jnt_drive_level_is_critical(&d));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "instinct::DriveLevel::is_sated") == 1) { _par_got_i(jnt_drive_level_is_sated(&d)); return 1; }
+    if (_par_eq(fp, fl, "instinct::DriveLevel::to_json") == 1) {
+        return _par_text(sb, jnt_drive_level_to_json(sb, &d));
+    }
+    if (_par_eq(fp, fl, "instinct::DriveLevel::debug") == 1) { return _par_debug_both(&jnt_drive_level_debug, &d); }
+    if (_par_in_n < 2) { return 0; }
+    var y: f32 = _par_in(1);
+    if (_par_eq(fp, fl, "instinct::DriveLevel::increase") == 1
+        || _par_eq(fp, fl, "instinct::DriveLevel::decrease") == 1) {
+        if (_par_eq(fp, fl, "instinct::DriveLevel::increase") == 1) {
+            jnt_drive_level_increase(&d, y);
+        } else {
+            jnt_drive_level_decrease(&d, y);
+        }
+        var rv: f32 = d.value;
+        _par_got_g(load32(&rv));
+        return 1;
+    }
+    var d2: JntDriveLevel;
+    d2.value = y;
+    if (_par_eq(fp, fl, "instinct::DriveLevel::eq") == 1) { _par_got_i(jnt_drive_level_eq(&d, &d2)); return 1; }
+    if (_par_eq(fp, fl, "instinct::DriveLevel::cmp") == 1) { _par_got_i(jnt_drive_level_cmp(&d, &d2)); return 1; }
+    return 0;
+}
+
 # ── the hooks tests/parity_core.cyr calls ───────────────────────────────────────────
 
 # Fills the got list for one row: 1 handled, 0 pending, -1 unusable.
@@ -647,6 +862,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
     if (_par_eq(mp, ml, "debug") == 1) { return _par_debug(fp, fl); }
     if (_par_eq(mp, ml, "stress") == 1) { return _par_stress(fp, fl); }
+    if (_par_eq(mp, ml, "instinct") == 1) { return _par_instinct(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }

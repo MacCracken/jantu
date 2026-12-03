@@ -138,6 +138,21 @@ fn _jnt_fmod(x: f32, y: f32): i64 {
     return f32_from(r);
 }
 
+# What Rust's `partial_cmp` gives when a NaN is compared: no ordering (`None`). The other results are −1, 0 and 1
+# (`Less`, `Equal`, `Greater`).
+const JNT_CMP_UNORDERED = 2;
+
+# Rust's `a.partial_cmp(&b)` for f32: −1, 0 or 1, or JNT_CMP_UNORDERED when either is NaN; −0 equals +0. A derived
+# `PartialOrd` on a newtype of an f32 (`DriveLevel`, `HierarchyPosition`) is this on its field.
+#must_use
+#pure
+fn _jnt_partial_cmp(a: f32, b: f32): i64 {
+    if (a < b) { return 0 - 1; }
+    if (a > b) { return 1; }
+    if (a == b) { return 0; }
+    return JNT_CMP_UNORDERED;
+}
+
 # ── binary64: the f64 tier ──
 
 # 1 if x is a NaN, else 0. Mirrors `f64::is_nan`.
@@ -293,4 +308,15 @@ fn _jnt_fmod_core(x, y) {
     while (mx < 0x0010_0000_0000_0000) { mx = mx << 1; ey = ey - 1; }
     if (ey >= 1) { return sx | (ey << 52) | (mx & 0x000F_FFFF_FFFF_FFFF); }
     return sx | (mx >> (1 - ey));
+}
+
+# Rust's `a.partial_cmp(&b)` for f64: −1, 0 or 1, or JNT_CMP_UNORDERED when either is NaN. The f64 twin of
+# _jnt_partial_cmp.
+#must_use
+#pure
+fn _jnt64_partial_cmp(a: f64, b: f64): i64 {
+    if (a < b) { return 0 - 1; }
+    if (a > b) { return 1; }
+    if (a == b) { return 0; }
+    return JNT_CMP_UNORDERED;
 }

@@ -17,6 +17,7 @@ include "src/error.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
+include "src/stress_data.cyr"
 include "src/stress_shared.cyr"
 include "src/stress.cyr"
 
