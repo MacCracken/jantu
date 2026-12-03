@@ -18,9 +18,10 @@ it. With MPFR the only reference (no host libm), the digests are the same on eve
 Modules so far (M0): `constants` (every scalar const of the spec's library code, both tiers, class A), `math` (each
 Rust float method the library calls, over jantu's ranges, both tiers: classes A, B and C) and `midpoints` (every
 binary32 argument of the f32 functions whose binary64 result is a binary32 midpoint, class C; P3's list). M1 adds
-`error` (JantuError's names, messages, Display and Debug text, and a str's Debug text, class A), `logging` (the
-level JANTU_LOG gives, class A) and writes
-src/ucd.cyr (the Grapheme_Extend ranges Rust's str Debug needs). Before writing, `--write` and `--check` also prove
+`error` (JantuError's names, messages, Display and Debug text, a str's Debug text, and the JSON codec, class A),
+`logging` (the level JANTU_LOG gives, class A) and `json` (serde_json's text of floats, Strings, integers and bools,
+and what each reader takes from a document: the float nearest its text at the tier's precision, or a refusal, class
+A), and writes src/ucd.cyr (the Grapheme_Extend ranges Rust's str Debug needs). Before writing, `--write` and `--check` also prove
 D9: no float literal of the spec double-rounds through binary64.
 """
 import hashlib

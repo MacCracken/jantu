@@ -66,6 +66,8 @@ fn b32(x: f32) {
 
 # ── writers ──
 
+# Each writer's text on a buffer with room: floats, arrays, keys, a unit variant, a bool, u64::MAX, a String's
+# escapes.
 fn writers() {
     test_group("json: the writers");
     var sb = sbuf(512);
@@ -169,6 +171,7 @@ fn lift(s) {
     return &_t_lift;
 }
 
+# The pre-pass's rewrites (integers as bayan can't hold them, long exponents) and its refusals.
 fn prepass() {
     test_group("json: the pre-pass");
     assert_eq(streq(lift("[-0,-5,0,7]"), "[-0.0,-5.0,0,7]"), 1, "negative integers become floats");
@@ -221,6 +224,7 @@ fn instinct(s, kind, drive, prio) {
     return ok;
 }
 
+# A struct by serde derive's rules, on the shapes a 1.x reader meets (port-parity.md §4.4).
 fn struct_reader() {
     test_group("json: a struct by serde derive's rules");
     var k[8];
@@ -267,6 +271,7 @@ fn struct_reader() {
     return 0;
 }
 
+# Unit variants in both forms, a newtype variant, and the shapes serde refuses.
 fn variants() {
     test_group("json: unit and newtype variants");
     var k[8];
@@ -288,6 +293,7 @@ fn variants() {
     return 0;
 }
 
+# Unsigned integers, bools, lengths, Strings and fixed arrays at both precisions.
 fn scalars() {
     test_group("json: scalars, arrays and lengths");
     var w[8];

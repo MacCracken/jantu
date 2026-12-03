@@ -51,3 +51,30 @@ The reader runs once, at `jnt_log_init`. In the same rounds the error rows read 
 (debug) and 4.15–4.18 µs (str_debug): 4–10% above part 1's, with the writers unchanged. That is the shared box's
 load between the two sessions, not the code.
 
+## M1 part 3: json (2026-12-02)
+
+1.2.0 has no JSON bench. Three rounds, pinned to core 5, at a load average of 6.5. Each row writes into a 256-byte
+caller buffer or reads a whole document: open (the pre-pass, bayan's tree in the inline arena), read, close.
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `json/f32 write (0.1)` | — | 340–359 ns |
+| `json/f32 write (0.12345679)` | — | 1.42–1.51 µs |
+| `json/f32 read ("0.1")` | — | 483–512 ns |
+| `json/f32 read, a midpoint ("1.0000000596046448")` | — | 1.57–1.67 µs |
+| `json/struct read (an Instinct, 3 fields)` | — | 2.83–2.97 µs |
+| `json/JantuError to_json` | — | 367–385 ns |
+| `json/JantuError from_json` | — | 1.40–1.44 µs |
+
+**Findings.**
+- **Writes are the printer's cost.** A float's text is selah's Burger–Dybvig printer on a small exact bignum
+  (`src/fmtf.cyr`), about 150 ns a digit. A stdlib shortest printer (cyrius issue
+  2026-11-13-derive-debug-and-shortest-float-digits, which fmtf's header names) would take it.
+- **A binary32 midpoint costs about 1.1 µs more to read.** The reader finds the number's text by its place in the
+  document and compares it exactly with the midpoint (`UPSTREAM(L10)`). No text a 1.x writer produces is a midpoint,
+  so saved documents never pay it.
+- **A small document's read is mostly fixed cost.** The pre-pass copies the text into a freelist block, and bayan
+  builds the tree in the document's inline arena: about 0.5 µs for one number, and 2.8 µs for a three-field struct.
+  No global heap is touched (`tests/json.tcyr`'s soak).
+- In the same rounds the error rows read 325–331 ns (display), 396–413 ns (debug) and 4.13–4.31 µs (str_debug). Those
+  are within part 2's spread at a higher load: the writers are unchanged.

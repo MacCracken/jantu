@@ -1,4 +1,4 @@
-<!-- Draft for cyrius: docs/development/issues/2026-12-02-generics-refuse-f32-type-argument.md (new issue) -->
+<!-- FILED 2026-12-02 as cyrius docs/development/issues/2026-12-02-generics-refuse-f32-type-argument.md, with a Placement line, a Related line and sharira's section added. Do not file again. -->
 
 # Generics refuse `f32` as a type argument, so one source cannot serve both float precisions
 

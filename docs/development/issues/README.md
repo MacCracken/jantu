@@ -28,7 +28,7 @@ New issues:
 | Draft | Target | What it asks | Ledger |
 |---|---|---|---|
 | [no WASM target](2026-12-02-no-wasm-target.md) | cyrius `docs/development/issues/` | a `wasm32` target; 1.2.0's CI built `wasm32-unknown-unknown` | L4 |
-| [f32 generics](2026-12-02-generics-refuse-f32-type-argument.md) | cyrius `docs/development/issues/` | `f32` as a type argument, which would retire `gen_f64.py` (P0, P11) | L5 |
+| [f32 generics](2026-12-02-generics-refuse-f32-type-argument.md) | **filed 2026-12-02** as cyrius `docs/development/issues/2026-12-02-generics-refuse-f32-type-argument.md`, with sharira's section; do not file again | `f32` as a type argument, which would retire `gen_f64.py` (P0, P11) | L5 |
 
 ## Drafted at M1 part 1 (2026-12-02), not yet filed
 

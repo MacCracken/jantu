@@ -30,8 +30,9 @@ binary32:
 them is a text a 1.x writer produces.
 
 **The cost** (`jantu/docs/benchmarks-rust-v-cyrius.md`, M1 part 3, pinned, three rounds): reading a one-number
-document takes PLACEHOLDER_OFF off a midpoint and PLACEHOLDER_ON on one (`1.0000000596046448`): the extra is the
-place search and the exact comparison. A stdlib `f32_parse_n` over the number's span would make the two the same.
+document takes 483–512 ns off a midpoint (`0.1`) and 1.57–1.67 µs on one (`1.0000000596046448`), at a load average
+of 6.5: the extra 1.1 µs is the place search and the exact comparison. A stdlib `f32_parse_n` over the number's span
+would make the two the same.
 
 **Ask.** As pravash's: `f32_parse_n(s, n)` in the stdlib, and a number's span in bayan's tree (the companion).
 jantu would then drop `_jnt_dec_cmp`, the bignum and the place search, and keep its 9,071 rows as the check.
