@@ -1068,3 +1068,65 @@ bit for bit) and runs detection, cost and response on its first 16 bytes (each i
 14 of 14 benches, and four of the six integration tests (with M2's, five; the last needs lifecycle, at M4); bhava's
 shapes over M3's types (hierarchy, contagion, cohesion, territory, signals) add 692 rows. The M3 exit's reference
 scenarios follow.
+
+## 21. The M3 exit: reference scenarios (2026-12-03)
+
+Port plan §6.2's scenarios for M3's modules. Each is a script over the port's functions in a fixed order, its own
+arithmetic (a distance, a deposit) rounded at the tier's precision like the rest; gen.py runs the script on its
+models, the harness replays it through the port, and the rows are appended to the module's file, so the earlier rows
+stay byte for byte as they were (checked). Each module's suite asserts the literature's properties in both tiers, and
+every property was checked on the binary32 and binary64 models before the tests were written: every value below is the
+same in both.
+
+**Hamilton's rule** (Hamilton 1964). `kin::scenario::haldane` is the smallest integer benefit 0 … 1,000 for which
+`hamiltons_rule` pays at a cost (36 rows: the six coefficients × six costs); `kin::scenario::alarm_threshold` the
+smallest group 0 … 10,000 for which `should_alarm_call` pays (96 rows: the coefficients × four reductions × four
+lethalities). The suite's `hamilton_scenario` asserts:
+- **Haldane's "two brothers or eight cousins":** at a cost of 1 a full sibling breaks even at a benefit of 2 and a
+  cousin at 8; the rule's strict comparison refuses the tie, so the act pays from 3 and 9 (5 for a half sibling, 2 for
+  a clone; never for the unrelated). At a cost of 2.5: 6, 21, and 4 for a haplodiploid sister.
+- **Haplodiploidy:** sisters with r = 3/4 pay from 2, sooner than full siblings' 3, the asymmetry Hamilton offered for
+  the Hymenoptera's eusociality.
+- **Sherman's alarm calls** (1977): at lethality 0.8 a call must warn 2, 2, 3, 5 or 9 relatives as relatedness falls
+  from 1 to 1/8, never the unrelated; cousins need 3, 6, 9 and 11 at lethalities 0.2, 0.5, 0.8 and 1.
+
+The survival reduction cancels from the alarm call in exact arithmetic (it scales both cost and benefit), but at an
+exact break-even rounding decides: a cousin group at lethality 0.5 is warned from 5 members at a reduction of 0.1 and
+from 6 at 0.3. The rows pin that, and both tiers agree; the suite asserts only the monotone properties.
+
+**Emotional contagion** (Hatfield, Cacioppo & Rapson 1993). `contagion::scenario::hatfield`: a group on a line, each
+tick every creature in index order taking the aggregate pressure of all the others (`emotional_influence` by distance,
+`aggregate_pressure`), the transfer at its effective susceptibility (its arousal its own intensity), and then
+amplifying a matching emotion, adopting a stronger one or eroding its own; the update is synchronous. 260 frames of
+one tick: five scripted groups and four drawn ones of 5 to 10 creatures. The suite's `hatfield_scenario`, eight
+creatures 5 apart with influence reaching 16:
+- **Spread and convergence:** fear at 1 in a resting group (calm at 0.02) reaches the creatures at ticks 0, 1, 1, 3,
+  5, 8, 11 and 15, never sooner than a nearer one, and by tick 40 the whole group fears at full intensity.
+- **Rank:** from a source of rank 0.9 the farthest catches it at 13; from rank 0.1, at 17.
+- **Suppression:** a weak alarm (0.4, rank 0.2) in a strongly calm group (0.9, rank 0.8) reaches no one, and the
+  source itself is calmed to full intensity by tick 4.
+
+**Pheromone choice and quorum** (Goss et al. 1989; Deneubourg et al. 1990; Seeley & Visscher 2004; Franks et al.
+2003). `swarm::scenario::double_bridge`: each tick the ants choose the short branch by `path_selection_probability`
+over the two trails, deposit 10 times their share over each branch's length, and both trails evaporate (`evaporate`);
+120 frames of ten ticks over nine scripts. `swarm::scenario::quorum`: scouts at a site recruit one more and
+`v·(total − v)·a / (total·b)` a tick (integer arithmetic) until `quorum_reached`; 270 decision ticks. The suite:
+- **Double bridge:** with a branch twice as long the short branch's share is 0.5, then above 0.9 by tick 21 and 0.99
+  by tick 61; on equal branches it is exactly 0.5 for 100 ticks; from a 20-to-1 head start on the long branch the share
+  at tick 51 is 0.36, 0.81 and 0.998 at evaporation rates 0.01, 0.1 and 0.3: evaporation is what frees the colony from
+  an early bias.
+- **Quorum:** in a colony of 100 from two scouts, quorums of 0.1 to 1 are reached at ticks 6, 9, 11, 14, 19 and 27 (the
+  speed side of the speed–accuracy trade-off: a higher quorum decides later; the script has no accuracy to trade); 0.02 at once; 1.5 never; a colony of 500 takes 13 ticks to
+  the same 10%.
+
+| Rows (appended) | Class | Count |
+|---|---|---|
+| `kin::scenario::haldane`, `kin::scenario::alarm_threshold` | B | 36, 96 |
+| `contagion::scenario::hatfield` | T | 260 |
+| `swarm::scenario::double_bridge`, `swarm::scenario::quorum` | T, B | 120, 270 |
+
+Every row passed on the first run on the four targets.
+
+**M3 is complete:** seven modules (social, contagion, kin, pack, swarm, territory, signals), all 89 of their Rust
+tests and four integration tests ported, 14 of 14 benches twinned, bhava's shapes over M3's types (hierarchy,
+contagion, cohesion, territory, signals; 692 rows), and the three reference scenarios. The corpus is 141,133 rows.

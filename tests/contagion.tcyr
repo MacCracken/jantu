@@ -4,8 +4,9 @@
 # contagion.rs's ten #[test]s and five doc tests run here as they are written. tests/golden/contagion.tsv pins every
 # function against the model at 0 ulp. Beside them: Susceptibility's constructor (Rust's clamp, a NaN kept) against its
 # reader (the D11 clamp, ADR 002 row 11), the codecs and Debug on short buffers and refused documents, the influence's
-# range edges, aggregate_pressure's ties, NaN totals and a state that is no variant, and the transfer's clamp.
-# (Comments here name no precision: the f64 transform rewrites the word in comments too.)
+# range edges, aggregate_pressure's ties, NaN totals and a state that is no variant, and the transfer's clamp. The M3
+# exit adds the emotional contagion scenario (Hatfield et al. 1993). (Comments here name no precision: the f64
+# transform rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -378,6 +379,182 @@ fn emotional_state_surface() {
     return 0;
 }
 
+# One creature of the contagion scenario: its emotional state, position, rank, base susceptibility and intensity.
+struct Creature { state: i64; x: f32; rank: f32; base: f32; intensity: f32; }
+
+# Lines up n creatures 5 apart: the source at 0 (its rank, state and intensity), the rest of the given rank in the
+# given state and intensity, each of base susceptibility 0.7. Returns 0.
+fn line_up(g: *Creature, n, src_rank: f32, src_state, src_i: f32, rank: f32, state, intensity: f32): i64 {
+    var k = 0;
+    while (k < n) {
+        var c: *Creature = g + k;
+        var fk: f32 = _jnt_of_int(k);
+        var xk: f32 = fk * f32_from(5.0);
+        c.x = xk;
+        c.base = f32_from(0.7);
+        c.rank = rank;
+        c.state = state;
+        c.intensity = intensity;
+        if (k == 0) {
+            c.rank = src_rank;
+            c.state = src_state;
+            c.intensity = src_i;
+        }
+        k = k + 1;
+    }
+    return 0;
+}
+
+# One synchronous tick of the scenario (gen.py's hatfield_tick): each creature takes the aggregate pressure of all the
+# others within range (emotional_influence, aggregate_pressure), and at its effective susceptibility (its arousal its
+# own intensity) amplifies a matching emotion, adopts a stronger one, or erodes its own. Returns 0.
+fn hatfield_tick(g: *Creature, n, range: f32): i64 {
+    var next: Creature[16];
+    var nx: *Creature = &next;
+    var infl: JntInfluence[16];
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var j = 0;
+    while (j < n) {
+        var cj: *Creature = g + j;
+        var k = 0;
+        var i = 0;
+        while (i < n) {
+            if (i != j) {
+                var ci: *Creature = g + i;
+                var dx: f32 = ci.x - cj.x;
+                var d: f32 = _jnt_abs(dx);
+                var e: *JntInfluence = &infl + k * sizeof(JntInfluence);
+                var ii: f32 = ci.intensity;
+                var ri: f32 = ci.rank;
+                var mag: f32 = jnt_emotional_influence(ii, ri, d, range);
+                e.magnitude = mag;
+                e.state = ci.state;
+                k = k + 1;
+            }
+            i = i + 1;
+        }
+        var pr: JntPressure;
+        jnt_aggregate_pressure(&infl, k, &pr);
+        var su: JntSusceptibility;
+        var bj: f32 = cj.base;
+        var rj: f32 = cj.rank;
+        var ij: f32 = cj.intensity;
+        jnt_susceptibility_new(&su, bj, rj, ij);
+        var eff: f32 = jnt_susceptibility_effective(&su);
+        var same = 0;
+        if (pr.state == cj.state) { same = 1; }
+        var tot: f32 = pr.total;
+        var t: f32 = jnt_contagion_transfer(tot, eff, same);
+        var nj: *Creature = nx + j;
+        nj.state = cj.state;
+        if (same == 1) {
+            var up: f32 = ij + t;
+            var u: f32 = _jnt_clamp(up, zero, one);
+            nj.intensity = u;
+        } elif (t > ij) {
+            nj.state = pr.state;
+            nj.intensity = t;
+        } else {
+            var down: f32 = ij - t;
+            var dn: f32 = _jnt_clamp(down, zero, one);
+            nj.intensity = dn;
+        }
+        j = j + 1;
+    }
+    var m = 0;
+    while (m < n) {
+        var to: *Creature = g + m;
+        var from: *Creature = nx + m;
+        to.state = from.state;
+        var v: f32 = from.intensity;
+        to.intensity = v;
+        m = m + 1;
+    }
+    return 0;
+}
+
+# Runs ticks ticks of the scenario over the 8 creatures at g, writing at onset + 8·k each creature's first tick in fear
+# (0 if it starts afraid, -1 if never). Returns 0.
+fn run_onsets(g: *Creature, ticks, range: f32, onset): i64 {
+    var k = 0;
+    while (k < 8) {
+        var c: *Creature = g + k;
+        store64(onset + 8 * k, 0 - 1);
+        if (c.state == JNT_EMOTIONAL_STATE_FEAR) { store64(onset + 8 * k, 0); }
+        k = k + 1;
+    }
+    var t = 1;
+    while (t <= ticks) {
+        hatfield_tick(g, 8, range);
+        var m = 0;
+        while (m < 8) {
+            var cm: *Creature = g + m;
+            if (load64(onset + 8 * m) < 0 && cm.state == JNT_EMOTIONAL_STATE_FEAR) { store64(onset + 8 * m, t); }
+            m = m + 1;
+        }
+        t = t + 1;
+    }
+    return 0;
+}
+
+# The M3 exit's reference scenario, emotional contagion (Hatfield, Cacioppo & Rapson 1993), in both tiers: eight
+# creatures 5 apart, influence reaching 16. An alarm (fear at 1) in a resting group (calm at 0.02) spreads outward,
+# each creature catching it no sooner than a nearer one, and the group converges on fear at full intensity; a
+# high-ranked source spreads it faster and a low-ranked one slower; a weak alarm (0.4) from a low-ranked source in a
+# strongly calm, high-ranked group (calm at 0.9, rank 0.8) is suppressed: no one else fears, and the source itself
+# turns calm.
+fn hatfield_scenario() {
+    test_group("contagion: the emotional contagion scenario");
+    var g: Creature[16];
+    var gp: *Creature = &g;
+    var on[64];
+    var range: f32 = f32_from(16.0);
+    var calm_low: f32 = f32_from(0.02);
+    var mid: f32 = f32_from(0.5);
+    var one: f32 = f32_from(1.0);
+    line_up(gp, 8, mid, JNT_EMOTIONAL_STATE_FEAR, one, mid, JNT_EMOTIONAL_STATE_CALM, calm_low);
+    run_onsets(gp, 40, range, &on);
+    var ordered = 1;
+    var k = 1;
+    while (k < 8) {
+        if (load64(&on + 8 * k) < load64(&on + 8 * (k - 1))) { ordered = 0; }
+        k = k + 1;
+    }
+    assert(load64(&on + 8) == 1 && load64(&on + 56) == 15, "the nearest catches it at tick 1, the farthest at 15");
+    assert_eq(ordered, 1, "each creature catches it no sooner than a nearer one");
+    var all_full = 1;
+    k = 0;
+    while (k < 8) {
+        var c: *Creature = gp + k;
+        var ci: f32 = c.intensity;
+        if (c.state != JNT_EMOTIONAL_STATE_FEAR || ci != one) { all_full = 0; }
+        k = k + 1;
+    }
+    assert_eq(all_full, 1, "by tick 40 the whole group fears at full intensity");
+    line_up(gp, 8, f32_from(0.9), JNT_EMOTIONAL_STATE_FEAR, one, mid, JNT_EMOTIONAL_STATE_CALM, calm_low);
+    run_onsets(gp, 40, range, &on);
+    var far_hi = load64(&on + 56);
+    line_up(gp, 8, f32_from(0.1), JNT_EMOTIONAL_STATE_FEAR, one, mid, JNT_EMOTIONAL_STATE_CALM, calm_low);
+    run_onsets(gp, 40, range, &on);
+    var far_lo = load64(&on + 56);
+    assert(far_hi == 13 && far_lo == 17, "the farthest catches it at 13 from a high-ranked source, 17 from a low one");
+    line_up(gp, 8, f32_from(0.2), JNT_EMOTIONAL_STATE_FEAR, f32_from(0.4), f32_from(0.8), JNT_EMOTIONAL_STATE_CALM,
+      f32_from(0.9));
+    run_onsets(gp, 20, range, &on);
+    var spread = 0;
+    k = 1;
+    while (k < 8) {
+        if (load64(&on + 8 * k) >= 0) { spread = 1; }
+        k = k + 1;
+    }
+    assert_eq(spread, 0, "a weak alarm in a strongly calm group spreads to no one");
+    var src: *Creature = gp;
+    var si: f32 = src.intensity;
+    assert(src.state == JNT_EMOTIONAL_STATE_CALM && si == one, "and the source itself is calmed, fully");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -401,6 +578,7 @@ fn main() {
     aggregate_ties_and_nan();
     transfer_surface();
     emotional_state_surface();
+    hatfield_scenario();
     return assert_summary();
 }
 

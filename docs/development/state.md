@@ -35,8 +35,33 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 part 5: swarm (SwarmBehavior, Pheromone, path selection, quorum) | done 2026-12-03 |
 | M3 part 6: territory (TerritoryMark with its u64 owner id, `territorial_response`), bhava's territory shape | done 2026-12-03 |
 | M3 part 7: signals (SignalModality, SignalFunction, Signal, range, cost, detection, response), bhava's signal shape | done 2026-12-03 |
-| M3 exit: the reference scenarios (Hamilton's rule, emotional contagion, quorum sensing) | next |
+| M3 exit: the reference scenarios (Hamilton's rule, emotional contagion, pheromone choice and quorum) | done 2026-12-03: **M3 complete** |
+| M4 part 1: foraging (PreyItem, diet choice, the marginal value theorem, giving-up density, vigilance) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 exit, 2026-12-03** (port-parity.md §21):
+- **Reference scenarios** (port plan §6.2), each scripted over the port's functions, pinned by rows appended to its
+  module's file (the earlier rows unchanged), and asserted as properties in both tiers:
+  - **Hamilton's rule** (Hamilton 1964): `kin::scenario::haldane`, the smallest paying benefit (36 rows), and
+    `kin::scenario::alarm_threshold`, the smallest group an alarm call must warn (96). At a cost of 1 the act breaks
+    even at "two brothers or eight cousins" (ties refuse), so it pays from 3 and 9; haplodiploid sisters pay sooner
+    (2); Sherman's alarm calls need groups of 2, 2, 3, 5, 9 as relatedness falls from 1 to 1/8, more as lethality
+    rises. At exact break-evens rounding decides, the same way in both tiers.
+  - **Emotional contagion** (Hatfield et al. 1993): `contagion::scenario::hatfield`, 260 frames of one tick. An alarm
+    in a resting group of eight spreads outward (onset at ticks 0, 1, 1, 3, 5, 8, 11, 15) and the group converges on
+    fear; a high-ranked source reaches the far end at 13, a low-ranked one at 17; a weak alarm in a strongly calm group
+    reaches no one and the source is calmed.
+  - **Pheromone choice and quorum** (Goss et al. 1989, Deneubourg et al. 1990; Seeley & Visscher 2004, Franks et al.
+    2003): `swarm::scenario::double_bridge`, 120 frames of ten ticks, and `swarm::scenario::quorum`, 270 decision
+    ticks. The colony converges on the shorter branch (above 0.99 by tick 61), splits exactly evenly on equal ones,
+    and escapes an early bias the sooner the faster its trails evaporate; a higher quorum decides later.
+- **Rows:** 782 (B 402, T 380), all at 0 ulp. The corpus is 141,133 rows on four targets.
+- **Tests:** `hamilton_scenario` in `tests/kin.tcyr` (58 assertions), `hatfield_scenario` in `tests/contagion.tcyr`
+  (70), `double_bridge_scenario` and `quorum_scenario` in `tests/swarm.tcyr` (80); their f64 twins pass. Every
+  property was checked on the binary32 and binary64 models first: the same values in both.
+- **M3 totals:** seven modules, all 89 of their Rust tests and four integration tests ported, 14 of 14 benches, bhava's
+  shapes over M3's types (692 rows), and the three reference scenarios. The ledger has 182 of 363 tests ported.
+- **Gates:** `scripts/gates.sh` exits 0 in 432 s; coverage 265 of 268 functions (98%).
 
 **M3 part 7, 2026-12-03** (port-parity.md §20, ADR 002 row 11 as built):
 - **`src/signals.cyr`** (the f32 tier), **`src/signals_shared.cyr`** (SignalModality and SignalFunction, their codecs
@@ -514,6 +539,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-The M3 exit: the reference scenarios port plan §6.2 lists for M3's modules, as class T rows and suite tests in both
-tiers: Hamilton's rule (Hamilton 1964) over relatedness and cost, emotional contagion after Hatfield et al. (1993)
-spreading through a group, and quorum sensing. Then M4 (ecology and life history).
+M4 part 1: `foraging` (PreyItem and its profitability, `should_pursue` (MacArthur & Pianka's diet choice),
+`should_leave_patch` (Charnov's marginal value theorem), `giving_up_density` (Brown), `vigilance_fraction` with its
+group size). Then landscape, gametheory, coevolution, mating, genetics and lifecycle (the last integration test), and
+the M4 exit's reference scenarios.

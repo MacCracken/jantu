@@ -2931,6 +2931,25 @@ def contagion_rows():
         xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
         m.row("contagion::Susceptibility::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize")] if xs is None or None in xs else [tok(rclamp(x, 0.0, 1.0)) for x in xs])
+
+    # The M3 exit's scenario: emotional contagion through a group (T), one tick a frame. Inputs: the range, then each
+    # creature's position, rank, base susceptibility, state and intensity; outputs: each one's state and intensity.
+    scripts = [(16.0, hatfield_line(0.5, 0, 1.0, (2, 0.02), 0.5), 40),
+               (16.0, hatfield_line(0.9, 0, 1.0, (2, 0.02), 0.5), 40),
+               (16.0, hatfield_line(0.1, 0, 1.0, (2, 0.02), 0.5), 40),
+               (16.0, hatfield_line(0.2, 0, 0.4, (2, 0.9), 0.8), 20),
+               (12.0, hatfield_line(0.5, 0, 1.0, (2, 0.1), 0.5), 20)]
+    for _ in range(4):
+        n = rng.int(5, 10)
+        group = [(rng.uniform(0.0, 40.0), rng.unit(), rng.unit(), rng.int(0, 3), rng.unit()) for _ in range(n)]
+        scripts.append((rng.uniform(8.0, 20.0), group, 25))
+    for rng_, group, ticks in scripts:
+        rr = R(rng_)
+        grp = [(R(x), R(rk), R(b), st, R(i)) for x, rk, b, st, i in group]
+        for _ in range(ticks):
+            ins = [tok(rr)] + [t for x, rk, b, st, i in grp for t in (tok(x), tok(rk), tok(b), es(st), tok(i))]
+            grp = hatfield_tick(cm, grp, rr)
+            m.row("contagion::scenario::hatfield", "T", ins, [t for _, _, _, st, i in grp for t in (es(st), tok(i))])
     return m
 
 
@@ -3051,6 +3070,16 @@ def kin_rows():
         except JsonRefused:
             ok = False
         m.row("kin::Relatedness::from_json", "A", [g.sb(doc)], [g.i(0) if ok else g.err("Deserialize")])
+
+    # The M3 exit's scenario: Haldane's thresholds and Sherman's alarm calls (B).
+    for r in coef:
+        for c in (L("0.5"), 1.0, 2.0, L("2.5"), 3.0, 10.0):
+            m.row("kin::scenario::haldane", "B", [tok(r), tok(c)], [g.i(haldane_threshold(km, r, c))])
+    for r in coef:
+        for sr in (L("0.1"), L("0.3"), L("0.5"), 1.0):
+            for pl in (L("0.2"), L("0.5"), L("0.8"), 1.0):
+                m.row("kin::scenario::alarm_threshold", "B", [tok(r), tok(sr), tok(pl)],
+                      [g.i(alarm_threshold(km, r, sr, pl))])
     return m
 
 
@@ -3347,6 +3376,31 @@ def swarm_rows():
             if xs is not None and None not in xs and st is not None and k is not None:
                 out = ph_toks((xs[0], xs[1], xs[2], st, k))
         m.row("swarm::Pheromone::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
+
+    # The M3 exit's scenarios: the double bridge (T, frames of 10 ticks; inputs the deposit, the two lengths, the
+    # evaporation rate and the two trails; outputs the trails and the last tick's share) and the quorum's decision
+    # tick (B).
+    bridges = [(10.0, 1.0, 2.0, 0.1, 1.0, 1.0, 100), (10.0, 1.0, 1.0, 0.1, 1.0, 1.0, 100),
+               (10.0, 1.0, 2.0, 0.01, 1.0, 20.0, 200), (10.0, 1.0, 2.0, 0.1, 1.0, 20.0, 200),
+               (10.0, 1.0, 2.0, 0.3, 1.0, 20.0, 200), (10.0, 2.0, 1.0, 0.1, 1.0, 1.0, 100)]
+    for _ in range(3):
+        bridges.append((rng.uniform(1.0, 20.0), rng.uniform(0.5, 3.0), rng.uniform(0.5, 3.0), rng.uniform(0.0, 0.5),
+                        rng.uniform(0.1, 5.0), rng.uniform(0.1, 5.0), 100))
+    for q, ls, ll, rate, s0, l0, ticks in bridges:
+        q, ls, ll, rate = R(q), R(ls), R(ll), R(rate)
+        st = (R(s0), R(l0))
+        for _ in range(0, ticks, 10):
+            ins = [tok(q), tok(ls), tok(ll), tok(rate), tok(st[0]), tok(st[1])]
+            for _ in range(10):
+                s1, l1, share = bridge_tick(sm, st, q, ls, ll, rate)
+                st = (s1, l1)
+            m.row("swarm::scenario::double_bridge", "T", ins, [tok(st[0]), tok(st[1]), tok(share)])
+    for total in (10, 100, 500):
+        for start in (1, 2, 10):
+            for a, b in ((1, 4), (1, 2), (1, 10)):
+                for th in [R(x) for x in (NAN, 0.0, 0.02, 0.1, 0.2, 0.3, 0.5, 0.8, 1.0, 1.5)]:
+                    m.row("swarm::scenario::quorum", "B", [g.i(total), g.i(start), g.i(a), g.i(b), tok(th)],
+                          [g.i(quorum_time(sm, total, start, a, b, th))])
     return m
 
 
@@ -3721,6 +3775,93 @@ def signals_rows():
 def nb32(x):
     """x and its binary32 neighbours."""
     return [T32.next_down(x), x, T32.next_up(x)]
+
+
+# ── the M3 exit: reference scenarios ──
+#
+# Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
+# appended to each module's file (so the earlier rows stay as they are); the suites assert the literature's properties
+# in both tiers. Each script's own arithmetic (a distance, a deposit) is rounded at the tier's precision like the rest.
+# - Hamilton's rule (Hamilton 1964; Haldane's "two brothers or eight cousins"; Sherman 1977's alarm calls): the
+#   smallest integer benefit that pays at a cost, and the smallest group that makes an alarm call pay.
+# - Emotional contagion (Hatfield, Cacioppo & Rapson 1993): a group on a line, each tick every creature taking the
+#   aggregate pressure of all the others' emotions (emotional_influence by distance, aggregate_pressure), the transfer
+#   at its effective susceptibility (its arousal its own intensity), amplifying a matching emotion, adopting a stronger
+#   one, or eroding its own; updates are synchronous, in index order.
+# - Pheromone choice and quorum (Goss et al. 1989, Deneubourg et al. 1990's double bridge; Seeley & Visscher 2004,
+#   Franks et al. 2003's quorum): ants choose a branch by path_selection_probability, deposit in proportion to the
+#   choice over the branch's length, and both trails evaporate; scouts recruit (integer logistic growth) until
+#   quorum_reached.
+
+
+def haldane_threshold(km, r, c, limit=1000):
+    """The smallest integer benefit 0 … limit for which Hamilton's rule pays at cost c, or -1."""
+    for b in range(limit + 1):
+        if km.hamilton(r, km.R(float(b)), c):
+            return b
+    return -1
+
+
+def alarm_threshold(km, r, sr, pl, limit=10000):
+    """The smallest group size 0 … limit for which should_alarm_call pays, or -1."""
+    for n in range(limit + 1):
+        if km.alarm(r, n, sr, pl):
+            return n
+    return -1
+
+
+def hatfield_tick(cm, group, rng):
+    """One synchronous tick of the contagion script over group, a list of (x, rank, base, state, intensity)."""
+    R = cm.R
+    new = []
+    for j, (xj, rj, bj, sj, ij) in enumerate(group):
+        infl = []
+        for i, (xi, ri, _, si, ii) in enumerate(group):
+            if i != j:
+                infl.append((cm.influence(ii, ri, abs(R(xi - xj)), rng), si))
+        s, total = cm.aggregate(infl)
+        t = cm.transfer(total, cm.effective(cm.susc_new(bj, rj, ij)), 1 if s == sj else 0)
+        if s == sj:
+            sj2, ij2 = sj, rclamp(R(ij + t), 0.0, 1.0)
+        elif t > ij:
+            sj2, ij2 = s, t
+        else:
+            sj2, ij2 = sj, rclamp(R(ij - t), 0.0, 1.0)
+        new.append((xj, rj, bj, sj2, ij2))
+    return new
+
+
+def hatfield_line(src_rank, src_state, src_i, others, other_rank, n=8, gap=5.0):
+    """A group on a line gap apart, the source at 0."""
+    group = [(0.0, src_rank, 0.7, src_state, src_i)]
+    for k in range(1, n):
+        group.append((gap * k, other_rank, 0.7, others[0], others[1]))
+    return group
+
+
+def bridge_tick(sw, st, q, ls, ll, rate):
+    """One tick of the double bridge from st = (short trail, long trail): (short, long, the short branch's share)."""
+    R, L = sw.R, sw.L
+    s, l = st
+    p = sw.path(s, [s, l])
+    s = R(s + R(R(p * q) / ls))
+    l = R(l + R(R(R(L("1.0") - p) * q) / ll))
+    return sw.evaporate(s, rate), sw.evaporate(l, rate), p
+
+
+def quorum_tick(total, v, a, b):
+    """Scouts at the site after a tick: one more found, and v·(total − v)·a / (total·b) recruited, capped at total."""
+    return min(total, v + 1 + (v * (total - v) * a) // (total * b))
+
+
+def quorum_time(sw, total, start, a, b, th, limit=1000):
+    """The first tick 0 … limit at which the scouts reach quorum, or -1."""
+    v = start
+    for t in range(limit + 1):
+        if sw.quorum(v, total, th):
+            return t
+        v = quorum_tick(total, v, a, b)
+    return -1
 
 
 # ── bhava's call shapes (the M2 exit) ──

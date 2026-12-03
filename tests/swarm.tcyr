@@ -5,8 +5,8 @@
 # function against the model at 0 ulp, the evaporation sessions included. Beside them: evaporation's rate clamp and its
 # multiplicative decay below detection, the detection threshold, path choice over an empty slice, a non-positive or NaN
 # total and a sum whose order shows in either tier, the quorum's rounded share and saturated counts, and the codecs and
-# Debug (Pheromone's three-number position). (Comments here name no precision: the f64 transform rewrites the word in
-# comments too.)
+# Debug (Pheromone's three-number position). The M3 exit adds the double bridge and quorum scenarios. (Comments here
+# name no precision: the f64 transform rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -362,6 +362,121 @@ fn codec_surface() {
     return 0;
 }
 
+# One tick of the double bridge (the scenario's script): the ants choose the short branch by path_selection_probability
+# over the two trails, deposit q times their share over each branch's length, and both trails evaporate at rate.
+# Returns the short branch's share before the deposit (the bits).
+fn bridge_tick(sh: *JntPheromone, lo: *JntPheromone, q: f32, ls: f32, ll: f32, rate: f32): i64 {  # f32
+    var a: f32 = sh.strength;
+    var b: f32 = lo.strength;
+    var pair: f32[2];
+    _jnt_put(&pair, 0, a);
+    _jnt_put(&pair, 1, b);
+    var p: f32 = jnt_path_selection_probability(a, &pair, 2);
+    var pq: f32 = p * q;
+    var ds: f32 = pq / ls;
+    var ns: f32 = a + ds;
+    var rest: f32 = f32_from(1.0) - p;
+    var rq: f32 = rest * q;
+    var dl: f32 = rq / ll;
+    var nl: f32 = b + dl;
+    sh.strength = ns;
+    lo.strength = nl;
+    jnt_pheromone_evaporate(sh, rate);
+    jnt_pheromone_evaporate(lo, rate);
+    return p;
+}
+
+# The short branch's share at the given tick (1-based: the first tick's is 0.5 from equal trails) of a double bridge
+# with trails starting at s0 and l0, branches ls and ll long, deposit 10 and the given evaporation. Returns the bits.
+fn bridge_share(s0: f32, l0: f32, ls: f32, ll: f32, rate: f32, ticks): i64 {  # f32
+    var sh: JntPheromone;
+    var lo: JntPheromone;
+    sh.strength = s0;
+    lo.strength = l0;
+    var q: f32 = f32_from(10.0);
+    var share: f32 = f32_from(0.0);
+    var t = 0;
+    while (t < ticks) {
+        var p: f32 = bridge_tick(&sh, &lo, q, ls, ll, rate);
+        share = p;
+        t = t + 1;
+    }
+    return share;
+}
+
+# The first tick 0 … 1000 at which scouts reach quorum at a site in a colony of total, from start, recruiting one more
+# and v·(total − v)/(total·b) a tick (the scenario's script), or -1.
+fn quorum_time(total, start, b, threshold: f32): i64 {
+    var v = start;
+    var t = 0;
+    while (t <= 1000) {
+        if (jnt_quorum_reached(v, total, threshold) == 1) { return t; }
+        v = v + 1 + (v * (total - v)) / (total * b);
+        if (v > total) { v = total; }
+        t = t + 1;
+    }
+    return 0 - 1;
+}
+
+# The M3 exit's reference scenario, pheromone choice (Goss et al. 1989; Deneubourg et al. 1990), in both tiers: with
+# a branch twice as long, the colony converges on the short one (its share 0.5, then above 0.9 by tick 21 and 0.99 by
+# tick 61); with equal branches the share stays exactly 0.5; and from a 20-to-1 head start on the long branch,
+# evaporation is what lets the colony escape the early bias: the faster it evaporates, the sooner the short branch
+# wins.
+fn double_bridge_scenario() {
+    test_group("swarm: the double bridge scenario");
+    var one: f32 = f32_from(1.0);
+    var two: f32 = f32_from(2.0);
+    var ten_pct: f32 = f32_from(0.1);
+    var first: f32 = bridge_share(one, one, one, two, ten_pct, 1);
+    assert(first == f32_from(0.5), "equal trails: an even choice");
+    var s21: f32 = bridge_share(one, one, one, two, ten_pct, 21);
+    var s61: f32 = bridge_share(one, one, one, two, ten_pct, 61);
+    assert(s21 > f32_from(0.9) && s61 > f32_from(0.99), "the colony converges on the short branch");
+    var even = 1;
+    var sh: JntPheromone;
+    var lo: JntPheromone;
+    sh.strength = one;
+    lo.strength = one;
+    var t = 0;
+    while (t < 100) {
+        var p: f32 = bridge_tick(&sh, &lo, f32_from(10.0), one, one, ten_pct);
+        if (p != f32_from(0.5)) { even = 0; }
+        t = t + 1;
+    }
+    assert_eq(even, 1, "equal branches: exactly 0.5 for 100 ticks");
+    var head: f32 = f32_from(20.0);
+    var slow: f32 = bridge_share(one, head, one, two, f32_from(0.01), 51);
+    var mid: f32 = bridge_share(one, head, one, two, ten_pct, 51);
+    var fast: f32 = bridge_share(one, head, one, two, f32_from(0.3), 51);
+    assert(slow < f32_from(0.5) && mid > f32_from(0.8) && fast > f32_from(0.99), "at tick 51: 0.36, 0.81, 0.998");
+    assert(slow < mid && mid < fast, "the faster the evaporation, the sooner the early bias is escaped");
+    return 0;
+}
+
+# The M3 exit's reference scenario, quorum sensing (Seeley & Visscher 2004; Franks et al. 2003), in both tiers: scouts
+# recruit to a site until quorum_reached; the higher the quorum, the later the decision (the speed side of the
+# speed–accuracy trade-off), a quorum the first scouts already meet is immediate, one past the whole colony is never
+# met, and a larger colony takes longer to reach the same fraction.
+fn quorum_scenario() {
+    test_group("swarm: the quorum scenario");
+    var t0 = quorum_time(100, 2, 4, f32_from(0.0));
+    var t02 = quorum_time(100, 2, 4, f32_from(0.02));
+    var t1 = quorum_time(100, 2, 4, f32_from(0.1));
+    var t2 = quorum_time(100, 2, 4, f32_from(0.2));
+    var t3 = quorum_time(100, 2, 4, f32_from(0.3));
+    var t5 = quorum_time(100, 2, 4, f32_from(0.5));
+    var t8 = quorum_time(100, 2, 4, f32_from(0.8));
+    var t10 = quorum_time(100, 2, 4, f32_from(1.0));
+    assert(t0 == 0 && t02 == 0, "a quorum the first two scouts meet is immediate");
+    assert(t1 == 6 && t2 == 9 && t3 == 11 && t5 == 14 && t8 == 19 && t10 == 27, "6, 9, 11, 14, 19, 27 ticks");
+    assert(t1 <= t2 && t2 <= t3 && t3 <= t5 && t5 <= t8 && t8 <= t10, "a higher quorum decides later");
+    assert_eq(quorum_time(100, 2, 4, f32_from(1.5)), 0 - 1, "a quorum past the whole colony is never met");
+    var big = quorum_time(500, 2, 4, f32_from(0.1));
+    assert(big == 13 && big > t1, "a colony of 500 takes 13 ticks to the same 10%");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -381,6 +496,8 @@ fn main() {
     path_surface();
     quorum_surface();
     codec_surface();
+    double_bridge_scenario();
+    quorum_scenario();
     return assert_summary();
 }
 

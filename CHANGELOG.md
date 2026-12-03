@@ -159,6 +159,14 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   row 11). Its 4,270 rows pass at 0 ulp, the exponential's among them. `tests/signals.tcyr` holds signals.rs's 13
   tests and 7 doc tests (78 assertions), and its f64 twin passes. bhava's `mood_from_signal` joins its call shapes
   (368 rows appended to `bhava.tsv`), with its 6 tests and doc example in `tests/bhava.tcyr`.
+- **Reference scenarios** (the M3 exit; port-parity.md §21): Hamilton's rule (Hamilton 1964, with Haldane's "two
+  brothers or eight cousins" and Sherman's alarm calls), emotional contagion through a group (Hatfield et al. 1993),
+  and pheromone choice and quorum sensing (the double bridge of Goss et al. 1989 and Deneubourg et al. 1990; Seeley &
+  Visscher 2004, Franks et al. 2003), scripted over the port's functions. They add 782 rows appended to the kin,
+  contagion and swarm files (the earlier rows unchanged), and suite tests that assert the literature's properties in
+  both tiers: the break-even ties and the haplodiploid sisters' lower threshold; an alarm's onset ordered by distance,
+  a rank effect, convergence and a calm majority's suppression; convergence on the short branch, an exact even split
+  on equal ones, evaporation escaping an early bias, and a higher quorum deciding later.
 - **Slices**: `_jnt_at` / `_jnt64_at` read element i of a `&[f32]` / `&[f64]` and `_jnt_put` / `_jnt64_put` set one
   (`src/mathx.cyr`). A tier module reads a slice only through `_jnt_at`, which `gen_f64.py` renames, as no 32-bit load
   may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
@@ -174,8 +182,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
-  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `kin`, 3,713; `pack`,
-  2,600; `swarm`, 2,567; `territory`, 1,582; `signals`, 4,270; `bhava`, 2,012. The corpus is 140,351
+  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
+  2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `bhava`, 2,012. The corpus is 141,133
   rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).

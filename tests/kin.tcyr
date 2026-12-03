@@ -4,8 +4,9 @@
 # kin.rs's nine #[test]s and four doc tests run here as they are written. tests/golden/kin.tsv pins every function
 # against the model at 0 ulp. Beside them: the eight relatedness coefficients, Hamilton's rule at a tie and with a
 # NaN, the relatedness clamp in inclusive_fitness, the alarm call's group size at 0 and saturated past u32's range,
-# and Relatedness's codec and Debug (a unit struct: `null`, read back only from `null`). (Comments here name no
-# precision: the f64 transform rewrites the word in comments too.)
+# and Relatedness's codec and Debug (a unit struct: `null`, read back only from `null`). The M3 exit adds the Hamilton's
+# rule scenario: Haldane's thresholds and Sherman's alarm calls. (Comments here name no precision: the f64 transform
+# rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -259,6 +260,69 @@ fn relatedness_surface() {
     return 0;
 }
 
+# The smallest integer benefit 0 … 1000 for which Hamilton's rule pays at the cost, or -1 (the scenario's script).
+fn haldane(r: f32, cost: f32): i64 {
+    var b = 0;
+    while (b <= 1000) {
+        var bf: f32 = _jnt_of_int(b);
+        if (jnt_hamiltons_rule(r, bf, cost) == 1) { return b; }
+        b = b + 1;
+    }
+    return 0 - 1;
+}
+
+# The smallest group 0 … 10000 for which an alarm call pays, or -1 (the scenario's script).
+fn alarm_n(r: f32, reduction: f32, lethality: f32): i64 {
+    var n = 0;
+    while (n <= 10000) {
+        if (jnt_should_alarm_call(r, n, reduction, lethality) == 1) { return n; }
+        n = n + 1;
+    }
+    return 0 - 1;
+}
+
+# The M3 exit's reference scenario, Hamilton's rule (Hamilton 1964), in both tiers. Haldane's "two brothers or eight
+# cousins": at a cost of 1 the act breaks even at a benefit of 2 for a full sibling and 8 for a cousin (ties refuse),
+# so the smallest integer benefit that pays is 3 and 9; haplodiploid sisters (r = 0.75) pay sooner than full siblings,
+# the root of the haplodiploidy hypothesis; the unrelated never pay. Sherman's alarm calls (1977): the group a call
+# must warn shrinks as relatedness grows and grows with the predator's lethality.
+fn hamilton_scenario() {
+    test_group("kin: the Hamilton's rule scenario");
+    var one: f32 = f32_from(1.0);
+    var sib: f32 = JNT_KIN_RELATEDNESS_FULL_SIBLING;
+    var cousin: f32 = JNT_KIN_RELATEDNESS_FIRST_COUSIN;
+    var half: f32 = JNT_KIN_RELATEDNESS_HALF_SIBLING;
+    var clone: f32 = JNT_KIN_RELATEDNESS_CLONE;
+    var hap: f32 = JNT_KIN_RELATEDNESS_HAPLODIPLOID_SISTER;
+    var none: f32 = JNT_KIN_RELATEDNESS_UNRELATED;
+    assert_eq(jnt_hamiltons_rule(sib, f32_from(2.0), one), 0, "two brothers: break-even, no gain");
+    assert_eq(jnt_hamiltons_rule(cousin, f32_from(8.0), one), 0, "eight cousins: break-even, no gain");
+    assert_eq(haldane(sib, one), 3, "a sibling pays from a benefit of 3");
+    assert_eq(haldane(cousin, one), 9, "a cousin from 9");
+    assert_eq(haldane(half, one), 5, "a half sibling from 5");
+    assert_eq(haldane(clone, one), 2, "a clone from 2");
+    assert_eq(haldane(none, one), 0 - 1, "the unrelated never");
+    assert(haldane(hap, one) < haldane(sib, one), "haplodiploid sisters pay sooner than full siblings");
+    var c25: f32 = f32_from(2.5);
+    assert(haldane(sib, c25) == 6 && haldane(cousin, c25) == 21 && haldane(hap, c25) == 4, "at a cost of 2.5");
+    var sr: f32 = f32_from(0.3);
+    var pl: f32 = f32_from(0.8);
+    var n1 = alarm_n(clone, sr, pl);
+    var n2 = alarm_n(hap, sr, pl);
+    var n3 = alarm_n(sib, sr, pl);
+    var n4 = alarm_n(half, sr, pl);
+    var n5 = alarm_n(cousin, sr, pl);
+    assert(n1 == 2 && n2 == 2 && n3 == 3 && n4 == 5 && n5 == 9, "the group a call must warn: 2, 2, 3, 5, 9");
+    assert(n1 <= n2 && n2 <= n3 && n3 <= n4 && n4 <= n5, "it shrinks as relatedness grows");
+    assert_eq(alarm_n(none, sr, pl), 0 - 1, "an unrelated group is never warned");
+    var l2 = alarm_n(cousin, sr, f32_from(0.2));
+    var l5 = alarm_n(cousin, sr, f32_from(0.5));
+    var l10 = alarm_n(cousin, sr, one);
+    assert(l2 == 3 && l5 == 6 && l10 == 11, "cousins at lethality 0.2, 0.5, 1: 3, 6, 11");
+    assert(l2 <= l5 && l5 <= n5 && n5 <= l10, "it grows with the predator's lethality");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -279,6 +343,7 @@ fn main() {
     rule_and_fitness_edges();
     alarm_call_edges();
     relatedness_surface();
+    hamilton_scenario();
     return assert_summary();
 }
 

@@ -1387,12 +1387,112 @@ fn _par_got_susc(s: *JntSusceptibility): i64 {
     return 1;
 }
 
+# The most creatures a contagion scenario row carries (gen.py's largest group is 10).
+const _PAR_GROUP_CAP = 16;
+
+# One synchronous tick of the M3 exit's contagion script (gen.py's hatfield_tick) over the n creatures whose positions,
+# ranks, base susceptibilities, states and intensities are at xs, rk, bs, st (i64 words) and it, within range rng: each
+# creature takes the aggregate pressure of all the others and amplifies, adopts or erodes. Returns 0.
+fn _par_hatfield_tick(xs, rk, bs, st, it, n, rng: f32): i64 {
+    var ns[128];
+    var ni: f32[16];
+    var infl: JntInfluence[16];
+    var j = 0;
+    while (j < n) {
+        var xj: f32 = load32(xs + 4 * j);
+        var k = 0;
+        var i = 0;
+        while (i < n) {
+            if (i != j) {
+                var xi: f32 = load32(xs + 4 * i);
+                var dx: f32 = xi - xj;
+                var d: f32 = _jnt_abs(dx);
+                var ii: f32 = load32(it + 4 * i);
+                var ri: f32 = load32(rk + 4 * i);
+                var e: *JntInfluence = &infl + k * sizeof(JntInfluence);
+                var mag: f32 = jnt_emotional_influence(ii, ri, d, rng);
+                e.magnitude = mag;
+                e.state = load64(st + 8 * i);
+                k = k + 1;
+            }
+            i = i + 1;
+        }
+        var pr: JntPressure;
+        jnt_aggregate_pressure(&infl, k, &pr);
+        var su: JntSusceptibility;
+        var bj: f32 = load32(bs + 4 * j);
+        var rj: f32 = load32(rk + 4 * j);
+        var ij: f32 = load32(it + 4 * j);
+        jnt_susceptibility_new(&su, bj, rj, ij);
+        var eff: f32 = jnt_susceptibility_effective(&su);
+        var sj = load64(st + 8 * j);
+        var same = 0;
+        if (pr.state == sj) { same = 1; }
+        var tot: f32 = pr.total;
+        var t: f32 = jnt_contagion_transfer(tot, eff, same);
+        var zero: f32 = f32_from(0.0);
+        var one: f32 = f32_from(1.0);
+        var out: f32 = ij;
+        var os = sj;
+        if (same == 1) {
+            var up: f32 = ij + t;
+            out = _jnt_clamp(up, zero, one);
+        } elif (t > ij) {
+            os = pr.state;
+            out = t;
+        } else {
+            var down: f32 = ij - t;
+            out = _jnt_clamp(down, zero, one);
+        }
+        store64(&ns + 8 * j, os);
+        ni[j] = out;
+        j = j + 1;
+    }
+    var m = 0;
+    while (m < n) {
+        store64(st + 8 * m, load64(&ns + 8 * m));
+        var v: f32 = ni[m];
+        store32(it + 4 * m, load32(&v));
+        m = m + 1;
+    }
+    return 0;
+}
+
 # One `contagion` row (src/contagion.cyr and src/contagion_shared.cyr).
 fn _par_contagion(fp, fl): i64 {
     var hdr[24];
     var buf[_PAR_TEXT_CAP];
     var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
     var s: JntSusceptibility;
+    if (_par_eq(fp, fl, "contagion::scenario::hatfield") == 1) {
+        var n = (_par_in_n - 1) / 5;
+        if (n < 2 || n > _PAR_GROUP_CAP || 1 + 5 * n != _par_in_n) { return 0 - 1; }
+        var xs[64];
+        var rk[64];
+        var bs[64];
+        var st[128];
+        var it[64];
+        var c = 0;
+        while (c < n) {
+            store32(&xs + 4 * c, _par_in(1 + 5 * c));
+            store32(&rk + 4 * c, _par_in(2 + 5 * c));
+            store32(&bs + 4 * c, _par_in(3 + 5 * c));
+            var sv = _par_variant_in(4 + 5 * c, _JNT_EMOTIONAL_STATE_NAMES, JNT_EMOTIONAL_STATE_COUNT);
+            if (sv < 0) { return 0 - 1; }
+            store64(&st + 8 * c, sv);
+            store32(&it + 4 * c, _par_in(5 + 5 * c));
+            c = c + 1;
+        }
+        var rr: f32 = _par_in(0);
+        _par_hatfield_tick(&xs, &rk, &bs, &st, &it, n, rr);
+        var o = 0;
+        while (o < n) {
+            if (_par_got_estate(load64(&st + 8 * o)) != 1) { return 0 - 1; }
+            _par_got_g(load32(&it + 4 * o));
+            o = o + 1;
+        }
+        return 1;
+    }
     if (_par_eq(fp, fl, "contagion::aggregate_pressure") == 1) {
         var arr: JntInfluence[64];
         var n = _par_influences_in(&arr, 0);
@@ -1470,6 +1570,32 @@ fn _par_kin(fp, fl): i64 {
         var t, v = jnt_relatedness_from_json(np, load64(&lw));
         if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
         _par_got_i(v);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "kin::scenario::haldane") == 1) {
+        var hr: f32 = _par_in(0);
+        var hc: f32 = _par_in(1);
+        var b = 0;
+        var found = 0 - 1;
+        while (b <= 1000 && found < 0) {
+            var bf: f32 = _jnt_of_int(b);
+            if (jnt_hamiltons_rule(hr, bf, hc) == 1) { found = b; }
+            b = b + 1;
+        }
+        _par_got_i(found);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "kin::scenario::alarm_threshold") == 1) {
+        var ar: f32 = _par_in(0);
+        var asr: f32 = _par_in(1);
+        var apl: f32 = _par_in(2);
+        var n = 0;
+        var first = 0 - 1;
+        while (n <= 10000 && first < 0) {
+            if (jnt_should_alarm_call(ar, n, asr, apl) == 1) { first = n; }
+            n = n + 1;
+        }
+        _par_got_i(first);
         return 1;
     }
     if (_par_eq(fp, fl, "kin::hamiltons_rule") == 1) {
@@ -1564,6 +1690,67 @@ fn _par_swarm(fp, fl): i64 {
         }
         var x: f32 = _par_in(0);
         _par_got_g(jnt_path_selection_probability(x, &ps, _par_in_n - 1));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "swarm::scenario::double_bridge") == 1) {
+        var q: f32 = _par_in(0);
+        var ls: f32 = _par_in(1);
+        var ll: f32 = _par_in(2);
+        var rate: f32 = _par_in(3);
+        var sh: JntPheromone;
+        var lo: JntPheromone;
+        var s0: f32 = _par_in(4);
+        var l0: f32 = _par_in(5);
+        sh.strength = s0;
+        lo.strength = l0;
+        var share: f32 = f32_from(0.0);
+        var tick = 0;
+        while (tick < 10) {
+            var pair: f32[2];
+            var a: f32 = sh.strength;
+            var b: f32 = lo.strength;
+            pair[0] = a;
+            pair[1] = b;
+            var p: f32 = jnt_path_selection_probability(a, &pair, 2);
+            share = p;
+            var pq: f32 = p * q;
+            var ds: f32 = pq / ls;
+            var ns: f32 = a + ds;
+            var rest: f32 = f32_from(1.0) - p;
+            var rq: f32 = rest * q;
+            var dl: f32 = rq / ll;
+            var nl: f32 = b + dl;
+            sh.strength = ns;
+            lo.strength = nl;
+            jnt_pheromone_evaporate(&sh, rate);
+            jnt_pheromone_evaporate(&lo, rate);
+            tick = tick + 1;
+        }
+        var fs: f32 = sh.strength;
+        var fl2: f32 = lo.strength;
+        _par_got_g(load32(&fs));
+        _par_got_g(load32(&fl2));
+        _par_got_g(load32(&share));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "swarm::scenario::quorum") == 1) {
+        var total = _par_in(0);
+        var v = _par_in(1);
+        var qa = _par_in(2);
+        var qb = _par_in(3);
+        var th: f32 = _par_in(4);
+        var at = 0 - 1;
+        var t = 0;
+        while (t <= 1000 && at < 0) {
+            if (jnt_quorum_reached(v, total, th) == 1) {
+                at = t;
+            } else {
+                v = v + 1 + (v * (total - v) * qa) / (total * qb);
+                if (v > total) { v = total; }
+            }
+            t = t + 1;
+        }
+        _par_got_i(at);
         return 1;
     }
     if (_par_eq(fp, fl, "swarm::quorum_reached") == 1) {
