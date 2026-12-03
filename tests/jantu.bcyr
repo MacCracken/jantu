@@ -53,6 +53,8 @@ include "src/foraging_shared.cyr"
 include "src/foraging.cyr"
 include "src/landscape_shared.cyr"
 include "src/landscape.cyr"
+include "src/gametheory_shared.cyr"
+include "src/gametheory.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -894,6 +896,64 @@ fn bench_landscape(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `gametheory` (rust-old/benches/benchmarks.rs `bench_gametheory`), the same bodies:
+# hawk_dove_ess(2, 5); war_of_attrition_duration(10, 0.7, 0.4); producer_payoff(0.6, 20, 0.4). A million calls each, in
+# batches of 1,000. Returns 0.
+fn bench_gametheory(): i64 {
+    var v: f32 = f32_from(2.0);
+    var c: f32 = f32_from(5.0);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("gametheory/hawk_dove_ess");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var e: f32 = jnt_hawk_dove_ess(v, c);
+            acc = acc + e;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var rv: f32 = f32_from(10.0);
+    var own: f32 = f32_from(0.7);
+    var opp: f32 = f32_from(0.4);
+    var w = bench_new("gametheory/war_of_attrition_duration");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(w);
+        var j = 0;
+        while (j < 1000) {
+            var d: f32 = jnt_war_of_attrition_duration(rv, own, opp);
+            acc = acc + d;
+            j = j + 1;
+        }
+        bench_batch_stop(w, 1000);
+        k = k + 1;
+    }
+    bench_report(w);
+    var share: f32 = f32_from(0.6);
+    var frac: f32 = f32_from(0.4);
+    var p = bench_new("gametheory/producer_payoff");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(p);
+        var m = 0;
+        while (m < 1000) {
+            var f: f32 = jnt_producer_payoff(share, 20, frac);
+            acc = acc + f;
+            m = m + 1;
+        }
+        bench_batch_stop(p, 1000);
+        k = k + 1;
+    }
+    bench_report(p);
+    if (acc < f32_from(0.0)) { println("bench: a gametheory answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1093,6 +1153,7 @@ fn main(): i64 {
     bench_signals();
     bench_foraging();
     bench_landscape();
+    bench_gametheory();
     return 0;
 }
 

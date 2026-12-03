@@ -67,6 +67,9 @@
 # - `landscape` rows (M4 part 2): src/landscape.cyr, the f32 tier: perceived_risk (class C, its `ln_1p` at 0 ulp),
 #   fear_foraging_efficiency, group_dilution (the group size an `i:` token), net_habitat_value, and HabitatType's codec
 #   and Debug;
+# - `gametheory` rows (M4 part 3): src/gametheory.cyr, the f32 tier: the hawk–dove ESS and payoffs, the bourgeois
+#   payoff (D11's two parameters), the war of attrition, the producer's payoff (its group size an `i:` token), and
+#   ContestStrategy's codec and Debug;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -116,6 +119,8 @@ include "src/foraging_shared.cyr"
 include "src/foraging.cyr"
 include "src/landscape_shared.cyr"
 include "src/landscape.cyr"
+include "src/gametheory_shared.cyr"
+include "src/gametheory.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2062,6 +2067,45 @@ fn _par_landscape(fp, fl): i64 {
       JNT_HABITAT_TYPE_COUNT, &jnt_habitat_type_to_json, &jnt_habitat_type_debug, &jnt_habitat_type_from_json);
 }
 
+# ── gametheory rows ─────────────────────────────────────────────────────────────────
+
+# One `gametheory` row (src/gametheory.cyr and src/gametheory_shared.cyr).
+fn _par_gametheory(fp, fl): i64 {
+    if (_par_eq(fp, fl, "gametheory::hawk_dove_ess") == 1) {
+        var v: f32 = _par_in(0);
+        var c: f32 = _par_in(1);
+        _par_got_g(jnt_hawk_dove_ess(v, c));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "gametheory::hawk_dove_payoff") == 1) {
+        var pv: f32 = _par_in(2);
+        var pc: f32 = _par_in(3);
+        _par_got_g(jnt_hawk_dove_payoff(_par_in(0), _par_in(1), pv, pc));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "gametheory::bourgeois_payoff") == 1) {
+        var bv: f32 = _par_in(1);
+        _par_got_g(jnt_bourgeois_payoff(_par_in(0), bv));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "gametheory::war_of_attrition_duration") == 1) {
+        var wv: f32 = _par_in(0);
+        var wo: f32 = _par_in(1);
+        var wp: f32 = _par_in(2);
+        _par_got_g(jnt_war_of_attrition_duration(wv, wo, wp));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "gametheory::producer_payoff") == 1) {
+        var ps: f32 = _par_in(0);
+        var pf: f32 = _par_in(2);
+        _par_got_g(jnt_producer_payoff(ps, _par_in(1), pf));
+        return 1;
+    }
+    return _par_unit_enum(fp, fl, "gametheory::ContestStrategy::", "ContestStrategy.", _JNT_CONTEST_STRATEGY_NAMES,
+      JNT_CONTEST_STRATEGY_COUNT, &jnt_contest_strategy_to_json, &jnt_contest_strategy_debug,
+      &jnt_contest_strategy_from_json);
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2305,6 +2349,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "signals") == 1) { return _par_signals(fp, fl); }
     if (_par_eq(mp, ml, "foraging") == 1) { return _par_foraging(fp, fl); }
     if (_par_eq(mp, ml, "landscape") == 1) { return _par_landscape(fp, fl); }
+    if (_par_eq(mp, ml, "gametheory") == 1) { return _par_gametheory(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

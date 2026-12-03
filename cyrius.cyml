@@ -75,4 +75,6 @@ modules = [
     "src/foraging.cyr",
     "src/landscape_shared.cyr",
     "src/landscape.cyr",
+    "src/gametheory_shared.cyr",
+    "src/gametheory.cyr",
 ]

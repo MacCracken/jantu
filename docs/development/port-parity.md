@@ -1234,3 +1234,40 @@ NaN or negative distance counting as 0, the cover's clamp, the efficiency's clam
 counting as 1, exactly half for four together, 2⁴⁰ as u32's maximum, the value's clamps and −0.8 for a death trap, and
 HabitatType's codec. The fuzz harness reads every input as a HabitatType and runs the three numeric functions on its
 bits (each in [0, 1] or NaN for any bits and any group).
+
+## 24. gametheory (M4 part 3, 2026-12-03)
+
+`src/gametheory.cyr`, the f32 tier, with `src/gametheory_shared.cyr` (ContestStrategy, its codec and Debug).
+gametheory.rs has no `Default` or `new` literal. Its f64 twin and suite are generated, and the suite passes.
+
+**Transcribed in gametheory.rs's order.** `hawk_dove_ess` (Maynard Smith & Price 1973) is 1 when `contest_cost <= 0 ||
+resource_value >= contest_cost` (a NaN on either side passes both tests and gives NaN), else `V / C` clamped.
+`hawk_dove_payoff` is `(V − C)·0.5` for two hawks, V for a hawk against a dove, 0 for a dove against a hawk and `V·0.5`
+for two doves; Rust's two bools are i64s, any nonzero value true. `war_of_attrition_duration` is
+`V · min(own, opponent)`, both strengths clamped and Rust's min dropping a NaN (so a NaN strength counts as the
+other). `producer_payoff` is `1 − (1 − share)·(n / (n + 1))`, clamped, with n the group size times the scrounger
+fraction, floored at 0 by Rust's max (a NaN fraction, which the clamp passes, counts as no scroungers); the group
+size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7) and floored at 1.
+
+**The D11 change** (ADR 002 row 9, as built). 1.2.0's `bourgeois_payoff(is_owner, resource_value, _contest_cost)`
+declared a cost it never read; the port's is `jnt_bourgeois_payoff(is_owner, resource_value)`, the owner's value as it
+is (a NaN or −0 included) or 0 for an intruder. 1.2.0's two tests and doc example port with the cost left out.
+
+| Rows (`tests/golden/gametheory.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `hawk_dove_ess`: 14 × 14 values and costs (NaN, ±inf, −10, −1, ±0, the smallest subnormal, 0.5 to 10³⁰); 100 drawn costs with the value at, below and above each and one drawn | B | 596 |
+| `hawk_dove_payoff`: the four strategy pairs × 14 values × half of 14 costs | B | 392 |
+| `bourgeois_payoff`: owner and intruder × 14 values | A | 28 |
+| `war_of_attrition_duration`: 14 values × 14 × a third of 14 strengths; 150 drawn | B | 1,065 |
+| `producer_payoff`: 14 shares × 13 group sizes (0 to 2²⁴ + 1, u32's maximum, −1, 2³², 2⁴⁰) × a third of 14 fractions; 200 drawn; the tests' and bench's | B | 1,055 |
+| ContestStrategy's codec and Debug | A | 3 + 15 + 3 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/gametheory.tcyr` has 50 assertions: gametheory.rs's thirteen tests and six doc tests as written (the
+bourgeois ones without the cost), the ESS at V = C (all hawks), just below it (9/10), with a negative cost, a NaN value
+or cost and a negative value, the payoff's bools as any nonzero value, two hawks at V = C gaining nothing, a NaN value
+kept by the owner, the attrition with a NaN strength (Rust's min drops it) and clamped strengths, the producer's group
+of 0 counting as 1, one scrounger taking half the remainder, a NaN fraction counting as none, 2⁴⁰ as u32's maximum and
+a thousand scroungers, and ContestStrategy's codec. The fuzz harness reads every input as a ContestStrategy and runs
+the ESS and the producer's payoff on its bits (each in [0, 1] or NaN for any bits and any group).

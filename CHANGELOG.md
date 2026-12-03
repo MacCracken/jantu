@@ -172,6 +172,12 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   rows pass at 0 ulp, the logarithm's among them. `tests/landscape.tcyr` holds landscape.rs's 9 tests and 5 doc tests
   (43 assertions), and its f64 twin passes. bhava's `stress_from_landscape` joins its call shapes, alone and fed
   `perceived_risk`'s answer (71 rows appended to `bhava.tsv`), with its 3 tests and doc example in `tests/bhava.tcyr`.
+- **gametheory** (M4 part 3, `src/gametheory.cyr` with `src/gametheory_shared.cyr`; port-parity.md §24):
+  ContestStrategy, `hawk_dove_ess`, `hawk_dove_payoff` (its two bools any nonzero value), `bourgeois_payoff`,
+  `war_of_attrition_duration` (Rust's NaN-dropping min) and `producer_payoff` (its group size saturated into u32's range
+  and floored at 1, the scroungers floored by Rust's max), in gametheory.rs's order. The D11 change:
+  `bourgeois_payoff` drops 1.2.0's unused `_contest_cost` (ADR 002 row 9). Its 3,157 rows pass at 0 ulp.
+  `tests/gametheory.tcyr` holds gametheory.rs's 13 tests and 6 doc tests (50 assertions), and its f64 twin passes.
 - **Reference scenarios** (the M3 exit; port-parity.md §21): Hamilton's rule (Hamilton 1964, with Haldane's "two
   brothers or eight cousins" and Sherman's alarm calls), emotional contagion through a group (Hatfield et al. 1993),
   and pheromone choice and quorum sensing (the double bridge of Goss et al. 1989 and Deneubourg et al. 1990; Seeley &
@@ -196,8 +202,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
-  2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `landscape`, 2,001; `bhava`,
-  2,083. The corpus is 146,803 rows, all ok on four targets.
+  2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `landscape`, 2,001; `gametheory`,
+  3,157; `bhava`, 2,083. The corpus is 149,960 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

@@ -4031,6 +4031,132 @@ def landscape_rows():
     return m
 
 
+# ── gametheory (M4 part 3) ──
+#
+# gametheory.rs read as text: hawk_dove_ess is 1 for a cost ≤ 0 or a value ≥ the cost (a NaN passes both tests) and
+# else `V / C`, clamped; hawk_dove_payoff is `(V − C)·0.5`, V, 0 or `V·0.5` by the two strategies; bourgeois_payoff is V
+# for an owner and 0 for an intruder; war_of_attrition_duration is `V · min(own, opponent)`, both clamped, Rust's min
+# dropping a NaN; producer_payoff is `1 − (1 − share)·(n/(n + 1))`, clamped, with n the group size (a u32 held in an
+# i64, saturated and floored at 1) times the scrounger fraction, floored at 0 by Rust's max. One D11 change (ADR 002
+# row 9): bourgeois_payoff drops 1.2.0's unused `_contest_cost`.
+
+CONTEST_STRATEGIES = ["Hawk", "Dove", "Bourgeois"]
+
+
+class GameTheoryModel:
+    """gametheory.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def ess(self, v, c):
+        if c <= 0.0 or v >= c:
+            return 1.0
+        return rclamp(self.R(v / c), 0.0, 1.0)
+
+    def payoff(self, hawk, opp, v, c):
+        R, L = self.R, self.L
+        if hawk and opp:
+            return R(R(v - c) * L("0.5"))
+        if hawk:
+            return v
+        if opp:
+            return 0.0
+        return R(v * L("0.5"))
+
+    def bourgeois(self, owner, v):
+        return v if owner else 0.0
+
+    def attrition(self, v, own, opp):
+        return self.R(v * rmin(rclamp(own, 0.0, 1.0), rclamp(opp, 0.0, 1.0)))
+
+    def producer(self, share, n, frac):
+        R, L = self.R, self.L
+        share, frac = rclamp(share, 0.0, 1.0), rclamp(frac, 0.0, 1.0)
+        n = max(sat_u32(n), 1)
+        ns = rmax(R(R(float(n)) * frac), 0.0)
+        tax = R(R(L("1.0") - share) * R(ns / R(ns + L("1.0"))))
+        return rclamp(R(L("1.0") - tax), 0.0, 1.0)
+
+
+def gametheory_rows():
+    """gametheory.rs (M4 part 3), the f32 tier: hawk_dove_ess (B) over values and costs at their edges (NaN, ±inf, ±0,
+    negative, the smallest subnormal) with the value at, below and above the cost; hawk_dove_payoff (B) for the four
+    strategy pairs; bourgeois_payoff (A, D11's two parameters); war_of_attrition_duration and producer_payoff (B), the
+    latter over group sizes 0 to u32's maximum and past it (saturated, floored at 1); ContestStrategy's serde codec and
+    Debug (A)."""
+    m = g.Module("gametheory")
+    rng = Rng(0x67616D65)  # "game"
+    gm = GameTheoryModel(T32)
+    tok, R, L = T32.tok, gm.R, gm.L
+    kinds = enum_variants("gametheory", "ContestStrategy")
+    if kinds != CONTEST_STRATEGIES:
+        raise SystemExit(f"gen: ContestStrategy's variants changed: {kinds}")
+    if "_contest_cost: f32" not in rs.module_src("gametheory"):
+        raise SystemExit("gen: bourgeois_payoff's unused parameter changed (ADR 002 row 9)")
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    vals = [R(x) for x in (NAN, -INF, -10.0, -1.0, -0.0, 0.0, F32_SUB, 0.5, 2.0, 5.0, 10.0, 20.0, 1e30, INF)]
+    for v in vals:
+        for c in vals:
+            m.row("gametheory::hawk_dove_ess", "B", [tok(v), tok(c)], [tok(gm.ess(v, c))])
+    for _ in range(100):
+        c = R(rng.uniform(0.1, 20.0))
+        for v in nb(c) + [R(rng.uniform(0.0, 20.0))]:
+            m.row("gametheory::hawk_dove_ess", "B", [tok(v), tok(c)], [tok(gm.ess(v, c))])
+    for hawk in (0, 1):
+        for opp in (0, 1):
+            for i, v in enumerate(vals):
+                for c in vals[i % 2::2]:
+                    m.row("gametheory::hawk_dove_payoff", "B", [g.i(hawk), g.i(opp), tok(v), tok(c)],
+                          [tok(gm.payoff(hawk, opp, v, c))])
+    for owner in (0, 1):
+        for v in vals:
+            m.row("gametheory::bourgeois_payoff", "A", [g.i(owner), tok(v)], [tok(gm.bourgeois(owner, v))])
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.2, 0.4, 0.5, 0.7, 0.9, 1.0, 2.0, INF)]
+    for i, v in enumerate(vals):
+        for j, own in enumerate(unit):
+            for opp in unit[(i + j) % 3::3]:
+                m.row("gametheory::war_of_attrition_duration", "B", [tok(v), tok(own), tok(opp)],
+                      [tok(gm.attrition(v, own, opp))])
+    for _ in range(150):
+        v, own, opp = R(rng.uniform(0.0, 20.0)), R(rng.unit()), R(rng.unit())
+        m.row("gametheory::war_of_attrition_duration", "B", [tok(v), tok(own), tok(opp)],
+              [tok(gm.attrition(v, own, opp))])
+    sizes = [0, 1, 2, 5, 10, 20, 100, 1 << 24, (1 << 24) + 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    for i, share in enumerate(unit):
+        for j, n in enumerate(sizes):
+            for frac in unit[(i + j) % 3::3]:
+                m.row("gametheory::producer_payoff", "B", [tok(share), g.i(n), tok(frac)],
+                      [tok(gm.producer(share, n, frac))])
+    for _ in range(200):
+        share, n, frac = R(rng.unit()), rng.int(1, 50), R(rng.unit())
+        m.row("gametheory::producer_payoff", "B", [tok(share), g.i(n), tok(frac)], [tok(gm.producer(share, n, frac))])
+    for share, n, frac in ((0.6, 5, 0.0), (0.6, 5, 0.8), (0.6, 10, 0.2), (0.6, 10, 0.8), (0.6, 20, 0.4)):
+        m.row("gametheory::producer_payoff", "B", [tok(R(share)), g.i(n), tok(R(frac))],
+              [tok(gm.producer(R(share), n, R(frac)))])
+
+    for n in kinds:
+        m.row("gametheory::ContestStrategy::to_json", "A", [g.e("ContestStrategy", n)], [g.s(f'"{n}"')])
+        m.row("gametheory::ContestStrategy::debug", "A", [g.e("ContestStrategy", n)], [g.s(n)])
+    docs = [f'"{n}"'.encode() for n in kinds] + [f'{{"{n}":null}}'.encode() for n in kinds]
+    docs += [b'"hawk"', b'"HAWK"', b"0", b'{"Dove":0}', b"null", b'["Bourgeois"]', b' "Hawk" ', b'"Retaliator"', b'""']
+    for doc in docs:
+        try:
+            k = serde_unit(json_value(doc), kinds)
+        except JsonRefused:
+            k = None
+        m.row("gametheory::ContestStrategy::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else g.e("ContestStrategy", kinds[k])])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -4442,7 +4568,8 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
            ("kin", kin_rows), ("pack", pack_rows), ("swarm", swarm_rows),
            ("territory", territory_rows), ("signals", signals_rows),
-           ("foraging", foraging_rows), ("landscape", landscape_rows), ("bhava", bhava_rows)]
+           ("foraging", foraging_rows), ("landscape", landscape_rows),
+           ("gametheory", gametheory_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

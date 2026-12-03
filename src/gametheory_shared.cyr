@@ -1,0 +1,35 @@
+# gametheory_shared.cyr — gametheory.rs's precision-free part, shared by both tiers (ADR 005, as built):
+# ContestStrategy, with its JSON codec and Debug. src/gametheory.cyr (the f32 tier) and its generated f64 twin both use
+# it; scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]` defines them once.
+
+# A strategy in a hawk–dove contest. Rust: `ContestStrategy`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntContestStrategy {
+    JNT_CONTEST_STRATEGY_HAWK = 0;
+    JNT_CONTEST_STRATEGY_DOVE = 1;
+    JNT_CONTEST_STRATEGY_BOURGEOIS = 2;
+}
+
+# The number of ContestStrategy variants: every value is in 0 .. JNT_CONTEST_STRATEGY_COUNT - 1.
+const JNT_CONTEST_STRATEGY_COUNT = 3;
+
+# ContestStrategy's variants in declaration order, as serde and Debug name them.
+var _JNT_CONTEST_STRATEGY_NAMES = "Hawk\0Dove\0Bourgeois\0";
+
+# Appends the strategy k as serde_json writes it: its name in quotes (`"Hawk"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&s)`.
+fn jnt_contest_strategy_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_CONTEST_STRATEGY_NAMES, JNT_CONTEST_STRATEGY_COUNT, k);
+}
+
+# Reads a ContestStrategy document, the n bytes at text (`"Dove"`, or serde's map form `{"Dove":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<ContestStrategy>(text)`.
+fn jnt_contest_strategy_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_CONTEST_STRATEGY_NAMES, JNT_CONTEST_STRATEGY_COUNT);
+}
+
+# Appends the strategy k as Rust's derived Debug writes it: its name (`Hawk`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_contest_strategy_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_CONTEST_STRATEGY_NAMES, JNT_CONTEST_STRATEGY_COUNT, k);
+}

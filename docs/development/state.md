@@ -39,8 +39,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 1: foraging (PreyItem, diet choice, the marginal value theorem, giving-up density, vigilance) | done 2026-12-03 |
 | M4 part 2: landscape (HabitatType, perceived risk, the fear–foraging trade-off, dilution, habitat value), bhava's landscape shape | done 2026-12-03 |
 | The binary32 log1p's fast path (probe P13, an exhaustive proof) | done 2026-12-03 |
-| M4 part 3: gametheory (ContestStrategy, hawk–dove, bourgeois with D11's dropped parameter, war of attrition, producer–scrounger) | next |
+| M4 part 3: gametheory (ContestStrategy, hawk–dove, bourgeois with D11's dropped parameter, war of attrition, producer–scrounger) | done 2026-12-03 |
+| M4 part 4: coevolution (EcologicalRole, ArmsRaceTrait, TraitMatchup with its D11 clamp on read, the arms-race terms, Holling type II) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 part 3, 2026-12-03** (port-parity.md §24, ADR 002 row 9 as built):
+- **`src/gametheory.cyr`** (the f32 tier) and **`src/gametheory_shared.cyr`** (ContestStrategy, its codec and Debug):
+  `hawk_dove_ess`, `hawk_dove_payoff` (Rust's bools as any nonzero i64), `bourgeois_payoff`,
+  `war_of_attrition_duration` (Rust's min dropping a NaN) and `producer_payoff` (the group saturated into u32's range
+  and floored at 1, the scroungers floored by Rust's max), in gametheory.rs's order.
+- **The D11 change:** `bourgeois_payoff(is_owner, resource_value)` drops 1.2.0's unused `_contest_cost` (row 9).
+- **Rows:** `gametheory` has 3,157, all at 0 ulp: `war_of_attrition_duration` 1,065, `producer_payoff` 1,055 (B,
+  groups to u32's maximum and past it), `hawk_dove_ess` 596 (B, the value at, below and above the cost),
+  `hawk_dove_payoff` 392 (B), `bourgeois_payoff` 28 (A), ContestStrategy's codec and Debug. The corpus is 149,960
+  rows on four targets.
+- **Tests:** `tests/gametheory.tcyr`, 50 assertions: gametheory.rs's thirteen tests and six doc tests, the ESS at V =
+  C and with NaN, the bools, the floors, the group's floor and saturation, and the codec; its f64 twin passes.
+- **Bookkeeping:** gametheory has 12 of 12 items; the ledger has 230 of 363 tests ported.
+- **Bench** (load 3): `hawk_dove_ess` 11 ns (Rust 1), `war_of_attrition_duration` 18 ns (Rust 1), `producer_payoff`
+  31 ns (Rust 2).
+- **Gates:** `scripts/gates.sh` exits 0 in 463 s; coverage 305 of 308 functions (99%).
 
 **The binary32 log1p's fast path, 2026-12-03** (port-parity.md §4.9, ADR 003 as built), between M4's parts:
 `_jnt_cr_log1pf` evaluates ln(1 + x) in binary64 to 2⁻⁴⁸ (a degree-6 series below |x| = 2⁻⁸, kimiya's ln reduction and
@@ -588,6 +606,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M4 part 3: `gametheory` (ContestStrategy, `hawk_dove_ess`, `hawk_dove_payoff`, `bourgeois_payoff` without its unused
-`_contest_cost` (D11, ADR 002 row 9), `war_of_attrition_duration`, `producer_payoff` with its u32 group size). Then
-coevolution, mating, genetics and lifecycle (the last integration test), and the M4 exit's reference scenarios.
+M4 part 4: `coevolution` (EcologicalRole, ArmsRaceTrait, TraitMatchup with `new`'s clamps and the D11 clamp on
+read (ADR 002 row 11), `trait_pressure`, `red_queen_balance`, `encounter_rate`, `functional_response_type2`). Then
+mating, genetics and lifecycle (the last integration test), and the M4 exit's reference scenarios.

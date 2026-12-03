@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 211 ported; 85 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 230 ported; 66 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -17,7 +17,7 @@
 | `src/contagion.rs` | 10 | 5 | 15 | 0 | 0 | — |
 | `src/error.rs` | 3 | 1 | 4 | 0 | 0 | — |
 | `src/foraging.rs` | 10 | 5 | 15 | 0 | 0 | — |
-| `src/gametheory.rs` | 13 | 6 | 0 | 0 | 0 | 19 (M4) |
+| `src/gametheory.rs` | 13 | 6 | 19 | 0 | 0 | — |
 | `src/genetics.rs` | 11 | 5 | 0 | 0 | 0 | 16 (M4) |
 | `src/habituation.rs` | 11 | 4 | 15 | 0 | 0 | — |
 | `src/instinct.rs` | 12 | 8 | 20 | 0 | 0 | — |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **211** | **0** | **0** | |
+| **Total** | **258** | **105** | **230** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -78,6 +78,25 @@
 | `src/foraging.rs` `serde_roundtrip_prey_item` | `tests/foraging.tcyr` `serde_roundtrip_prey_item` |
 | `src/foraging.rs` `stay_in_rich_patch` | `tests/foraging.tcyr` `stay_in_rich_patch` |
 | `src/foraging.rs` `zero_risk_zero_cost_zero_gud` | `tests/foraging.tcyr` `zero_risk_zero_cost_zero_gud` |
+| `src/gametheory.rs` `bourgeois_intruder_retreats` | `tests/gametheory.tcyr` `bourgeois_intruder_retreats` |
+| `src/gametheory.rs` `bourgeois_owner_wins` | `tests/gametheory.tcyr` `bourgeois_owner_wins` |
+| `src/gametheory.rs` `doc ContestStrategy` | `tests/gametheory.tcyr` `doc_contest_strategy` |
+| `src/gametheory.rs` `doc bourgeois_payoff` | `tests/gametheory.tcyr` `doc_bourgeois_payoff` |
+| `src/gametheory.rs` `doc hawk_dove_ess` | `tests/gametheory.tcyr` `doc_hawk_dove_ess` |
+| `src/gametheory.rs` `doc hawk_dove_payoff` | `tests/gametheory.tcyr` `doc_hawk_dove_payoff` |
+| `src/gametheory.rs` `doc producer_payoff` | `tests/gametheory.tcyr` `doc_producer_payoff` |
+| `src/gametheory.rs` `doc war_of_attrition_duration` | `tests/gametheory.tcyr` `doc_war_of_attrition_duration` |
+| `src/gametheory.rs` `dove_v_dove_splits` | `tests/gametheory.tcyr` `dove_v_dove_splits` |
+| `src/gametheory.rs` `hawk_dove_ess_cheap_resource` | `tests/gametheory.tcyr` `hawk_dove_ess_cheap_resource` |
+| `src/gametheory.rs` `hawk_dove_ess_expensive_resource` | `tests/gametheory.tcyr` `hawk_dove_ess_expensive_resource` |
+| `src/gametheory.rs` `hawk_dove_ess_zero_cost` | `tests/gametheory.tcyr` `hawk_dove_ess_zero_cost` |
+| `src/gametheory.rs` `hawk_v_dove_wins` | `tests/gametheory.tcyr` `hawk_v_dove_wins` |
+| `src/gametheory.rs` `hawk_v_hawk_costly` | `tests/gametheory.tcyr` `hawk_v_hawk_costly` |
+| `src/gametheory.rs` `producer_more_scroungers_less_payoff` | `tests/gametheory.tcyr` `producer_more_scroungers_less_payoff` |
+| `src/gametheory.rs` `producer_no_scroungers_keeps_all` | `tests/gametheory.tcyr` `producer_no_scroungers_keeps_all` |
+| `src/gametheory.rs` `serde_roundtrip_contest_strategy` | `tests/gametheory.tcyr` `serde_roundtrip_contest_strategy` |
+| `src/gametheory.rs` `war_even_longer_than_mismatch` | `tests/gametheory.tcyr` `war_even_longer_than_mismatch` |
+| `src/gametheory.rs` `war_zero_strength_instant` | `tests/gametheory.tcyr` `war_zero_strength_instant` |
 | `src/habituation.rs` `dishabituation_boosts_response` | `tests/habituation.tcyr` `dishabituation_boosts_response` |
 | `src/habituation.rs` `doc HabituationParams` | `tests/habituation.tcyr` `doc_habituation_params` |
 | `src/habituation.rs` `doc StimulusResponse` | `tests/habituation.tcyr` `doc_stimulus_response` |

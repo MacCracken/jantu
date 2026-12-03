@@ -346,3 +346,18 @@ rounding test before the exact path. Three rounds, pinned to core 5 (`math/expf`
 it replaces evaluated pramana's binary64 log1p to its own correct rounding (double-double arithmetic), then the
 binary32 midpoint test. What is left of `perceived_risk` beyond the logarithm is its three floors and clamps and
 eight operations, the calls Rust inlines.
+
+## M4 part 3: gametheory (2026-12-03)
+
+1.2.0's criterion group `gametheory`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned
+to core 5, at a load average of 3 (memory's `reinforce` at 21–22 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `gametheory/hawk_dove_ess` (2, 5) | 1 ns | 11 ns |
+| `gametheory/war_of_attrition_duration` (10, 0.7, 0.4) | 1 ns | 18 ns |
+| `gametheory/producer_payoff` (0.6, 20, 0.4) | 2 ns | 31 ns |
+
+**Findings.** `hawk_dove_ess` is two comparisons, a division and a clamp. `war_of_attrition_duration` is two clamps,
+a NaN-dropping min and a multiplication. `producer_payoff` adds to two clamps and a max the group size's saturation and
+conversion and seven operations, each call one Rust inlines.
