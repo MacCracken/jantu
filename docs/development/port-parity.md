@@ -867,3 +867,38 @@ a NaN distance and a negative distance (clamped to 1), the pressure's ties, a Na
 when first, congruent sums and a state that is no variant, and the transfer's match and clamps. The fuzz harness reads
 every input as an EmotionalState and a Susceptibility (a profile read is in [0, 1] and round-trips bit for bit), runs
 the influence and the transfer on its first 16 bytes and the pressure over its bytes as influences.
+
+## 16. kin (M3 part 3, 2026-12-03)
+
+`src/kin.cyr`, the f32 tier, with `src/kin_shared.cyr` (Relatedness, its codec and Debug). kin.rs's eight
+coefficients are M0's generated constants (`JNT_KIN_RELATEDNESS_*` and their `JNT64_` twins in `src/constants.cyr`,
+ADR 002 row 17), so the module needs no data file. Its f64 twin and suite are generated, and the suite passes.
+
+**Transcribed in kin.rs's order.** `hamiltons_rule` rounds `relatedness · benefit` and compares it with the cost: a
+tie or a NaN refuses the act. `inclusive_fitness` is `direct + indirect · r.clamp(0, 1)`, the product rounded before
+the sum (Rust contracts nothing into a fused multiply-add), the clamp Rust's, so a NaN relatedness passes through.
+`should_alarm_call` clamps the survival reduction and the lethality, takes their product as the cost and 0.8 of the
+reduction per member, scales it by the group size `as f32`, and applies Hamilton's rule. The group size, a u32 in
+1.2.0, is an i64 saturated into u32's range (ADR 002 row 7), so 2⁴⁰ counts as 4,294,967,295 and −1 as 0.
+
+**Relatedness, a unit struct.** 1.2.0's `pub struct Relatedness;` carries only associated constants. The port keeps
+the type, `struct JntRelatedness { }`, which the toolchain takes at size 0, so surface parity finds it by name. serde
+writes a unit struct as `null` and reads one only from `null` (serde_json's `deserialize_unit`; whitespace around it
+allowed, anything else refused), and the derived Debug writes its name in both forms. The codec reads the document's
+root through `src/json.cyr`'s open and close and checks for bayan's null tag; it is the only unit struct in 1.2.0.
+
+| Rows (`tests/golden/kin.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `hamiltons_rule`: 13 relatedness values (NaN, ±inf, −0, −1, the smallest subnormal, 2, the coefficients) × 14 benefits × a third of 14 costs (NaN, ±inf, ±0, −1, the smallest subnormal, 0.01 to 10³⁰); 150 drawn with the cost at the rounded product and a step either side; the tests' and doc's | B | 1,308 |
+| `inclusive_fitness`: 14 × 14 direct and indirect values × a quarter of the relatedness values; 200 drawn; the tests' and two cancellations | B | 841 |
+| `should_alarm_call`: 12 group sizes (0, 1, 2, 5, 8, 100, 2²⁴ and 2²⁴ + 1, u32's maximum, −1, 2³², 2⁴⁰) × 11 reductions × a quarter of 8 lethalities × a quarter of 11 relatedness values; 300 drawn; 150 near ties (the relatedness at cost / benefit and a step either side); the tests' | B | 1,545 |
+| Relatedness's `to_json`, `debug` and `from_json` (17 documents: `null` with whitespace, near misses, other values, trailing text) | A | 1 + 1 + 17 |
+
+Every row passes at 0 ulp on the four targets. No D11 change.
+
+**Tests.** `tests/kin.tcyr` has 44 assertions: kin.rs's nine tests and four doc tests as written, the eight
+coefficients, Hamilton's rule at a tie (`0.5 · 10 = 5`), with a NaN either side and a negative cost, the relatedness
+clamp at 2, −1 and NaN, a negative indirect part, the alarm call with no group, a negative size, 2⁴⁰ against u32's
+maximum, no risk and clamped inputs, and the unit struct's codec (`null`, a short buffer, whitespace, refusals). The
+fuzz harness reads every input as a Relatedness and runs the rule and the alarm call on its first 24 bytes (each 0 or
+1 for any bits and any group size).

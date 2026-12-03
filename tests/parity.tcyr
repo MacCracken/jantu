@@ -48,6 +48,8 @@
 # - `contagion` rows (M3 part 2): src/contagion.cyr, the f32 tier: Susceptibility's constructor and effective value,
 #   emotional_influence, aggregate_pressure (a slice built here; its presence, state and total), contagion_transfer,
 #   and the codecs and Debug of EmotionalState and Susceptibility (its reader clamping, ADR 002 row 11);
+# - `kin` rows (M3 part 3): src/kin.cyr, the f32 tier: Hamilton's rule, inclusive fitness and the alarm call (its group
+#   size an `i:` token, saturated into u32's range), and Relatedness's codec and Debug (src/kin_shared.cyr);
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -82,6 +84,8 @@ include "src/social_shared.cyr"
 include "src/social.cyr"
 include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
+include "src/kin_shared.cyr"
+include "src/kin.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -1424,6 +1428,54 @@ fn _par_contagion(fp, fl): i64 {
     return 0;
 }
 
+# ── kin rows ────────────────────────────────────────────────────────────────────────
+
+# One `kin` row (src/kin.cyr and src/kin_shared.cyr).
+fn _par_kin(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "kin::Relatedness::to_json") == 1) { return _par_text(sb, jnt_relatedness_to_json(sb)); }
+    if (_par_eq(fp, fl, "kin::Relatedness::debug") == 1) {
+        if (_par_text(sb, jnt_relatedness_debug(sb)) != 1) { return 0 - 1; }
+        var hdr2[24];
+        var buf2[_PAR_TEXT_CAP];
+        var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
+        return _par_text(sb2, jnt_relatedness_debug(sb2));
+    }
+    if (_par_eq(fp, fl, "kin::Relatedness::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_relatedness_from_json(np, load64(&lw));
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        _par_got_i(v);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "kin::hamiltons_rule") == 1) {
+        var r: f32 = _par_in(0);
+        var b: f32 = _par_in(1);
+        var c: f32 = _par_in(2);
+        _par_got_i(jnt_hamiltons_rule(r, b, c));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "kin::inclusive_fitness") == 1) {
+        var d: f32 = _par_in(0);
+        var i: f32 = _par_in(1);
+        var a: f32 = _par_in(2);
+        _par_got_g(jnt_inclusive_fitness(d, i, a));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "kin::should_alarm_call") == 1) {
+        var rr: f32 = _par_in(0);
+        var sr: f32 = _par_in(2);
+        var pl: f32 = _par_in(3);
+        _par_got_i(jnt_should_alarm_call(rr, _par_in(1), sr, pl));
+        return 1;
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -1623,6 +1675,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "memory") == 1) { return _par_memory(fp, fl); }
     if (_par_eq(mp, ml, "social") == 1) { return _par_social(fp, fl); }
     if (_par_eq(mp, ml, "contagion") == 1) { return _par_contagion(fp, fl); }
+    if (_par_eq(mp, ml, "kin") == 1) { return _par_kin(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

@@ -123,6 +123,12 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   bhava's `mood_from_contagion` and `trust_from_cohesion` join its call shapes, alone and fed by `aggregate_pressure`
   and `group_cohesion` as bhava documents them (190 rows appended to `bhava.tsv`), with their 8 tests and 2 doc
   examples in `tests/bhava.tcyr`.
+- **kin** (M3 part 3, `src/kin.cyr` with `src/kin_shared.cyr`; port-parity.md §16): `hamiltons_rule`,
+  `inclusive_fitness` and `should_alarm_call`, transcribed in kin.rs's order, and Relatedness, a unit struct
+  (`struct JntRelatedness { }`) whose serde form is `null` both ways and whose Debug is its name; its eight
+  coefficients are M0's generated constants. The alarm call's group size is an i64 saturated into u32's range (ADR 002
+  row 7). Its 3,713 rows pass at 0 ulp. `tests/kin.tcyr` holds kin.rs's 9 tests and 4 doc tests (44 assertions), and
+  its f64 twin passes.
 - **Slices**: `_jnt_at` / `_jnt64_at` read element i of a `&[f32]` / `&[f64]` and `_jnt_put` / `_jnt64_put` set one
   (`src/mathx.cyr`). A tier module reads a slice only through `_jnt_at`, which `gen_f64.py` renames, as no 32-bit load
   may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
@@ -138,8 +144,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
-  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `bhava`, 1,569. The
-  corpus is 125,176 rows, all ok on four targets.
+  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `kin`, 3,713; `bhava`,
+  1,569. The corpus is 128,889 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

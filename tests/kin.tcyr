@@ -1,0 +1,287 @@
+# jantu — src/kin.cyr: Rust 1.2.0's kin tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# kin.rs's nine #[test]s and four doc tests run here as they are written. tests/golden/kin.tsv pins every function
+# against the model at 0 ulp. Beside them: the eight relatedness coefficients, Hamilton's rule at a tie and with a
+# NaN, the relatedness clamp in inclusive_fitness, the alarm call's group size at 0 and saturated past u32's range,
+# and Relatedness's codec and Debug (a unit struct: `null`, read back only from `null`). (Comments here name no
+# precision: the f64 transform rewrites the word in comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/kin_shared.cyr"
+include "src/kin.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C string a.
+fn holds(sb, a) {
+    var na = strlen(a);
+    if (load64(sb + 8) != na) { return 0; }
+    return memeq(load64(sb), a, na);
+}
+
+# |a - b| < EPSILON (2^-23), the Rust tests' bound.
+fn close(a: f32, b: f32): i64 {
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < eps) { return 1; }
+    return 0;
+}
+
+# Helping a full sibling at a moderate cost pays.
+# rust src/kin.rs: hamiltons_rule_sibling_altruism
+fn hamiltons_rule_sibling_altruism() {
+    test_group("kin: hamiltons_rule_sibling_altruism");
+    assert_eq(jnt_hamiltons_rule(f32_from(0.5), f32_from(10.0), f32_from(3.0)), 1, "hamiltons_rule(0.5, 10.0, 3.0)");
+    return 0;
+}
+
+# At a high cost it does not.
+# rust src/kin.rs: hamiltons_rule_rejects_costly
+fn hamiltons_rule_rejects_costly() {
+    test_group("kin: hamiltons_rule_rejects_costly");
+    assert_eq(jnt_hamiltons_rule(f32_from(0.5), f32_from(10.0), f32_from(6.0)), 0, "!hamiltons_rule(0.5, 10.0, 6.0)");
+    return 0;
+}
+
+# Helping the unrelated never pays.
+# rust src/kin.rs: hamiltons_rule_unrelated_never
+fn hamiltons_rule_unrelated_never() {
+    test_group("kin: hamiltons_rule_unrelated_never");
+    var h = jnt_hamiltons_rule(f32_from(0.0), f32_from(100.0), f32_from(0.01));
+    assert_eq(h, 0, "!hamiltons_rule(0.0, 100.0, 0.01)");
+    return 0;
+}
+
+# Inclusive fitness adds the weighted indirect part.
+# rust src/kin.rs: inclusive_fitness_combines
+fn inclusive_fitness_combines() {
+    test_group("kin: inclusive_fitness_combines");
+    var total: f32 = jnt_inclusive_fitness(f32_from(5.0), f32_from(8.0), f32_from(0.5));
+    assert(close(total, f32_from(9.0)), "(total - 9.0).abs() < f32::EPSILON");
+    return 0;
+}
+
+# With no relatedness only the direct part counts.
+# rust src/kin.rs: inclusive_fitness_zero_relatedness
+fn inclusive_fitness_zero_relatedness() {
+    test_group("kin: inclusive_fitness_zero_relatedness");
+    var total: f32 = jnt_inclusive_fitness(f32_from(5.0), f32_from(100.0), f32_from(0.0));
+    assert(close(total, f32_from(5.0)), "(total - 5.0).abs() < f32::EPSILON");
+    return 0;
+}
+
+# A related group at moderate risk is warned.
+# rust src/kin.rs: alarm_call_related_group
+fn alarm_call_related_group() {
+    test_group("kin: alarm_call_related_group");
+    var c = jnt_should_alarm_call(f32_from(0.5), 5, f32_from(0.1), f32_from(0.5));
+    assert_eq(c, 1, "should_alarm_call(0.5, 5, 0.1, 0.5)");
+    return 0;
+}
+
+# An unrelated group at high risk is not.
+# rust src/kin.rs: alarm_call_unrelated_no
+fn alarm_call_unrelated_no() {
+    test_group("kin: alarm_call_unrelated_no");
+    var c = jnt_should_alarm_call(f32_from(0.0), 5, f32_from(0.3), f32_from(0.8));
+    assert_eq(c, 0, "!should_alarm_call(0.0, 5, 0.3, 0.8)");
+    return 0;
+}
+
+# Haplodiploid sisters (r = 0.75) help where diploid ones (r = 0.5) do not.
+# rust src/kin.rs: haplodiploid_super_sisters
+fn haplodiploid_super_sisters() {
+    test_group("kin: haplodiploid_super_sisters");
+    var hs: f32 = JNT_KIN_RELATEDNESS_HAPLODIPLOID_SISTER;
+    var fs: f32 = JNT_KIN_RELATEDNESS_FULL_SIBLING;
+    var four: f32 = f32_from(4.0);
+    var cost: f32 = f32_from(2.5);
+    assert_eq(jnt_hamiltons_rule(hs, four, cost), 1, "hamiltons_rule(Relatedness::HAPLODIPLOID_SISTER, 4.0, 2.5)");
+    assert_eq(jnt_hamiltons_rule(fs, four, cost), 0, "!hamiltons_rule(Relatedness::FULL_SIBLING, 4.0, 2.5)");
+    return 0;
+}
+
+# Relatedness, written by serde_json and read back.
+# rust src/kin.rs: serde_roundtrip_relatedness
+fn serde_roundtrip_relatedness() {
+    test_group("kin: serde_roundtrip_relatedness");
+    var sb = sbuf(512);
+    var n = jnt_relatedness_to_json(sb);
+    var t, v = jnt_relatedness_from_json(load64(sb), n);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str::<Relatedness>(&json)");
+    return 0;
+}
+
+# Relatedness's doc example: full siblings and parent and offspring share half their genes.
+# rust src/kin.rs: doc Relatedness
+fn doc_relatedness() {
+    test_group("kin: the Relatedness doc example");
+    var fs: f32 = JNT_KIN_RELATEDNESS_FULL_SIBLING;
+    var po: f32 = JNT_KIN_RELATEDNESS_PARENT_OFFSPRING;
+    assert(close(fs, f32_from(0.5)), "(Relatedness::FULL_SIBLING - 0.5).abs() < f32::EPSILON");
+    assert(close(po, f32_from(0.5)), "(Relatedness::PARENT_OFFSPRING - 0.5).abs() < f32::EPSILON");
+    return 0;
+}
+
+# hamiltons_rule's doc example: help a full sibling, not a first cousin, at the same cost.
+# rust src/kin.rs: doc hamiltons_rule
+fn doc_hamiltons_rule() {
+    test_group("kin: the hamiltons_rule doc example");
+    var fs: f32 = JNT_KIN_RELATEDNESS_FULL_SIBLING;
+    var fc: f32 = JNT_KIN_RELATEDNESS_FIRST_COUSIN;
+    assert_eq(jnt_hamiltons_rule(fs, f32_from(10.0), f32_from(3.0)), 1, "0.5 * 10 > 3");
+    assert_eq(jnt_hamiltons_rule(fc, f32_from(10.0), f32_from(3.0)), 0, "0.125 * 10 < 3");
+    return 0;
+}
+
+# inclusive_fitness's doc example.
+# rust src/kin.rs: doc inclusive_fitness
+fn doc_inclusive_fitness() {
+    test_group("kin: the inclusive_fitness doc example");
+    var total: f32 = jnt_inclusive_fitness(f32_from(5.0), f32_from(8.0), f32_from(0.5));
+    assert(close(total, f32_from(9.0)), "5 + 8 * 0.5");
+    return 0;
+}
+
+# should_alarm_call's doc example.
+# rust src/kin.rs: doc should_alarm_call
+fn doc_should_alarm_call() {
+    test_group("kin: the should_alarm_call doc example");
+    var a = jnt_should_alarm_call(f32_from(0.5), 5, f32_from(0.1), f32_from(0.5));
+    assert_eq(a, 1, "closely related group, moderate risk");
+    var b = jnt_should_alarm_call(f32_from(0.0), 5, f32_from(0.3), f32_from(0.8));
+    assert_eq(b, 0, "unrelated group, high risk");
+    return 0;
+}
+
+# The eight coefficients, as kin.rs declares them.
+fn relatedness_coefficients() {
+    test_group("kin: the relatedness coefficients");
+    var c1: f32 = JNT_KIN_RELATEDNESS_CLONE;
+    var c2: f32 = JNT_KIN_RELATEDNESS_PARENT_OFFSPRING;
+    var c3: f32 = JNT_KIN_RELATEDNESS_FULL_SIBLING;
+    var c4: f32 = JNT_KIN_RELATEDNESS_HALF_SIBLING;
+    var c5: f32 = JNT_KIN_RELATEDNESS_GRANDPARENT;
+    var c6: f32 = JNT_KIN_RELATEDNESS_FIRST_COUSIN;
+    var c7: f32 = JNT_KIN_RELATEDNESS_UNRELATED;
+    var c8: f32 = JNT_KIN_RELATEDNESS_HAPLODIPLOID_SISTER;
+    assert(c1 == f32_from(1.0) && c2 == f32_from(0.5) && c3 == f32_from(0.5), "clone 1, parent and sibling 0.5");
+    assert(c4 == f32_from(0.25) && c5 == f32_from(0.25) && c6 == f32_from(0.125), "half sibling, grandparent, cousin");
+    assert(c7 == f32_from(0.0) && c8 == f32_from(0.75), "unrelated 0, haplodiploid sister 0.75");
+    return 0;
+}
+
+# Hamilton's rule needs a strict gain: a tie and a NaN refuse; inclusive_fitness clamps the relatedness alone.
+fn rule_and_fitness_edges() {
+    test_group("kin: Hamilton's rule and inclusive fitness at their edges");
+    assert_eq(jnt_hamiltons_rule(f32_from(0.5), f32_from(10.0), f32_from(5.0)), 0, "0.5 * 10 = 5: a tie refuses");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    assert_eq(jnt_hamiltons_rule(nan, f32_from(10.0), f32_from(1.0)), 0, "a NaN relatedness refuses");
+    assert_eq(jnt_hamiltons_rule(f32_from(0.5), f32_from(10.0), nan), 0, "a NaN cost refuses");
+    var one: f32 = f32_from(1.0);
+    var m1: f32 = -one;
+    assert_eq(jnt_hamiltons_rule(f32_from(0.0), f32_from(1.0), m1), 1, "a negative cost: 0 > -1 pays");
+    var over: f32 = jnt_inclusive_fitness(f32_from(5.0), f32_from(8.0), f32_from(2.0));
+    assert(over == f32_from(13.0), "a relatedness of 2 clamps to 1: 5 + 8");
+    var under: f32 = jnt_inclusive_fitness(f32_from(5.0), f32_from(8.0), m1);
+    assert(under == f32_from(5.0), "of -1 clamps to 0");
+    var nr: f32 = jnt_inclusive_fitness(f32_from(5.0), f32_from(8.0), nan);
+    assert_eq(_jnt_is_nan(nr), 1, "a NaN relatedness passes through");
+    var big: f32 = jnt_inclusive_fitness(f32_from(20.0), f32_from(-4.0), f32_from(0.5));
+    assert(big == f32_from(18.0), "the indirect part may be negative: 20 - 2");
+    return 0;
+}
+
+# The alarm call: a group of 0 or below benefits nothing; a size past u32's range counts as u32's maximum; the inputs
+# are clamped.
+fn alarm_call_edges() {
+    test_group("kin: should_alarm_call's edges");
+    var half: f32 = f32_from(0.5);
+    var tenth: f32 = f32_from(0.1);
+    assert_eq(jnt_should_alarm_call(half, 0, tenth, half), 0, "no group: no call");
+    assert_eq(jnt_should_alarm_call(half, 0 - 1, tenth, half), 0, "a negative size saturates to 0");
+    var big = jnt_should_alarm_call(f32_from(0.01), 1099511627776, tenth, half);
+    var max = jnt_should_alarm_call(f32_from(0.01), 4294967295, tenth, half);
+    assert(big == 1 && max == 1, "2^40 counts as u32's maximum, and both call");
+    var zero: f32 = f32_from(0.0);
+    assert_eq(jnt_should_alarm_call(half, 5, zero, half), 0, "no risk: cost 0, benefit 0, a tie refuses");
+    var c1 = jnt_should_alarm_call(half, 1, f32_from(2.0), f32_from(5.0));
+    var c2 = jnt_should_alarm_call(half, 1, f32_from(1.0), f32_from(1.0));
+    assert(c1 == c2 && c1 == 0, "reduction and lethality clamp to 1: 0.5 · 0.8 < 1");
+    assert_eq(jnt_should_alarm_call(half, 3, f32_from(1.0), f32_from(1.0)), 1, "three members: 0.5 · 2.4 > 1");
+    return 0;
+}
+
+# Relatedness's codec and Debug: `null` both ways, its name in both Debug forms, refusals.
+fn relatedness_surface() {
+    test_group("kin: Relatedness's surface");
+    var sb = sbuf(512);
+    assert_eq(jnt_relatedness_to_json(sb), 4, "the length");
+    assert_eq(holds(sb, "null"), 1, "a unit struct is null");
+    sb = sbuf(2);
+    assert_eq(jnt_relatedness_to_json(sb), 4, "the whole length on a short buffer");
+    assert_eq(load64(sb + 8), 2, "cut at the room");
+    assert_eq(load8(&_t_buf + 2), 170, "nothing past it");
+    sb = sbuf(512);
+    jnt_relatedness_debug(sb);
+    assert_eq(holds(sb, "Relatedness"), 1, "Debug: its name");
+    var t, v = jnt_relatedness_from_json(" null\n", 6);
+    assert(is_err_result(t) == 0, "whitespace around null");
+    var t2, v2 = jnt_relatedness_from_json("{}", 2);
+    assert_eq(v2, JNT_ERR_DESERIALIZE, "an object: Deserialize");
+    var t3, v3 = jnt_relatedness_from_json("\"Relatedness\"", 13);
+    assert_eq(v3, JNT_ERR_DESERIALIZE, "its name: Deserialize");
+    var t4, v4 = jnt_relatedness_from_json("null null", 9);
+    assert_eq(v4, JNT_ERR_DESERIALIZE, "trailing text: Deserialize");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    hamiltons_rule_sibling_altruism();
+    hamiltons_rule_rejects_costly();
+    hamiltons_rule_unrelated_never();
+    inclusive_fitness_combines();
+    inclusive_fitness_zero_relatedness();
+    alarm_call_related_group();
+    alarm_call_unrelated_no();
+    haplodiploid_super_sisters();
+    serde_roundtrip_relatedness();
+    doc_relatedness();
+    doc_hamiltons_rule();
+    doc_inclusive_fitness();
+    doc_should_alarm_call();
+    relatedness_coefficients();
+    rule_and_fitness_edges();
+    alarm_call_edges();
+    relatedness_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

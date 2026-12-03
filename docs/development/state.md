@@ -30,8 +30,27 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M2 exit: the reference scenarios (allostatic load, dual-process habituation) and bhava's call shapes | done 2026-12-02: **M2 complete** |
 | M3 part 1: social (HierarchyPosition, the contests and cohesion), bhava's `dominance_from_rank` | done 2026-12-03 |
 | M3 part 2: contagion (EmotionalState, Susceptibility, `aggregate_pressure`), bhava's contagion and cohesion shapes | done 2026-12-03 |
-| M3 part 3: kin (Relatedness, Hamilton's rule, inclusive fitness, alarm calls) | next |
+| M3 part 3: kin (Relatedness, Hamilton's rule, inclusive fitness, alarm calls) | done 2026-12-03 |
+| M3 part 4: pack (HuntPhase, hunt success, `food_share`) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 part 3, 2026-12-03** (port-parity.md §16):
+- **`src/kin.cyr`** (the f32 tier) and **`src/kin_shared.cyr`**: `hamiltons_rule`, `inclusive_fitness` and
+  `should_alarm_call` in kin.rs's order; Relatedness, a unit struct (`struct JntRelatedness { }`, which the toolchain
+  takes at size 0), its serde form `null` both ways (only `null` reads, as serde_json's unit struct) and its Debug its
+  name. Its eight coefficients are M0's generated constants (ADR 002 row 17). The alarm call's group size is an i64
+  saturated into u32's range (row 7). No D11 change.
+- **Rows:** `kin` has 3,713, all at 0 ulp: `hamiltons_rule` 1,308 (B, near ties where the product rounds onto, below
+  or above the cost), `should_alarm_call` 1,545 (B, group sizes to u32's maximum and past it, near ties),
+  `inclusive_fitness` 841 (B), and the unit struct's codec and Debug. The corpus is 128,889 rows on four targets.
+- **Tests:** `tests/kin.tcyr`, 44 assertions: kin.rs's nine tests and four doc tests, the eight coefficients, the
+  rule at a tie and with NaN, the relatedness clamp, the group size at 0 and saturated, and the unit struct's codec;
+  its f64 twin passes. The fuzz harness reads every input as a Relatedness and runs the rule and the alarm call on its
+  bits.
+- **Bookkeeping:** kin has 15 of 15 items (the 8 constants among them); the ledger has 129 of 363 tests ported.
+- **Bench** (load 4): `hamiltons_rule` 6 ns (Rust 0), `should_alarm_call` 26 ns (Rust 1); inlining the rule into the
+  alarm call gained nothing, so it stays a call.
+- **Gates:** `scripts/gates.sh` exits 0 in 407 s; coverage 204 of 207 functions (98%).
 
 **M3 part 2, 2026-12-03** (port-parity.md §15, ADR 002 rows 5 and 11 as built):
 - **`src/contagion.cyr`** (the f32 tier) and **`src/contagion_shared.cyr`** (EmotionalState, its codec and Debug,
@@ -411,6 +430,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M3 part 3: `kin` (Relatedness's coefficients, `hamiltons_rule`, `inclusive_fitness`, `should_alarm_call`). Then
-pack, swarm, territory and signals, each with bhava's shapes over its types where bhava has one (territory, signals),
+M3 part 4: `pack` (HuntPhase, `hunt_success_probability` with its `expf` sigmoid, the closed-form `food_share`).
+Then swarm, territory and signals, each with bhava's shapes over its types where bhava has one (territory, signals),
 and the M3 exit: the reference scenarios (Hamilton's rule, emotional contagion after Hatfield, quorum sensing).

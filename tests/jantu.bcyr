@@ -38,6 +38,8 @@ include "src/social_shared.cyr"
 include "src/social.cyr"
 include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
+include "src/kin_shared.cyr"
+include "src/kin.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -505,6 +507,45 @@ fn bench_contagion(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `kin` (rust-old/benches/benchmarks.rs `bench_kin`), the same bodies: hamiltons_rule(0.5,
+# 3, 1); should_alarm_call(0.5, 8, 0.3, 0.6). A million calls each, in batches of 1,000. Returns 0.
+fn bench_kin(): i64 {
+    var r: f32 = f32_from(0.5);
+    var b: f32 = f32_from(3.0);
+    var c: f32 = f32_from(1.0);
+    var yes = 0;
+    var h = bench_new("kin/hamiltons_rule");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(h);
+        var i = 0;
+        while (i < 1000) {
+            yes = yes + jnt_hamiltons_rule(r, b, c);
+            i = i + 1;
+        }
+        bench_batch_stop(h, 1000);
+        k = k + 1;
+    }
+    bench_report(h);
+    var sr: f32 = f32_from(0.3);
+    var pl: f32 = f32_from(0.6);
+    var a = bench_new("kin/should_alarm_call");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(a);
+        var j = 0;
+        while (j < 1000) {
+            yes = yes + jnt_should_alarm_call(r, 8, sr, pl);
+            j = j + 1;
+        }
+        bench_batch_stop(a, 1000);
+        k = k + 1;
+    }
+    bench_report(a);
+    if (yes != 2000000) { println("bench: the kin answers changed"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -696,6 +737,7 @@ fn main(): i64 {
     bench_memory();
     bench_social();
     bench_contagion();
+    bench_kin();
     return 0;
 }
 

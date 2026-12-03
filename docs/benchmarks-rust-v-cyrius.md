@@ -225,3 +225,18 @@ to core 5, at a load average of 5 (memory's rows at their record in the same rou
 multiplications and additions. `aggregate_pressure` steps a struct pointer, checks each state and adds into a typed
 `f32[4]` 20 times, then ranks four totals: about 6–8 ns an influence against Rust's 1.3. The spread between rounds is
 the box's load; the other rows held.
+
+## M3 part 3: kin (2026-12-03)
+
+1.2.0's criterion group `kin`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to core
+5, at a load average of 4 (memory's `reinforce` at 21–22 ns in the same rounds, under its record).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `kin/hamiltons_rule` (0.5, 3, 1) | 0 ns | 6 ns |
+| `kin/should_alarm_call` (0.5, 8, 0.3, 0.6) | 1 ns | 26 ns |
+
+**Findings.** `hamiltons_rule` is one multiplication and a comparison behind a call. `should_alarm_call` adds two
+clamps, three multiplications, the saturation and the conversion of the group size, each a call Rust inlines, and the
+call to the rule. Marking the rule `#inline` left both rows where they were (6–7 and 26–27 ns over three rounds), so it
+stays a call.

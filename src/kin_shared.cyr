@@ -1,0 +1,36 @@
+# kin_shared.cyr — kin.rs's precision-free part, shared by both tiers (ADR 005, as built): Relatedness, a unit struct,
+# with its JSON codec and Debug. Its eight coefficients are generated constants (src/constants.cyr:
+# JNT_KIN_RELATEDNESS_* in the f32 tier, JNT64_KIN_RELATEDNESS_* in the f64 tier; ADR 002 row 17). src/kin.cyr (the
+# f32 tier) and its generated f64 twin both use this file; scripts/gen_f64.py never transforms it and keeps its names,
+# so `[lib.dual]` defines them once.
+
+# The standard coefficients of relatedness, a type with no value: its coefficients are the JNT_KIN_RELATEDNESS_*
+# constants. Rust: `Relatedness` (a unit struct).
+struct JntRelatedness { }
+
+# Appends Relatedness as serde_json writes a unit struct: `null`. Returns its length (4). Rust:
+# `serde_json::to_string(&Relatedness)`.
+fn jnt_relatedness_to_json(sb): i64 {
+    return _jnt_sb_cstr(sb, "null");
+}
+
+# Reads a Relatedness document, the n bytes at text, as serde reads a unit struct: `null` (whitespace around it
+# allowed) is Ok(0); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't
+# be had. Rust: `serde_json::from_slice::<Relatedness>(text)`.
+fn jnt_relatedness_from_json(text, n): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) {
+        var v = _jnt_json_root(&doc);
+        if (v == 0 || bayan_json_v_tag(v) != JTAG_NULL) { e = JNT_ERR_DESERIALIZE; }
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends Relatedness as Rust's derived Debug writes a unit struct: its name, `Relatedness`, in both forms. Returns
+# its length.
+fn jnt_relatedness_debug(sb): i64 {
+    return _jnt_sb_cstr(sb, "Relatedness");
+}

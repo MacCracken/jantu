@@ -8621,3 +8621,89 @@ fn jnt_contagion_transfer(influence: f32, susceptibility: f32, state_match): i64
     var r: f32 = _jnt_clamp(b, f32_from(0.0), f32_from(1.0));
     return r;
 }
+
+# --- kin_shared.cyr ---
+
+# kin_shared.cyr — kin.rs's precision-free part, shared by both tiers (ADR 005, as built): Relatedness, a unit struct,
+# with its JSON codec and Debug. Its eight coefficients are generated constants (src/constants.cyr:
+# JNT_KIN_RELATEDNESS_* in the f32 tier, JNT64_KIN_RELATEDNESS_* in the f64 tier; ADR 002 row 17). src/kin.cyr (the
+# f32 tier) and its generated f64 twin both use this file; scripts/gen_f64.py never transforms it and keeps its names,
+# so `[lib.dual]` defines them once.
+
+# The standard coefficients of relatedness, a type with no value: its coefficients are the JNT_KIN_RELATEDNESS_*
+# constants. Rust: `Relatedness` (a unit struct).
+struct JntRelatedness { }
+
+# Appends Relatedness as serde_json writes a unit struct: `null`. Returns its length (4). Rust:
+# `serde_json::to_string(&Relatedness)`.
+fn jnt_relatedness_to_json(sb): i64 {
+    return _jnt_sb_cstr(sb, "null");
+}
+
+# Reads a Relatedness document, the n bytes at text, as serde reads a unit struct: `null` (whitespace around it
+# allowed) is Ok(0); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't
+# be had. Rust: `serde_json::from_slice::<Relatedness>(text)`.
+fn jnt_relatedness_from_json(text, n): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) {
+        var v = _jnt_json_root(&doc);
+        if (v == 0 || bayan_json_v_tag(v) != JTAG_NULL) { e = JNT_ERR_DESERIALIZE; }
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends Relatedness as Rust's derived Debug writes a unit struct: its name, `Relatedness`, in both forms. Returns
+# its length.
+fn jnt_relatedness_debug(sb): i64 {
+    return _jnt_sb_cstr(sb, "Relatedness");
+}
+
+# --- kin.cyr ---
+
+# kin.cyr — kin selection and inclusive fitness (Rust 1.2.0's `kin.rs`, after Hamilton 1964), the f32 tier.
+# scripts/gen_f64.py writes its f64 twin, src/f64/kin.cyr; Relatedness is shared (src/kin_shared.cyr) and its
+# coefficients are generated constants (src/constants.cyr, a tier's own; ADR 002 row 17).
+#
+# Each function is transcribed in kin.rs's operation order: Hamilton's rule compares the rounded product of relatedness
+# and benefit with the cost, so a tie or a NaN refuses the act; inclusive_fitness rounds the product, then the sum; the
+# alarm call's group size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7) and converts once
+# (`as f32`). No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/kin.tsv pins it.
+
+# Hamilton's rule: 1 when relatedness × benefit (rounded) exceeds the cost, so the altruistic act pays, else 0 (a tie
+# or a NaN refuses). Rust: `hamiltons_rule`.
+#must_use
+fn jnt_hamiltons_rule(relatedness: f32, benefit: f32, cost: f32): i64 {
+    var gain: f32 = relatedness * benefit;
+    if (gain > cost) { return 1; }
+    return 0;
+}
+
+# Inclusive fitness: the direct fitness plus the indirect fitness times the average relatedness, the relatedness
+# clamped to [0, 1] by Rust's clamp (a NaN passes through). Returns the bits. Rust: `inclusive_fitness`.
+#must_use
+fn jnt_inclusive_fitness(direct_fitness: f32, indirect_fitness: f32, average_relatedness: f32): i64 {  # f32
+    var r: f32 = _jnt_clamp(average_relatedness, f32_from(0.0), f32_from(1.0));
+    var indirect: f32 = indirect_fitness * r;
+    var total: f32 = direct_fitness + indirect;
+    return total;
+}
+
+# The alarm-call decision: 1 when warning the group_size relatives pays by Hamilton's rule, else 0. The survival
+# reduction and the predator's lethality are clamped to [0, 1]; the cost is their product, and the benefit is 0.8 of
+# the reduction per member times the group size. A group_size outside u32's range saturates into it. Rust:
+# `should_alarm_call`.
+#must_use
+fn jnt_should_alarm_call(relatedness: f32, group_size, survival_reduction: f32, predator_lethality: f32): i64 {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var reduction: f32 = _jnt_clamp(survival_reduction, zero, one);
+    var lethality: f32 = _jnt_clamp(predator_lethality, zero, one);
+    var cost: f32 = reduction * lethality;
+    var benefit_per_member: f32 = reduction * f32_from(0.8);
+    var members: f32 = _jnt_of_int(_jnt_sat_u32(group_size));
+    var total_benefit: f32 = benefit_per_member * members;
+    return jnt_hamiltons_rule(relatedness, total_benefit, cost);
+}

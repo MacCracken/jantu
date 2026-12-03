@@ -6,8 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
-# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion), with a round trip on
-# what they take. The soorat builders' float inputs join at M6.
+# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin), with a round
+# trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -38,6 +38,8 @@ include "src/social_shared.cyr"
 include "src/social.cyr"
 include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
+include "src/kin_shared.cyr"
+include "src/kin.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -330,6 +332,7 @@ fn fuzz_modules(data, len) {
     fuzz_memory(data, len);
     fuzz_social(data, len);
     fuzz_contagion(data, len);
+    fuzz_kin(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -607,6 +610,28 @@ fn fuzz_contagion(data, len) {
     return 0;
 }
 
+# The input as a Relatedness (read only from `null`: Ok(0), or Deserialize); then Hamilton's rule and the alarm call
+# on its first 24 bytes, each 0 or 1 for any bits and any group size.
+fn fuzz_kin(data, len) {
+    var t, v = jnt_relatedness_from_json(data, len);
+    if (is_err_result(t) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (v != 0) { _fz_bad = _fz_bad + 1; }
+    } elif (v != JNT_ERR_DESERIALIZE) {
+        _fz_bad = _fz_bad + 1;
+    }
+    if (len >= 24) {
+        var r: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var h = jnt_hamiltons_rule(r, b, c);
+        if (h != 0 && h != 1) { _fz_bad = _fz_bad + 1; }
+        var a = jnt_should_alarm_call(r, load64(data + 16), b, c);
+        if (a != 0 && a != 1) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -615,7 +640,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 53;
+    var nseeds = 54;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -670,6 +695,7 @@ fn main() {
     store64(seeds + 400, "{\"base\":0.7,\"rank\":0.3,\"arousal\":0.5}");
     store64(seeds + 408, "[1.5,-0.5,1e39]");
     store64(seeds + 416, "{\"Excitement\":null}");
+    store64(seeds + 424, " null ");
     var i = 0;
     while (i < 50000) {
         var n = 0;

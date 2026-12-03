@@ -60,4 +60,6 @@ modules = [
     "src/social.cyr",
     "src/contagion_shared.cyr",
     "src/contagion.cyr",
+    "src/kin_shared.cyr",
+    "src/kin.cyr",
 ]

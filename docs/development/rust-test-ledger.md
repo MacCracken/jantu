@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 116 ported; 66 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 129 ported; 53 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -22,7 +22,7 @@
 | `src/habituation.rs` | 11 | 4 | 15 | 0 | 0 | — |
 | `src/instinct.rs` | 12 | 8 | 20 | 0 | 0 | — |
 | `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
-| `src/kin.rs` | 9 | 4 | 0 | 0 | 0 | 13 (M3) |
+| `src/kin.rs` | 9 | 4 | 13 | 0 | 0 | — |
 | `src/landscape.rs` | 9 | 5 | 0 | 0 | 0 | 14 (M4) |
 | `src/lifecycle.rs` | 6 | 5 | 0 | 0 | 0 | 11 (M4) |
 | `src/logging.rs` | 1 | 1 | 2 | 0 | 0 | — |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
 | `tests/integration.rs` | 6 | 0 | 2 | 0 | 0 | 3 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **116** | **0** | **0** | |
+| **Total** | **258** | **105** | **129** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -98,6 +98,19 @@
 | `src/instinct.rs` `serde_roundtrip_instinct` | `tests/instinct.tcyr` `serde_roundtrip_instinct` |
 | `src/instinct.rs` `serde_roundtrip_instinct_type` | `tests/instinct.tcyr` `serde_roundtrip_instinct_type` |
 | `src/instinct.rs` `serde_roundtrip_priority_weights` | `tests/instinct.tcyr` `serde_roundtrip_priority_weights` |
+| `src/kin.rs` `alarm_call_related_group` | `tests/kin.tcyr` `alarm_call_related_group` |
+| `src/kin.rs` `alarm_call_unrelated_no` | `tests/kin.tcyr` `alarm_call_unrelated_no` |
+| `src/kin.rs` `doc Relatedness` | `tests/kin.tcyr` `doc_relatedness` |
+| `src/kin.rs` `doc hamiltons_rule` | `tests/kin.tcyr` `doc_hamiltons_rule` |
+| `src/kin.rs` `doc inclusive_fitness` | `tests/kin.tcyr` `doc_inclusive_fitness` |
+| `src/kin.rs` `doc should_alarm_call` | `tests/kin.tcyr` `doc_should_alarm_call` |
+| `src/kin.rs` `hamiltons_rule_rejects_costly` | `tests/kin.tcyr` `hamiltons_rule_rejects_costly` |
+| `src/kin.rs` `hamiltons_rule_sibling_altruism` | `tests/kin.tcyr` `hamiltons_rule_sibling_altruism` |
+| `src/kin.rs` `hamiltons_rule_unrelated_never` | `tests/kin.tcyr` `hamiltons_rule_unrelated_never` |
+| `src/kin.rs` `haplodiploid_super_sisters` | `tests/kin.tcyr` `haplodiploid_super_sisters` |
+| `src/kin.rs` `inclusive_fitness_combines` | `tests/kin.tcyr` `inclusive_fitness_combines` |
+| `src/kin.rs` `inclusive_fitness_zero_relatedness` | `tests/kin.tcyr` `inclusive_fitness_zero_relatedness` |
+| `src/kin.rs` `serde_roundtrip_relatedness` | `tests/kin.tcyr` `serde_roundtrip_relatedness` |
 | `src/logging.rs` `doc try_init` | `tests/logging.tcyr` `doc_try_init` |
 | `src/logging.rs` `repeated_init_does_not_panic` | `tests/logging.tcyr` `repeated_init_does_not_panic` |
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |

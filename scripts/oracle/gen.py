@@ -2933,6 +2933,126 @@ def contagion_rows():
     return m
 
 
+# ── kin (M3 part 3) ──
+#
+# kin.rs read as text: Hamilton's rule compares the rounded product `relatedness * benefit` with the cost;
+# inclusive_fitness is `direct + indirect * r.clamp(0, 1)`, rounded twice (Rust contracts nothing into a fused
+# multiply-add); should_alarm_call clamps the survival reduction and the lethality, takes the cost and the benefit per
+# member (0.8 of the reduction), scales it by the group size `as f32` and applies Hamilton's rule. The group size is a
+# u32 held in an i64, saturated into u32's range (ADR 002 row 7). Relatedness is a unit struct: serde writes `null` and
+# reads only `null`, and Debug writes its name; its eight coefficients are the constants module's rows. No D11 change.
+
+
+class KinModel:
+    """kin.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def hamilton(self, r, b, c):
+        return 1 if self.R(r * b) > c else 0
+
+    def inclusive(self, d, i, r):
+        return self.R(d + self.R(i * rclamp(r, 0.0, 1.0)))
+
+    def alarm(self, r, n, sr, pl):
+        R, L = self.R, self.L
+        sr = rclamp(sr, 0.0, 1.0)
+        cost = R(sr * rclamp(pl, 0.0, 1.0))
+        per_member = R(sr * L("0.8"))
+        total = R(per_member * R(float(sat_u32(n))))
+        return self.hamilton(r, total, cost)
+
+
+def kin_rows():
+    """kin.rs (M3 part 3), the f32 tier: hamiltons_rule (B) over relatedness, benefit and cost at their edges (NaN,
+    ±inf, ±0, −1, the smallest subnormal, the eight coefficients) and near ties where the product rounds onto, below or
+    above the cost; inclusive_fitness (B) over its three inputs' edges and draws; should_alarm_call (B) over group sizes
+    0 to u32's maximum and past it (saturated), the clamped inputs' edges, draws and near ties; Relatedness's serde codec
+    and Debug, a unit struct's `null` (A)."""
+    m = g.Module("kin")
+    rng = Rng(0x6B696E21)  # "kin!"
+    km = KinModel(T32)
+    tok, R, L = T32.tok, km.R, km.L
+    if "pub struct Relatedness;" not in rs.module_src("kin"):
+        raise SystemExit("gen: Relatedness is no longer a unit struct")
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    coef = [L(t) for t in ("1.0", "0.5", "0.25", "0.125", "0.0", "0.75")]
+    rels = [R(x) for x in (NAN, -INF, -1.0, -0.0, F32_SUB, 2.0, INF)] + coef
+    vals = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.01, 1.0, 2.5, 3.0, 10.0, 100.0, 1e30, INF)]
+
+    def ham_row(r, b, c):
+        m.row("kin::hamiltons_rule", "B", [tok(r), tok(b), tok(c)], [g.i(km.hamilton(r, b, c))])
+
+    for i, r in enumerate(rels):
+        for j, b in enumerate(vals):
+            for c in vals[(i + j) % 3::3]:
+                ham_row(r, b, c)
+    for _ in range(150):
+        r, b = R(rng.unit()), R(rng.uniform(0.0, 20.0))
+        for c in nb(R(r * b)):
+            ham_row(r, b, c)
+    for r, b, c in ((0.5, 10.0, 3.0), (0.5, 10.0, 6.0), (0.0, 100.0, 0.01), (0.75, 4.0, 2.5), (0.5, 4.0, 2.5),
+                    (0.125, 10.0, 3.0), (0.5, 10.0, 5.0), (0.5, 3.0, 1.0)):
+        ham_row(R(r), R(b), R(c))
+
+    def inc_row(d, i, r):
+        m.row("kin::inclusive_fitness", "B", [tok(d), tok(i), tok(r)], [tok(km.inclusive(d, i, r))])
+
+    for j, d in enumerate(vals):
+        for k, i in enumerate(vals):
+            for r in rels[(j + k) % 4::4]:
+                inc_row(d, i, r)
+    for _ in range(200):
+        inc_row(R(rng.uniform(0.0, 20.0)), R(rng.uniform(0.0, 40.0)), R(rng.uniform(-0.2, 1.2)))
+    for d, i, r in ((5.0, 8.0, 0.5), (5.0, 100.0, 0.0), (1e30, 1.0, 1.0), (-1e30, 1e30, 1.0)):
+        inc_row(R(d), R(i), R(r))
+
+    def alarm_row(r, n, sr, pl):
+        m.row("kin::should_alarm_call", "B", [tok(r), g.i(n), tok(sr), tok(pl)], [g.i(km.alarm(r, n, sr, pl))])
+
+    sizes = [0, 1, 2, 5, 8, 100, 1 << 24, (1 << 24) + 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    srs = [R(x) for x in (NAN, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.5, 1.0, 2.0, INF)]
+    pls = [R(x) for x in (NAN, -1.0, 0.0, 0.5, 0.8, 1.0, 2.0, INF)]
+    ars = [R(x) for x in (NAN, -1.0, 0.0, F32_SUB, 2.0, INF)] + coef
+    for i, n in enumerate(sizes):
+        for j, sr in enumerate(srs):
+            for pl in pls[(i + j) % 4::4]:
+                for r in ars[(i + 2 * j) % 4::4]:
+                    alarm_row(r, n, sr, pl)
+    for _ in range(300):
+        alarm_row(R(rng.unit()), rng.int(0, 30), R(rng.unit()), R(rng.unit()))
+    for _ in range(150):
+        n, sr, pl = rng.int(1, 30), R(rng.unit()), R(rng.unit())
+        cost = R(sr * pl)
+        total = R(R(sr * L("0.8")) * R(float(n)))
+        if total > 0.0:
+            for r in nb(R(cost / total)):
+                alarm_row(r, n, sr, pl)
+    for r, n, sr, pl in ((0.5, 5, 0.1, 0.5), (0.0, 5, 0.3, 0.8), (0.5, 8, 0.3, 0.6)):
+        alarm_row(R(r), n, R(sr), R(pl))
+
+    # serde and Debug of the unit struct.
+    m.row("kin::Relatedness::to_json", "A", [], [g.s("null")])
+    m.row("kin::Relatedness::debug", "A", [], [g.s("Relatedness"), g.s("Relatedness")])
+    docs = [b"null", b" null ", b"\tnull\n", b"nul", b"nulll", b"Null", b"NULL", b"{}", b"[]", b"0", b"false",
+            b'"Relatedness"', b'{"Relatedness":null}', b"[null]", b"", b"null null", b"null,"]
+    for doc in docs:
+        try:
+            ok = json_value(doc) is None
+        except JsonRefused:
+            ok = False
+        m.row("kin::Relatedness::from_json", "A", [g.sb(doc)], [g.i(0) if ok else g.err("Deserialize")])
+    return m
+
+
 # ── bhava's call shapes (the M2 exit) ──
 #
 # bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
@@ -3175,7 +3295,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
            ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
-           ("bhava", bhava_rows)]
+           ("kin", kin_rows), ("bhava", bhava_rows)]
 
 
 def outputs():
