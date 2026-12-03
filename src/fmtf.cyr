@@ -5,8 +5,8 @@
 # there, never edit it here. The only changes from selah's: this header, and `_sl_` / `_SL_` read as `_jnt_` / `_JNT_`.
 # selah's file is impetus's printer (its ADR 0010: Burger & Dybvig's free-format algorithm, "Printing Floating-Point
 # Numbers Quickly and Accurately", 1996, on a small exact bignum), generalised over the format as pravash's is.
-# UPSTREAM(L7): cyrius issue 2026-11-13-derive-debug-and-shortest-float-digits; replace with the stdlib's printer once
-#   it ships; parity: probe P7's rows and every JSON and Debug row unchanged.
+# UPSTREAM(L12): cyrius issue 2026-11-13-derive-debug-and-shortest-float-digits; replace with the stdlib's printer
+#   once it ships, with src/debug.cyr's f64 Debug form; parity: every JSON and Debug row unchanged.
 #
 # Forms (each appends to a str_builder), as selah documents them:
 # - `_jnt_fmt_f32_display`, `_jnt_fmt_f64_display`: Rust's `{}` — always positional, no ".0", `NaN`, `inf`, `-inf`.

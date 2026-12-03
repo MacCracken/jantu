@@ -40,5 +40,6 @@ modules = [
     "src/error.cyr",
     "src/fmtf.cyr",
     "src/json.cyr",
+    "src/debug.cyr",
     "src/logging.cyr",
 ]

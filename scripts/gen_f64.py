@@ -38,7 +38,8 @@ CHECK = "--check" in sys.argv
 SELF_TEST = "--self-test" in sys.argv
 
 # Hand-written files that serve both tiers (or neither): never transformed.
-SHARED = {"main", "constants", "crmath", "crmath_data", "crf32", "mathx", "ucd", "error", "logging", "json", "fmtf"}
+SHARED = {"main", "constants", "crmath", "crmath_data", "crf32", "mathx", "ucd", "error", "logging", "json", "debug",
+          "fmtf"}
 # Functions with a hand-written f64 twin, by f32 name (none yet).
 EXCEPTIONS = {}
 

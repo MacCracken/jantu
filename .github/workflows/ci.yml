@@ -52,6 +52,7 @@ jobs:
           python3 -I -B scripts/vendor_fmtf.py . --check
           python3 -I -B scripts/oracle/logging_xcheck.py .
           python3 -I -B scripts/oracle/json_xcheck.py .
+          python3 -I -B scripts/oracle/debug_xcheck.py .
           python3 -I -B scripts/gen_f64.py . --self-test
           python3 -I -B scripts/gen_f64.py . --check
           cyrius distlib --check

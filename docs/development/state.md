@@ -21,8 +21,32 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M1 part 1: error, its rows and tests, math.rs's tests, surface parity, the Rust-test ledger | done 2026-12-02 |
 | M1 part 2: logging, `JANTU_LOG`, fuzz | done 2026-12-02 |
 | M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | done 2026-12-02 |
-| M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | next |
-| M2–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+| M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | done 2026-12-02: **M1 complete** |
+| M2: instinct, survival, stress, habituation, memory | next |
+| M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M1 part 4, 2026-12-02** (port-parity.md §7, ADR 004 as built):
+- **`src/debug.cyr`** (shared by both tiers), the primitives every `jnt_<type>_debug(sb, p, alt, depth)` writer is
+  built from:
+  - the `{:?}` of an f32 (`_jnt_dbg_num`) and an f64 (`_jnt64_dbg_num`, through `_jnt_fmt_f64_debug`, the form the
+    vendored printer lacked);
+  - core::fmt's struct, tuple and list builders, each value writing its own indentation from its depth (the
+    PadAdapter's text);
+  - an f32 array and a one-f32 newtype (`DriveLevel(0.5)`), in each tier.
+
+  Every helper appends to the caller's buffer and returns the whole length. `JantuError` keeps its own writer.
+- **Rows:** `debug` has 25,342: `{:?}` of 10,212 f32s and 15,046 f64s, and 84 layout rows on 1.2.0's Instinct,
+  `DriveLevel`, arrays, Vecs nested three deep, and a struct of soorat's field kinds, each in both forms. The corpus
+  is 82,239 rows.
+- **Against rustc:** `scripts/oracle/debug_xcheck.py` (gates and CI) runs the models over pravash's recordings (rustc's
+  `{:?}` of 2,565 f32s and 6,871 f64s; 49 structs in both forms) and selah's Display of 12,030 floats: 0 differences.
+- **Tests:** `tests/debug.tcyr`, 34 assertions (the f64 form's bounds, empty shapes, three levels, short buffers).
+  The fuzz harness adds the float Debug writers.
+- **Also:**
+  - `src/fmtf.cyr`'s generated header names its own ledger row, L12. It had carried selah's numbering, which read as
+    jantu's L7.
+  - `src/debug.cyr` joins `[lib]` and `gen_f64.py`'s shared files.
+  - The probes give a PE run that wine truncated one named retry. It happened to P7 at a load average of 16.
 
 **M1 part 3, 2026-12-02** (port-parity.md §6, ADR 004 as built):
 - **`src/json.cyr`** (shared by both tiers), with `src/fmtf.cyr` now in `[lib]`:
@@ -194,7 +218,7 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
 - **Cyrius port:**
   - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
-  - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr` and `src/json.cyr`;
+  - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr`, `src/json.cyr` and `src/debug.cyr`;
   - the vendored float printer, `src/fmtf.cyr`;
   - the smoke stubs.
 
@@ -202,13 +226,14 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 
 ## Tests
 
-The parity corpus: 56,897 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177), all
-ok on x86_64 ELF, `--bounds`, PE and aarch64.
+The parity corpus: 82,239 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
+debug 25,342), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
 - **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/logging.tcyr` 75,
-  `tests/math.tcyr` 17 and the smoke suite 2.
-- **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers and `JantuError`'s codec).
-- **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter) and `json_xcheck.py` (31,972 rows serde_json
-  recorded).
+  `tests/debug.tcyr` 34, `tests/math.tcyr` 17 and the smoke suite 2.
+- **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers, `JantuError`'s codec, the float Debug
+  writers).
+- **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
+  recorded) and `debug_xcheck.py` (rustc's Debug of 9,436 floats and 49 structs; 12,030 Display values).
 - **Probes:** gated in `scripts/gates.sh`.
 - **Rust test ledger** (`rust-test-ledger.md`): 9 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
   later part of M1. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
@@ -226,8 +251,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M1 part 4: Debug's primitives, the last of M1. An f32's and an f64's `{:?}` text (`src/fmtf.cyr`'s Debug forms; an
-f64 Debug form for the f64 tier, which fmtf lacks), the derived `{:#?}` layout for structs, tuples and enums
-(`debug_struct`, `debug_tuple`, the PadAdapter's indentation), and their golden rows against the model, with Rust's
-Display of 9,262 f64s already checked by `json_xcheck.py`. Then M2 (instinct, survival, stress, habituation,
-memory), whose types use the JSON helpers and the Debug writers.
+M2, drives and state: `instinct`, `survival`, `stress`, `habituation` and `memory`, the first f32-tier modules
+(port plan §9). Each carries its JSON codecs and Debug writers on the M1 helpers, its golden rows (the four stateful
+updates transcribed exactly, sessions at several `dt` as class T), its Rust tests and doc tests, and its criterion
+benches against the Rust record. `stress` goes first (P11 already ran its transform); bhava consumes all five.

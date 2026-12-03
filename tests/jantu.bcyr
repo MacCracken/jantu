@@ -18,6 +18,7 @@ include "src/ucd.cyr"
 include "src/error.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
+include "src/debug.cyr"
 include "src/logging.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
@@ -55,6 +56,22 @@ fn bench_read_struct(doc, len): i64 {
     }
     _jnt_json_close(&_bh_doc);
     return ok;
+}
+
+# An Instinct as its derived Debug writes it (a unit variant, the DriveLevel newtype, an f32), at depth 0. Returns its
+# length.
+fn bench_debug_instinct(sb, alt, d: f32, p: f32): i64 {
+    var w = _jnt_dbg_text(sb, "Instinct");
+    w = w + _jnt_dbg_field(sb, alt, 0, "instinct_type", 1);
+    w = w + _jnt_dbg_text(sb, "Fear");
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, 0, "drive", 0);
+    w = w + _jnt_dbg_newtype(sb, alt, 1, "DriveLevel", d);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, 0, "priority", 0);
+    w = w + _jnt_dbg_num(sb, p);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, 0, 3);
 }
 
 # Runs the benches.
@@ -201,6 +218,41 @@ fn main(): i64 {
     i = 0;
     while (i < n) {
         var t, v = jnt_error_from_json(edoc, el, &back, &tb, 64);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+
+    # debug: Rust's `{:?}` of an f32 and an f64 (0.1), and an Instinct's `{:#?}`, into a caller's buffer.
+    b = bench_new("debug/f32 (0.1)");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb7 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        _jnt_dbg_num(sb7, x1);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var y1: f64 = 0.1;
+    b = bench_new("debug/f64 (0.1)");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb8 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        _jnt64_dbg_num(sb8, y1);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var dr: f32 = f32_from(0.5);
+    var pr: f32 = f32_from(0.75);
+    b = bench_new("debug/Instinct {:#?}");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb9 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        bench_debug_instinct(sb9, 1, dr, pr);
         i = i + 1;
     }
     bench_batch_stop(b, n);

@@ -28,7 +28,9 @@
 # - `logging` rows (M1 part 2): the level src/logging.cyr gives the host's events from JANTU_LOG (unset, read or
 #   refused), class A; a form the port refuses takes `warn` (ADR 002 row 13);
 # - `json` rows (M1 part 3): src/json.cyr's writers (serde_json's text of f32, f64, String, u64 and bool) and readers
-#   (each document's value, or Err(Deserialize)), and in `error`, JantuError's codec both ways, class A.
+#   (each document's value, or Err(Deserialize)), and in `error`, JantuError's codec both ways, class A;
+# - `debug` rows (M1 part 4): src/debug.cyr's `{:?}` of an f32 and an f64, and the derived layout of jantu's shapes,
+#   built here from the helpers as a type's writer builds it, in both forms (`{:?}` then `{:#?}`), class A.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -40,6 +42,7 @@ include "src/ucd.cyr"
 include "src/error.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
+include "src/debug.cyr"
 include "src/logging.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -335,6 +338,136 @@ fn _par_logging(fp, fl): i64 {
     return 1;
 }
 
+# ── debug rows ──────────────────────────────────────────────────────────────────────
+
+# Writes an Instinct from inputs k (`s:` its InstinctType), k + 1 (`g:` / `f:` its drive) and k + 2 (its priority) at
+# depth, as its derived Debug does, in the f32 tier (wide 0) or the f64 tier (wide 1). Returns its length.
+fn _par_dbg_instinct(sb, alt, depth, k, wide): i64 {
+    var w = _jnt_dbg_text(sb, "Instinct");
+    w = w + _jnt_dbg_field(sb, alt, depth, "instinct_type", 1);
+    w = w + _jnt_dbg_text(sb, _par_in_cstr(k));
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "drive", 0);
+    if (wide == 1) {
+        var d64: f64 = _par_in(k + 1);
+        w = w + _jnt64_dbg_newtype(sb, alt, depth + 1, "DriveLevel", d64);
+    } else {
+        var d: f32 = _par_in(k + 1);
+        w = w + _jnt_dbg_newtype(sb, alt, depth + 1, "DriveLevel", d);
+    }
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "priority", 0);
+    if (wide == 1) {
+        var p64: f64 = _par_in(k + 2);
+        w = w + _jnt64_dbg_num(sb, p64);
+    } else {
+        var pr: f32 = _par_in(k + 2);
+        w = w + _jnt_dbg_num(sb, pr);
+    }
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 3);
+}
+
+# The inputs from k on, n of them, as consecutive binary32 (wide 0) or binary64 (wide 1) values in fresh memory.
+fn _par_dbg_floats(k, n, wide): i64 {
+    var size = 4;
+    if (wide == 1) { size = 8; }
+    var p = alloc(size * n + 8);
+    var i = 0;
+    while (i < n) {
+        if (wide == 1) { store64(p + 8 * i, _par_in(k + i)); } else { store32(p + 4 * i, _par_in(k + i)); }
+        i = i + 1;
+    }
+    return p;
+}
+
+# Writes the layout row `fp` names, in the form alt, at depth 0. Returns its length, or -1 for no such row.
+fn _par_dbg_shape(fp, fl, sb, alt): i64 {
+    if (_par_eq(fp, fl, "Debug<Instinct>") == 1) { return _par_dbg_instinct(sb, alt, 0, 0, 0); }
+    if (_par_eq(fp, fl, "Debug<Instinct (f64)>") == 1) { return _par_dbg_instinct(sb, alt, 0, 0, 1); }
+    if (_par_eq(fp, fl, "Debug<DriveLevel>") == 1) {
+        var x: f32 = _par_in(0);
+        return _jnt_dbg_newtype(sb, alt, 0, "DriveLevel", x);
+    }
+    if (_par_eq(fp, fl, "Debug<[f32; 3]>") == 1 || _par_eq(fp, fl, "Debug<Vec<f32>>") == 1) {
+        return _jnt_dbg_nums(sb, alt, 0, _par_dbg_floats(0, _par_in_n, 0), _par_in_n);
+    }
+    if (_par_eq(fp, fl, "Debug<Vec<f64>>") == 1) {
+        return _jnt64_dbg_nums(sb, alt, 0, _par_dbg_floats(0, _par_in_n, 1), _par_in_n);
+    }
+    var n = 0;
+    var w = 0;
+    var i = 0;
+    if (_par_eq(fp, fl, "Debug<Vec<[f32; 3]>>") == 1) {
+        n = _par_in_n / 3;
+        var p = _par_dbg_floats(0, _par_in_n, 0);
+        w = _jnt_sb_byte(sb, 91);
+        while (i < n) {
+            var first = 0;
+            if (i == 0) { first = 1; }
+            w = w + _jnt_dbg_item(sb, alt, 0, first);
+            w = w + _jnt_dbg_nums(sb, alt, 1, p + 12 * i, 3);
+            w = w + _jnt_dbg_next(sb, alt);
+            i = i + 1;
+        }
+        return w + _jnt_dbg_list_end(sb, alt, 0, n);
+    }
+    if (_par_eq(fp, fl, "Debug<Vec<Instinct>>") == 1) {
+        n = _par_in_n / 3;
+        w = _jnt_sb_byte(sb, 91);
+        while (i < n) {
+            var f1 = 0;
+            if (i == 0) { f1 = 1; }
+            w = w + _jnt_dbg_item(sb, alt, 0, f1);
+            w = w + _par_dbg_instinct(sb, alt, 1, 3 * i, 0);
+            w = w + _jnt_dbg_next(sb, alt);
+            i = i + 1;
+        }
+        return w + _jnt_dbg_list_end(sb, alt, 0, n);
+    }
+    if (_par_eq(fp, fl, "Debug<Scalars>") == 1) {
+        var lw[8];
+        var lp = _par_in_bytes(3, &lw);
+        w = _jnt_dbg_text(sb, "Scalars");
+        w = w + _jnt_dbg_field(sb, alt, 0, "count", 1);
+        w = w + _jnt_dbg_u64(sb, _par_in(0));
+        w = w + _jnt_dbg_next(sb, alt);
+        w = w + _jnt_dbg_field(sb, alt, 0, "owner_id", 0);
+        w = w + _jnt_dbg_u64(sb, _par_in(1));
+        w = w + _jnt_dbg_next(sb, alt);
+        w = w + _jnt_dbg_field(sb, alt, 0, "alive", 0);
+        w = w + _jnt_dbg_bool(sb, _par_in(2));
+        w = w + _jnt_dbg_next(sb, alt);
+        w = w + _jnt_dbg_field(sb, alt, 0, "label", 0);
+        w = w + _jnt_debug_str(sb, lp, load64(&lw));
+        w = w + _jnt_dbg_next(sb, alt);
+        return w + _jnt_dbg_struct_end(sb, alt, 0, 4);
+    }
+    return 0 - 1;
+}
+
+# One `debug` row (src/debug.cyr): a float's `{:?}`, or a shape's `{:?}` and `{:#?}`.
+fn _par_debug(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "f32::debug") == 1) {
+        var x: f32 = _par_in(0);
+        return _par_text(sb, _jnt_dbg_num(sb, x));
+    }
+    if (_par_eq(fp, fl, "f64::debug") == 1) {
+        var y: f64 = _par_in(0);
+        return _par_text(sb, _jnt64_dbg_num(sb, y));
+    }
+    var w = _par_dbg_shape(fp, fl, sb, 0);
+    if (w < 0) { return 0; }
+    if (_par_text(sb, w) != 1) { return 0 - 1; }
+    var hdr2[24];
+    var buf2[_PAR_TEXT_CAP];
+    var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
+    return _par_text(sb2, _par_dbg_shape(fp, fl, sb2, 1));
+}
+
 # ── the hooks tests/parity_core.cyr calls ───────────────────────────────────────────
 
 # Fills the got list for one row: 1 handled, 0 pending, -1 unusable.
@@ -346,6 +479,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "error") == 1) { return _par_error(fp, fl); }
     if (_par_eq(mp, ml, "logging") == 1) { return _par_logging(fp, fl); }
     if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
+    if (_par_eq(mp, ml, "debug") == 1) { return _par_debug(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }

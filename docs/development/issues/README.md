@@ -42,6 +42,12 @@ New issues:
 |---|---|---|---|
 | [no f32 decimal parse](2026-11-12-no-f32-decimal-parse.addendum.md) | cyrius `docs/development/issues/2026-11-12-no-f32-decimal-parse.md` (and bayan's companion, `2026-11-12-json-tree-number-keeps-no-source-text.md`) | a second user, after pravash: every f32 field of 1.x's 53 serde types; 9,071 read rows against MPFR, 1,570 of them on and beside 157 binary32 midpoints; the midpoint step's cost | L10 |
 
+## Drafted at M1 part 4 (2026-12-02), not yet filed
+
+| Draft | Target | What it adds | Ledger |
+|---|---|---|---|
+| [derived Debug and shortest digits](2026-11-13-derive-debug-and-shortest-float-digits.addendum.md) | cyrius `docs/development/issues/2026-11-13-derive-debug-and-shortest-float-digits.md` | 53 derives in two tiers; the f64 Debug form the vendored printer lacked; 25,342 rows, and the models against rustc's recorded text | L12 |
+
 ## Checked and not drafted
 
 - **An array of structs cannot be subscripted** (`a[i].f`, P4). This is by design: the compiler's error names the

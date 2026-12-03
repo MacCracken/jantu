@@ -66,6 +66,16 @@ the stdlib has no shortest printer.
   escape, nesting past 128 containers), the document is refused. These are bayan issues, mapped in json_xcheck.py's
   report; none occurs in a document serde_json writes.
 
+## As built (M1 part 4, 2026-12-02)
+
+`src/debug.cyr` (shared by both tiers; port-parity.md §7): point 5's writers are built from its primitives, the
+`{:?}` of an f32 (`_jnt_dbg_num`) and an f64 (`_jnt64_dbg_num`), and core::fmt's struct, tuple and list builders.
+Each value writes its own indentation from its depth, which gives the PadAdapter's text. Like the JSON writers, they
+append to the caller's buffer and return the whole length. The vendored printer has an f32 Debug form only, so jantu
+adds the f64 one beside it (`UPSTREAM(L12)`, with the printer). A type's writer is `jnt_<type>_debug(sb, p, alt,
+depth)`, depth 0 at the top. `JantuError` keeps its M1 part 1 writer (`jnt_error_debug(sb, p, alternate)`): it is
+never a field.
+
 ## Alternatives considered
 
 - **`#derive(Serialize)`.** Rejected: no validation hook, f32 written widened, and open High-severity decoder bugs.

@@ -52,10 +52,20 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   against 31,972 rows serde_json wrote and decided for selah, rasayan and pravash: 0 differences, and 5 rows mapped to
   bayan's known gaps in unread members. `tests/json.tcyr` has 139 assertions, and `tests/error.tcyr` gains error.rs's
   `serde_roundtrip_jantu_error`.
-- **Fuzz**: `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG`, the text writers, the JSON readers and
-  `JantuError`'s codec, under `--poison --bounds`. Every number read writes back to text that reads to the same bits.
+- **debug** (M1 part 4, `src/debug.cyr`, shared by both tiers; ADR 004 as built, port-parity.md §7): the primitives
+  every type's Debug writer is built from. They write Rust's `{:?}` of an f32 and an f64, the f64 form added beside
+  the vendored printer, which had none (`UPSTREAM(L12)`). They also cover core::fmt's struct, tuple and list builders
+  in both `{:?}` and `{:#?}`, with each value writing its own indentation from its depth. Every helper writes into
+  the caller's buffer and returns the whole length. It comes with 25,342 `debug` rows and
+  `scripts/oracle/debug_xcheck.py`, which checks the models against rustc's recorded text: pravash's 9,436 floats and
+  49 structs in both forms, and selah's Display of 12,030 floats, with 0 differences. `tests/debug.tcyr` has 34
+  assertions.
+- **Fuzz**: `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG`, the text writers, the JSON readers,
+  `JantuError`'s codec and the float Debug writers, under `--poison --bounds`. Every number read writes back to text
+  that reads to the same bits.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
-  Python model of Rust's text; `logging`, 140; `json`, 42,177. The corpus is 56,897 rows, all ok on four targets.
+  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342. The corpus is 82,239 rows, all ok on
+  four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.
@@ -115,7 +125,14 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **ADR 002 row 15** says what a bare-metal consumer can use (P10).
 - **The port plan** gains ledger row L7: bayan's tree gaps, read through pramana's pre-pass; and at M1 part 3 rows L9
   (the f64 parse's long exponents), L10 (no binary32 decimal parse) and L11 (`vec`'s abort past `VEC_CAP_MAX`).
-- **Manifest** (M1 part 3): `src/fmtf.cyr` and `src/json.cyr` join `[lib]`; the bundle's sidecar names `vec`.
+- **Manifest** (M1 part 3): `src/fmtf.cyr` and `src/json.cyr` join `[lib]`; the bundle's sidecar names `vec`. At
+  part 4, `src/debug.cyr` joins it.
+- **`src/fmtf.cyr`'s header** names jantu's ledger row for the printer, L12; it had carried selah's numbering, which
+  read as jantu's L7.
+- **`scripts/probes/run.sh`**: a probe's PE run whose output is shorter than its ELF run's gets one more try, and the
+  log says so. On a loaded host wine sometimes drops the tail of a program's output and still exits 0; this happened to
+  P7 at a load average of 16, and three runs by hand were whole. A real difference still repeats, and the whole output
+  is still compared.
 - **`scripts/gen_f64.py`**: a shared file's helper with no `_jnt64_` twin (`_jnt_jw_key`, `jnt_sb_on`) keeps its name
   in the f64 tier, and one with a twin (`_jnt_jw_num`) is renamed to it.
 - **`scripts/surface_parity.py` and `scripts/rust_test_ledger.py`** drop their M1 part 3 LATER entries: error has all

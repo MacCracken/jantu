@@ -21,7 +21,8 @@ binary32 argument of the f32 functions whose binary64 result is a binary32 midpo
 `error` (JantuError's names, messages, Display and Debug text, a str's Debug text, and the JSON codec, class A),
 `logging` (the level JANTU_LOG gives, class A) and `json` (serde_json's text of floats, Strings, integers and bools,
 and what each reader takes from a document: the float nearest its text at the tier's precision, or a refusal, class
-A), and writes src/ucd.cyr (the Grapheme_Extend ranges Rust's str Debug needs). Before writing, `--write` and `--check` also prove
+A) and `debug` (Rust's `{:?}` of an f32 and an f64, and the derived `{:?}` / `{:#?}` layout of jantu's shapes, class A),
+and writes src/ucd.cyr (the Grapheme_Extend ranges Rust's str Debug needs). Before writing, `--write` and `--check` also prove
 D9: no float literal of the spec double-rounds through binary64.
 """
 import hashlib
@@ -1266,8 +1267,97 @@ def error_json_rows(m):
         m.row("error::JantuError::from_json", "A", [g.sb(doc)], outs)
 
 
+# ── Debug (M1 part 4, D13, ADR 004 point 5): Rust's `{:?}` of a float and the derived layout ──
+
+def enum_variants(module, name):
+    """A unit enum's variant names, in declaration order, read from the spec's text."""
+    body = rs.block(rs.module_src(module), rf"pub enum {name}\b[^{{]*\{{")
+    return re.findall(r"^\s*(\w+)\s*(?:=\s*\d+\s*)?,", body, re.M)
+
+
+def instinct_value(kind, d, p, width=32):
+    """Instinct's Debug value (instinct.rs: `instinct_type: InstinctType, drive: DriveLevel, priority: f32`)."""
+    fk = f"f{width}"
+    return ("struct", "Instinct", [("instinct_type", ("unit", kind)), ("drive", ("tuple", "DriveLevel", [(fk, d)])),
+                                   ("priority", (fk, p))])
+
+
+def debug_rows():
+    """Rust's `{:?}` of every float the JSON rows write, at each precision (fmtf's f32 Debug form and src/debug.cyr's
+    f64 one), and the derived layout of the shapes jantu's types are made of, each row giving `{:?}` then `{:#?}`:
+    Instinct (a unit variant, the DriveLevel newtype, an f32), the newtype alone, `[f32; 3]`, `Vec<f32>`,
+    `Vec<[f32; 3]>` and `Vec<Instinct>` (lists nested two deep), a struct of an integer, a u64, a bool and a String
+    (soorat's fields), and the f64 tier's float composites. Class A."""
+    m = g.Module("debug")
+    rng = Rng(0x64656267)  # "debg"
+    s32, r32 = json_floats32(rng)
+    s64, r64 = json_floats64(rng)
+    for b in s32 + r32:
+        m.row("f32::debug", "A", [g_bits(b)], [g.s(rs.debug_float(from_bits32(b), 32))])
+    for b in s64 + r64:
+        m.row("f64::debug", "A", [f_bits(b)], [g.s(rs.debug_float(from_bits(b), 64))])
+
+    def both(fn, ins, v):
+        m.row(fn, "A", ins, [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+
+    pool32 = s32 + r32
+    pool64 = s64 + r64
+
+    def pick32():
+        return pool32[rng.int(0, len(pool32) - 1)]
+
+    def pick64():
+        return pool64[rng.int(0, len(pool64) - 1)]
+
+    kinds = enum_variants("instinct", "InstinctType")
+    if kinds[:3] != ["Hunger", "Thirst", "Fear"] or len(kinds) != 9:
+        raise SystemExit(f"gen: InstinctType's variants changed: {kinds}")
+    fixed = [(0x3F000000, 0x3F400000), (0x80000000, 0x00000000), (0x7FC00000, 0x7F800000), (0x33D6BF95, 0x5A0E1BCA),
+             (0x38D1B717, 0x38D1B716), (0x00000001, 0xFF7FFFFF)]
+    for i, (db, pb) in enumerate(fixed + [(pick32(), pick32()) for _ in range(18)]):
+        kind = kinds[i % len(kinds)]
+        both("Debug<Instinct>", [g.s(kind), g_bits(db), g_bits(pb)],
+             instinct_value(kind, from_bits32(db), from_bits32(pb)))
+    for b in [0x3F000000, 0x00000000, 0x80000000, 0x3F800000, 0x7F800000, 0xFFC00000] + [pick32() for _ in range(6)]:
+        both("Debug<DriveLevel>", [g_bits(b)], ("tuple", "DriveLevel", [("f32", from_bits32(b))]))
+    for _ in range(8):
+        bs = [pick32() for _ in range(3)]
+        both("Debug<[f32; 3]>", [g_bits(b) for b in bs], ("list", [("f32", from_bits32(b)) for b in bs]))
+    for n in (0, 1, 2, 5, 12):
+        bs = [pick32() for _ in range(n)]
+        both("Debug<Vec<f32>>", [g_bits(b) for b in bs], ("list", [("f32", from_bits32(b)) for b in bs]))
+    for k in (0, 1, 2, 3):
+        groups = [[pick32() for _ in range(3)] for _ in range(k)]
+        both("Debug<Vec<[f32; 3]>>", [g_bits(b) for grp in groups for b in grp],
+             ("list", [("list", [("f32", from_bits32(b)) for b in grp]) for grp in groups]))
+    for k in (0, 1, 2, 3):
+        items = [(kinds[rng.int(0, len(kinds) - 1)], pick32(), pick32()) for _ in range(k)]
+        ins = [tok for kind, db, pb in items for tok in (g.s(kind), g_bits(db), g_bits(pb))]
+        both("Debug<Vec<Instinct>>", ins,
+             ("list", [instinct_value(kind, from_bits32(db), from_bits32(pb)) for kind, db, pb in items]))
+    labels = [b"", b"Foraging", b'say "hi"', b"tab\there\nnewline", "café é \U0001f600".encode(), b"\x00\x01\x7f",
+              b"a\x80b"] + [ch.encode() for ch in TEXT_CHARS[:8]]
+    counts = [(0, 0), (1, 1), (4294967295, 2**63 - 1), (7, 2**63), (12, 2**64 - 1)]
+    for i, raw in enumerate(labels):
+        c, owner = counts[i % len(counts)]
+        alive = i % 2
+        word = owner - (1 << 64) if owner >= 1 << 63 else owner
+        both("Debug<Scalars>", [g.i(c), g.i(word), g.i(alive), g.sb(raw)],
+             ("struct", "Scalars", [("count", ("int", c)), ("owner_id", ("int", owner)), ("alive", ("bool", alive)),
+                                    ("label", ("str", rs.from_utf8_lossy(raw)))]))
+    for i, (db, pb) in enumerate([(0x3FE0000000000000, 0x3FE8000000000000), (0x8000000000000000, 0x7FF8000000000000)]
+                                 + [(pick64(), pick64()) for _ in range(6)]):
+        kind = kinds[i % len(kinds)]
+        both("Debug<Instinct (f64)>", [g.s(kind), f_bits(db), f_bits(pb)],
+             instinct_value(kind, from_bits(db), from_bits(pb), 64))
+    for n in (0, 1, 3, 7):
+        bs = [pick64() for _ in range(n)]
+        both("Debug<Vec<f64>>", [f_bits(b) for b in bs], ("list", [("f64", from_bits(b)) for b in bs]))
+    return m
+
+
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
-           ("logging", logging_rows), ("json", json_rows)]
+           ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows)]
 
 
 def outputs():

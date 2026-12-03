@@ -78,3 +78,21 @@ caller buffer or reads a whole document: open (the pre-pass, bayan's tree in the
   No global heap is touched (`tests/json.tcyr`'s soak).
 - In the same rounds the error rows read 325–331 ns (display), 396–413 ns (debug) and 4.13–4.31 µs (str_debug). Those
   are within part 2's spread at a higher load: the writers are unchanged.
+
+## M1 part 4: debug (2026-12-02)
+
+1.2.0 has no Debug bench. Three rounds, pinned to core 5, at a load average of 4.7, each into a 256-byte caller
+buffer.
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `debug/f32 (0.1)` | — | 308–309 ns |
+| `debug/f64 (0.1)` | — | 376–378 ns |
+| `debug/Instinct {:#?}` (a unit variant, the `DriveLevel` newtype, an f32: 84 bytes) | — | 1.53 µs |
+
+**Findings.**
+- **A float's Debug costs what its JSON text costs**: one digit generation in the vendored printer. In the same rounds
+  `json/f32 write (0.1)` read 319–320 ns. The f64 form's extra 70 ns is the larger bignum binary64's digits need.
+- **An Instinct's `{:#?}` is two floats and 84 bytes**: about 0.6 µs of digits and 0.9 µs of text at about 10 ns a
+  byte. That is the ASCII writers' rate from part 1: a call per byte into the builder, which never grows.
+- Part 3's rows, rerun here at a lower load: `json/f32 write (0.12345679)` 1.33 µs, `error/display` 302–304 ns.

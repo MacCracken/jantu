@@ -20,6 +20,7 @@ python3 -I -B scripts/oracle/cr_verify.py --quick --targets elf,aarch64,pe   # t
 python3 -I -B scripts/probes/p3_midpoints.py --check # f32_midpoints.tsv against MPFR (--scan rewrites it: minutes)
 python3 -I -B scripts/oracle/logging_xcheck.py .     # the logging rows against Rust's filter, through rasayan's rows
 python3 -I -B scripts/oracle/json_xcheck.py .        # the JSON models against serde_json's recorded text and verdicts
+python3 -I -B scripts/oracle/debug_xcheck.py .       # the Debug models against rustc's recorded text
 ```
 
 | File | What it is |
@@ -33,6 +34,7 @@ python3 -I -B scripts/oracle/json_xcheck.py .        # the JSON models against s
 | `cr_verify.py` | mastishk's verifier: the vendored binary64 primitives (and their accurate paths) against MPFR, on up to three targets, with a tamper self-test |
 | `f32_midpoints.tsv` | Every binary32 argument at which `crf32`'s narrowing needs its tie-break (P3's exhaustive scan; committed, written by `scripts/probes/p3_midpoints.py --scan`): the `midpoints` module's input |
 | `logging_xcheck.py` | The `logging` rows against the level Rust's `EnvFilter` gave the same forms, from rasayan's recorded rows (port-parity §5) |
+| `debug_xcheck.py` | rustsrc.py's Debug models (`debug_float`, `debug_render`) against rustc's text, recorded by pravash (9,436 floats, 49 structs in both forms) and selah (12,030 Display values): 0 differences (port-parity §7) |
 | `json_xcheck.py` | gen.py's JSON models (serde_json's text, its float, integer and String readers, serde's struct and unit-variant rules) against what serde_json 1.0.154 wrote and decided for selah, rasayan and pravash: 31,972 rows, 0 differences, 5 of bayan's gaps mapped (port-parity §6) |
 
 ## Format 1
@@ -56,7 +58,7 @@ One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`.
   - T: trajectory;
   - F: functional, measured, never gated.
 
-## What's generated (M0 parts 2c and 3, M1 parts 1–3)
+## What's generated (M0 parts 2c and 3, M1)
 
 | Output | Rows / lines | What it is |
 |---|---|---|
@@ -66,7 +68,8 @@ One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`.
 | `tests/golden/error.tsv` | 1,101 | `error.rs` (M1 parts 1 and 3), class A: each JantuError variant's message, read from its `#[error]` text; thiserror's Display and the derived Debug (`{:?}`, `{:#?}`) of every variant over texts that take every branch of a String's text (escapes, grapheme-extended and unprintable chars, ill-formed UTF-8 read as `from_utf8_lossy`); a str's Debug on its own; and the serde codec both ways (externally tagged), with refused shapes |
 | `tests/golden/logging.tsv` | 140 | `logging.rs` (M1 part 2), class A: the level `try_init` gives the host's events for the variable unset and 139 `JANTU_LOG` forms |
 | `tests/golden/json.tsv` | 42,177 | `src/json.cyr`'s helpers (M1 part 3), class A: serde_json's text of 10,212 binary32 and 15,046 binary64 values; the value each float reader gives for 9,071 and 7,453 documents (the nearest at the tier's precision, binary32 midpoints included, or refused); u32, u64, bool and String both ways (port-parity §6) |
-| `tests/golden/modules.txt` | 6 | The module list the harness reads |
+| `tests/golden/debug.tsv` | 25,342 | Debug's primitives (M1 part 4), class A: `{:?}` of 10,212 binary32 and 15,046 binary64 values, and the derived layout, `{:?}` and `{:#?}`, of 1.2.0's Instinct, the `DriveLevel` newtype, arrays, Vecs nested three deep and a struct of soorat's field kinds (port-parity §7) |
+| `tests/golden/modules.txt` | 7 | The module list the harness reads |
 | `src/ucd.cyr` | 49 ranges | Unicode 17.0.0's Grapheme_Extend ranges outside Mn and Me, from `ucd/GraphemeExtend-17.0.0.txt` (`UPSTREAM(L8)`), which Rust's str Debug needs |
 | `src/constants.cyr` | 9 items | Every scalar const: a float one as a typed f32 global `JNT_<MODULE>_<SCOPE>_<NAME>` and an f64 global `JNT64_…`, an integer one as a shared `const JNT_…`, under its Rust doc comment |
 | `tests/parity_const.cyr` | — | The harness's `const` / `const64` dispatcher, one comparison per constant |

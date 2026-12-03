@@ -463,3 +463,33 @@ through a 32-byte scratch builder on the stack, so fmtf's printer never meets a 
 variant readers on §4.4's document shapes, a midpoint found by its place among numbers in a document full of strings
 with digits and escaped quotes, and the million-digit mantissa. The fuzz harness reads 50,000 inputs as documents:
 every number read writes back to text that reads to the same bits, and every `JantuError` read round-trips.
+
+## 7. Debug: Rust's `{:?}` and `{:#?}` (M1 part 4, 2026-12-02)
+
+`src/debug.cyr` holds the primitives every `jnt_<type>_debug` writer is built from, for both tiers (ADR 004 point 5,
+as built): the float forms, and core::fmt's struct, tuple and list builders, with the PadAdapter's indentation
+written by each value from its depth. Every helper appends to the caller's buffer and returns the whole length.
+`JantuError` keeps its own writer in `src/error.cyr`: its text is the same, and no jantu type holds one as a field.
+
+| Rows (`tests/golden/debug.tsv`, class A) | Count | What |
+|---|---|---|
+| `f32::debug` | 10,212 | `{:?}` of the binary32 values the JSON rows write: positional with `.0` from 1e-4 to below 1e16 (the bounds as binary32 values), else `d.ddde<k>`; NaN payloads, ±0, ±inf |
+| `f64::debug` | 15,046 | The same in binary64, through `_jnt_fmt_f64_debug`: the vendored printer has an f32 Debug form only, so jantu adds the f64 one beside it (`UPSTREAM(L12)`) |
+| `Debug<Instinct>`, `Debug<Instinct (f64)>` | 24, 8 | 1.2.0's Instinct: a unit variant, the `DriveLevel` newtype and an f32, in both forms; the newtype nests at depth 1 |
+| `Debug<DriveLevel>`, `Debug<[f32; 3]>`, `Debug<Vec<f32>>`, `Debug<Vec<f64>>` | 12, 8, 5, 4 | A newtype, a fixed array, Vecs of 0 to 12 entries |
+| `Debug<Vec<[f32; 3]>>`, `Debug<Vec<Instinct>>` | 4, 4 | Lists nested two and three levels deep |
+| `Debug<Scalars>` | 15 | A u32, a u64 (past 2⁶³ too), a bool and a String (escapes, grapheme extenders, bytes that are not UTF-8): soorat's field kinds |
+
+The harness builds each shape from the helpers, as a type's writer will, and compares both forms.
+
+**Against rustc** (`scripts/oracle/debug_xcheck.py`, in the gates and CI):
+
+| Recorded by | Rows | Differences |
+|---|---|---|
+| pravash 2.0.0 (frozen): rustc's `{:?}` of f32s and f64s | 2,565 + 6,871 | 0 |
+| pravash: its types' derived Debug, `{:?}` and `{:#?}`: all-f64 and all-integer structs, and FluidParticle (a nested tuple struct, an integer, an array) | 40 + 9 | 0 |
+| selah 1.0.1 (tag): Rust's Display of f32s and f64s, the same shortest digits and tie rule as Debug | 5,418 + 6,612 | 0 |
+
+**Tests and fuzz.** `tests/debug.tcyr` (34 assertions) holds what rows can't: the f64 form at the bit patterns either
+side of its two bounds, empty structs, tuples and lists in both forms, three levels of nesting, and every helper on a
+buffer too small. The fuzz harness writes each input's first bytes as an f32 and an f64 into a buffer of random room.

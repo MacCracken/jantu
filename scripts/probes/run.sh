@@ -146,7 +146,15 @@ selfcheck() { # selfcheck <probe> <summary pattern> <same|own>
         case $label in
             elf) "./$OUT/$p" > "$OUT/$p-$label.out" 2>&1; rc=$? ;;
             aarch64) qemu-aarch64 "./$OUT/$p-a64" > "$OUT/$p-$label.out" 2>&1; rc=$? ;;
-            pe) env WINEDEBUG=-all wine "./$OUT/$p.exe" > "$OUT/$p-$label.out" 2>&1; rc=$? ;;
+            pe) env WINEDEBUG=-all wine "./$OUT/$p.exe" > "$OUT/$p-$label.out" 2>&1; rc=$?
+                # wine can drop the tail of a program's output on a loaded host and still exit 0 (seen on p7 at a
+                # load average of 16). A run shorter than ELF's gets one more try, named here; a real difference
+                # repeats, and the comparison below still sees every line.
+                if [ "$rc" -eq 0 ] && [ "$(wc -l < "$OUT/$p-$label.out")" -lt "$(wc -l < "$OUT/$p-elf.out")" ]; then
+                    echo "probe $p pe: output truncated ($(wc -l < "$OUT/$p-$label.out") of" \
+                        "$(wc -l < "$OUT/$p-elf.out") lines), run again"
+                    env WINEDEBUG=-all wine "./$OUT/$p.exe" > "$OUT/$p-$label.out" 2>&1; rc=$?
+                fi ;;
         esac
         if [ "$rc" -eq 0 ] && ! grep -q 'FAILED' "$OUT/$p-$label.out" && grep -qE "$pat" "$OUT/$p-$label.out"; then
             echo "probe $p $label: $(grep -E "$pat" "$OUT/$p-$label.out" | tail -1)"

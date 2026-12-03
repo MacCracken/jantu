@@ -9,7 +9,7 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 | Milestone | Scope | Release |
 |---|---|---|
 | M0 | scaffold, Python + MPFR reference tooling, parity harness, probes | — |
-| M1 | foundation: correctly rounded primitives (binary64 and binary32), NaN-semantic helpers, errors, logging, JSON | — |
+| M1 | foundation: correctly rounded primitives (binary64 and binary32), NaN-semantic helpers, errors, logging, JSON, Debug (done 2026-12-02) | — |
 | M2 | drives and state: instinct, survival, stress, habituation, memory | — |
 | M3 | social and group: social, contagion, kin, pack, swarm, territory, signals | — |
 | M4 | ecology and life history: foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle | — |
