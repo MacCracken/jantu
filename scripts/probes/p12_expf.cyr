@@ -1,0 +1,113 @@
+# Probe 12 (M2, the binary32 exp's fast path): src/crf32.cyr's `_jnt_cr_expf` against its exact path alone
+# (`_jnt_cr_expf_exact`, kimiya's correctly rounded binary64 exp narrowed, the midpoint settled by the accurate path),
+# over binary32 bit patterns. scripts/probes/p12_expf.py runs it over all 2^32 in chunks (`--scan`, minutes on 12
+# processes) and requires no difference; scripts/probes/run.sh runs a strided sample on x86_64 ELF, aarch64 and PE.
+#
+#   cyrius build scripts/probes/p12_expf.cyr build/probes/p12_expf
+#   P12_START=<bits> P12_END=<bits> [P12_STEP=<n>] ./build/probes/p12_expf
+#
+# For each pattern x in [P12_START, P12_END), every P12_STEP-th: both functions' bits (a NaN result compared as NaN),
+# a `diff <x> <fast> <exact>` line for each of the first 10 that differ; for x in the fast path's domain (−87, 88), the
+# fast value's distance from kimiya's correctly rounded binary64 e^x in binary64 ulps (their bit patterns' difference:
+# both positive and normal), and whether the rounding test took the fast value or fell back. It also checks that
+# `_JNT_EXPF_LN2N` is kimiya's L1 + L2 rounded once. At the end:
+# `p12 <start> <end>: <n> compared, <d> differ, <f> fast, <g> fell back, max <u> ulps`.
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+
+# A decimal environment variable, or dflt when it is unset.
+fn p12_env(name, dflt): i64 {
+    var s = getenv(name);
+    if (s == 0) { return dflt; }
+    var v = 0;
+    var i = 0;
+    while (load8(s + i) >= 48 && load8(s + i) <= 57) {
+        v = v * 10 + load8(s + i) - 48;
+        i = i + 1;
+    }
+    return v;
+}
+
+# 1 when the binary32 bits b are a NaN.
+#must_use
+fn p12_nan(b): i64 {
+    if ((b & 0x7FFFFFFF) > 0x7F800000) { return 1; }
+    return 0;
+}
+
+# Runs the comparison over the requested patterns and prints the summary.
+fn main(): i64 {
+    alloc_init();
+    var l1: f64 = _JNT_KM_CR_EXP_L1;
+    var l2: f64 = _JNT_KM_CR_EXP_L2;
+    var sum: f64 = l1 + l2;
+    var cst: f64 = _JNT_EXPF_LN2N;
+    if (load64(&sum) != load64(&cst)) {
+        println("p12: _JNT_EXPF_LN2N is not L1 + L2 rounded");
+        return 1;
+    }
+    var start = p12_env("P12_START", 0);
+    var end = p12_env("P12_END", 4294967296);
+    var step = p12_env("P12_STEP", 1);
+    var n = 0;
+    var bad = 0;
+    var fast = 0;
+    var fell = 0;
+    var maxu = 0;
+    var x = start;
+    while (x < end) {
+        var xf: f32 = x;
+        var a = _jnt_cr_expf(xf) & 0xFFFFFFFF;
+        var e = _jnt_cr_expf_exact(xf) & 0xFFFFFFFF;
+        n = n + 1;
+        if (a != e && (p12_nan(a) == 0 || p12_nan(e) == 0)) {
+            if (bad < 10) {
+                print("diff ", 5);
+                fmt_hex0x(x);
+                print(" ", 1);
+                fmt_hex0x(a);
+                print(" ", 1);
+                fmt_hex0x(e);
+                println("");
+            }
+            bad = bad + 1;
+        }
+        if (x < 0x42B00000 || (x >= 0x80000000 && x < 0xC2AE0000)) {
+            var xd: f64 = f32_to(xf);
+            var yb = _jnt_expf_fast(xd);
+            var cr: f64 = _jnt_km_cr_exp(xd);
+            var u = yb - load64(&cr);
+            if (u < 0) { u = 0 - u; }
+            if (u > maxu) { maxu = u; }
+            var d = (yb & 0x1FFFFFFF) - 0x10000000;
+            if (d > _JNT_EXPF_GUARD || d < 0 - _JNT_EXPF_GUARD) {
+                fast = fast + 1;
+            } else {
+                fell = fell + 1;
+            }
+        }
+        x = x + step;
+    }
+    print("p12 ", 4);
+    fmt_int(start);
+    print(" ", 1);
+    fmt_int(end);
+    print(": ", 2);
+    fmt_int(n);
+    print(" compared, ", 11);
+    fmt_int(bad);
+    print(" differ, ", 9);
+    fmt_int(fast);
+    print(" fast, ", 7);
+    fmt_int(fell);
+    print(" fell back, max ", 16);
+    fmt_int(maxu);
+    println(" ulps");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

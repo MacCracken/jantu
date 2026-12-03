@@ -189,6 +189,7 @@ about 7, so treat them as ratios, not records.
 | P9 | what correct rounding costs | §4.5 | measurement |
 | P10 | bare metal and AGNOS userspace | `[lib]` builds warning-free for both; the stdlib leaves are listed in §4.6 | the `[lib]` build |
 | P11 | the f64 transform on a real module | stress.rs's numeric surface, its 10 numeric tests and its bench, each with a generated f64 twin: 0 differences across 12,012 steps, 308 states and 354 pairs per tier; 15/15 assertions per tier on three targets (§4.7) | yes |
+| P12 (M2) | the binary32 exp's fast path | `_jnt_cr_expf` against its exact path over all 2³² binary32 patterns: 0 differences; the fast value's largest error is 165 binary64 ulps, under the guard of 1,024; a 10⁶ sample gives the same line on three targets (§4.8) | the sample |
 
 ### 4.1 P2: the exact remainder and the zeitgeber
 
@@ -303,7 +304,8 @@ Per call on jantu's argument ranges, 2 · 10⁶ calls each, including an 11 ns l
   because `#inline` refuses a body with `if` or `var` (cyrius issue 2026-11-11-inline-refuses-small-numeric-helpers).
   The single-expression helpers (`is_nan`, `is_finite`, `abs`) inline.
 - **`StressState::recover`.** The f32 tier's transcription takes 147 ns, against Rust 1.2.0's recorded 20 ns. Its
-  two `expf` calls are about 110 ns of that. P11's bench (§4.7) agrees.
+  two `expf` calls are about 110 ns of that. P11's bench (§4.7) agrees. Since M2, the binary32 exp's fast path (§4.8) takes `expf` from 52 to 26 ns and
+  `recover` to 92 ns.
 
 ### 4.6 P10: bare metal and AGNOS userspace
 
@@ -359,6 +361,40 @@ record (`docs/benchmarks-rust-v-cyrius.md`) takes them with the module.
 The transform rewrites `f32` and `jnt_` in comments and strings too. A test comment that named `f32::EPSILON` became
 a false `f64::EPSILON` in the twin, which is now a CLAUDE.md rule. The two serde round-trip tests port with the
 module's JSON codecs at M2.
+
+### 4.8 P12: the binary32 exp's fast path (M2, 2026-12-02)
+
+`_jnt_cr_expf` was kimiya's correctly rounded binary64 exp, narrowed, with the rare midpoint settled by the accurate
+path: 52 ns a call, most of `StressState::recover`'s cost (§8). A binary32 result needs far less: a binary64 value
+within 2⁻⁴⁵ of e^x rounds correctly to binary32 unless it lies that close to a binary32 midpoint (CORE-MATH's method
+for binary32 functions). Since M2 `_jnt_cr_expf` takes that path first, for x in (−87, 88), where e^x is a normal
+binary32:
+- **The value** (`_jnt_expf_fast`): kimiya's reduction, on its own constants and table, in plain binary64. That is
+  k = round(x·512/ln 2), r = x − k·RN(ln 2/512), 2^(j/512) as kimiya's A_j + B_j, e^r − 1 by its degree-3 Taylor
+  polynomial, and the power of two added to the exponent bits. Its error is under 2⁻⁴⁵ of e^x by the bound in its
+  comment: the reduction 2⁻⁴⁶·⁴, the truncation 2⁻⁴⁶·⁷, a few roundings of 2⁻⁵³. That is 256 binary64 ulps.
+- **The rounding test** reads the result's low 29 bits: a binary32 midpoint is exactly the pattern `0x10000000`. A
+  result more than `_JNT_EXPF_GUARD` = 1,024 ulps from it narrows to the correctly rounded binary32. Anything nearer,
+  and every x outside (−87, 88) or NaN, takes the exact path (`_jnt_cr_expf_exact`, the M0 function).
+
+**The proof is exhaustive.** `scripts/probes/p12_expf.py --scan` runs `scripts/probes/p12_expf.cyr` over all 2³²
+binary32 patterns, in 64 chunks on 12 processes (58 s), and compares the two functions bit for bit:
+
+| What | Result |
+|---|---|
+| patterns compared | 4,294,967,296, **0 differ** |
+| answered by the fast path | 2,237,528,074 |
+| fell back to the exact path | 2,038 (9.1 · 10⁻⁷ of the fast path's domain) |
+| the fast value's largest distance from the correctly rounded binary64 e^x | 165 ulps (the bound: 256; the guard: 1,024) |
+
+It also checks that `RN(ln 2/512)`, typed as a bit pattern, is kimiya's L1 + L2 rounded once. `run.sh --gate` runs a
+strided sample (every 4,099th pattern, 1,047,809 of them) on x86_64 ELF, aarch64 and PE: 0 differences, and the same
+line on all three. Every golden row is unchanged: `f32::exp`'s 825 rows, the 32 midpoint rows and stress's `recover`
+and sessions.
+
+**Cost** (pinned, three rounds, at a load average of 8): `expf` 26 ns against the exact path's 52 ns, and `recover`
+92 ns against 148 ns. The rest is Cyrius's float code, about 1.4 ns an operation, each a memory round trip; the fast
+path is 13 of them, plus the call.
 
 ## 5. Logging: `JANTU_LOG` against Rust's filter (M1 part 2, 2026-12-02)
 

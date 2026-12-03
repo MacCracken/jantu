@@ -26,6 +26,12 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M2 part 2 onward: instinct, survival, habituation, memory | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
 
+**The binary32 exp's fast path, 2026-12-02** (port-parity.md §4.8, ADR 003 as built), between M2's parts:
+`_jnt_cr_expf` evaluates e^x in binary64 to 2⁻⁴⁵ (kimiya's reduction and table, a degree-3 polynomial) and narrows it
+when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes the exact path. Probe P12 compared all
+2³² binary32 arguments with the exact path: 0 differ, largest error 165 ulps, 2,038 fallbacks. `expf` 52 → 26 ns,
+`stress/recover` 148 → 92 ns. The probe gate runs a 10⁶ sample on three targets.
+
 **M2 part 1, 2026-12-02** (port-parity.md §8, ADR 005 as built):
 - **`src/stress.cyr`**, the first f32-tier module: StressState with `new`, `default`, the two stateful updates
   (`apply_stressor`, `recover`, transcribed in stress.rs's operation order), the predicates and the impact;
@@ -42,9 +48,9 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 - **Tests:** `tests/stress.tcyr`, 50 assertions: stress.rs's twelve tests and four doc tests, and the Cyrius surface.
   The f64 suite runs the same 50. The fuzz harness reads every input as a StressState and a StressorType.
 - **Bookkeeping:** stress has 23 of 23 public items; the ledger has 25 of 363 tests ported; coverage 94%.
-- **Benches** against 1.2.0's: `apply_stressor` 28 ns (Rust 3), `recover` 148 ns (Rust 20), `stress_drive_modifier`
-  11 ns (Rust 2). The cost is two correctly rounded `expf` calls and clamp calls the compiler won't inline (the
-  benchmark record).
+- **Benches** against 1.2.0's: `apply_stressor` 28 ns (Rust 3), `recover` 148 ns (Rust 20; 92 ns since the exp's
+  fast path), `stress_drive_modifier` 11 ns (Rust 2). The cost is two correctly rounded `expf` calls and clamp calls
+  the compiler won't inline (the benchmark record).
 
 **M1 part 4, 2026-12-02** (port-parity.md §7, ADR 004 as built):
 - **`src/debug.cyr`** (shared by both tiers), the primitives every `jnt_<type>_debug(sb, p, alt, depth)` writer is

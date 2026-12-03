@@ -218,9 +218,69 @@ fn _jnt_log1p_side(x: f64, y: f64): i64 {
 
 # ── the f32 tier: correctly rounded binary32 ──
 
-# e^x, correctly rounded to binary32, as bits. Mirrors `f32::exp`.
+# The binary32 exp's fast path (CORE-MATH's method for binary32 functions): e^x in binary64 to a few hundred ulps,
+# and a rounding test on the result's bits. For a binary32 x in (−87, 88), e^x is a normal binary32, and the fast
+# value's error is below 2^-45 of it, which is 256 of its binary64 ulps (the bound below; the exhaustive scan measures
+# the largest, port-parity.md §4.8). A result more than _JNT_EXPF_GUARD ulps from a binary32 midpoint therefore lies on
+# the same side of it as e^x and narrows to the correctly rounded binary32; a nearer one (about 4 inputs in 10^6)
+# takes the exact path. Probe P12 compares the result with the exact path's over all 2^32 binary32 arguments.
+const _JNT_EXPF_GUARD = 1024;
+
+# ln 2/512 rounded to binary64: kimiya's split L1 + L2 (src/crmath_data.cyr), summed and rounded once; probe P12
+# checks the two agree.
+var _JNT_EXPF_LN2N: f64 = 0x3F562E42FEFA39EF;
+
+# e^x in binary64 for a binary32 x in (−87, 88), as its bits, to under 2^-45 of e^x: the fast path of _jnt_cr_expf.
+#
+# kimiya's reduction on its constants and table (src/crmath.cyr `_jnt_km_cr_exp`), in plain binary64: k = round(x·512/
+# ln 2) and r = x − k·(ln 2/512), |r| ≤ ln 2/1024 < 0.00068; e^x = 2^(k div 512) · 2^(j/512) · e^r with j = k mod
+# 512, 2^(j/512) as kimiya's A_j + B_j, and e^r − 1 by its degree-3 Taylor polynomial; the power of two is added to
+# the exponent bits. The error, relative to e^x: the reduction's under 2^-46.4 (k·(ln 2/512) is within 2^-47 of its
+# rounding at |k·ln 2/512| < 88, and the rounded constant within 2^-63 of ln 2/512 times |k| < 2^16), the truncation
+# r^4/24 under 2^-46.7, and a few roundings of 2^-53: under 2^-45 in all. Probe P12 measures the largest over every
+# such x.
+#must_use
+#pure
+fn _jnt_expf_fast(xd: f64): i64 {
+    var inv: f64 = _JNT_KM_CR_EXP_INVLN2N;
+    var tt: f64 = (xd * inv) + 6755399441055744.0;
+    var kd: f64 = tt - 6755399441055744.0;
+    var k = load64(&tt) - 0x4338000000000000;
+    var r: f64 = xd - (kd * _JNT_EXPF_LN2N);
+    var c3: f64 = 0x3FC5555555555555;                # 1/6, rounded
+    var h: f64 = (r * c3) + 0.5;
+    var q: f64 = ((r * r) * h) + r;                  # e^r − 1 to 2^-46.7
+    var ti = (k & 511) * 32;
+    var a: f64 = load64(&_JNT_KM_CR_EXP_T + ti);
+    var b: f64 = load64(&_JNT_KM_CR_EXP_T + ti + 8);
+    var tj: f64 = a + b;
+    var y0: f64 = (tj * q) + tj;
+    return load64(&y0) + ((k >>> 9) << 52);
+}
+
+# e^x, correctly rounded to binary32, as bits. Mirrors `f32::exp`. For x in (−87, 88) the fast path (_jnt_expf_fast)
+# and its rounding test; otherwise (outside it, NaN, or a fast result within the guard of a midpoint) the exact path.
 #must_use
 fn _jnt_cr_expf(x: f32): i64 {
+    var xb = load32(&x) & 0xFFFFFFFF;
+    # x in (−87, 88) by its bits: 0x42B00000 is 88.0 and 0xC2AE0000 is −87.0 (NaN and ±inf fall outside).
+    if (xb < 0x42B00000 || (xb >= 0x80000000 && xb < 0xC2AE0000)) {
+        var xd: f64 = f32_to(x);
+        var yb = _jnt_expf_fast(xd);
+        var d = (yb & 0x1FFFFFFF) - 0x10000000;
+        if (d > _JNT_EXPF_GUARD || d < 0 - _JNT_EXPF_GUARD) {
+            var y: f64 = yb;
+            return f32_from(y);
+        }
+    }
+    return _jnt_cr_expf_exact(x);
+}
+
+# e^x correctly rounded to binary32 by the exact path alone: kimiya's correctly rounded binary64 exp, narrowed, the
+# midpoint settled by the accurate path's sign. _jnt_cr_expf before its fast path, kept as the reference the scan
+# compares it with (scripts/probes/p12_expf.cyr) and as its fallback's definition.
+#must_use
+fn _jnt_cr_expf_exact(x: f32): i64 {
     var xd: f64 = f32_to(x);
     var y: f64 = _jnt_km_cr_exp(xd);
     if (_jnt_f32_is_mid(y) == 0) { return f32_from(y); }

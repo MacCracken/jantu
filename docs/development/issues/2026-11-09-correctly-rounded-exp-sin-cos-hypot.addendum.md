@@ -35,3 +35,9 @@ for every normal result.
 **Ask.** Add the binary32 tier to the shared correctly rounded tier soorat asked for: `exp`, `log1p`, `sin`, `cos` and
 `pow` at least, each narrowing plus the accurate-path tie-break, with the 32 arguments above as test rows. jantu would
 then drop its private copy of the binary64 functions (vendored from kimiya and pramana) and `crf32.cyr`.
+
+**Since M2 (2026-12-02): a binary32 fast path.** jantu's `_jnt_cr_expf` now evaluates e^x in binary64 to 2⁻⁴⁵ and
+narrows it when the result's low 29 bits are more than 1,024 ulps from a binary32 midpoint (CORE-MATH's method). Else
+it falls back to the narrowing above, about 1 argument in 10⁶. An exhaustive comparison of all 2³² binary32 arguments
+found no difference, with a largest error of 165 ulps, and the call went from 52 to 26 ns. A binary32 tier in ganita
+could take that shape for each function, with the narrowing as the fallback.

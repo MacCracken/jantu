@@ -116,3 +116,18 @@ the module's:
   argument as P3 scanned them. It is a math-layer task, not stress's.
 - **`apply_stressor` is four calls to `_jnt_clamp`**, the NaN-semantic clamp, at 3–8 ns each. The compiler refuses to
   inline them (the open cyrius issue, ledger addendum at M0); Rust inlines them to two instructions.
+
+### The binary32 exp's fast path (M2, 2026-12-02)
+
+`_jnt_cr_expf` takes a binary64 evaluation to 2⁻⁴⁵ and a rounding test before the exact path, which it falls back to
+(port-parity.md §4.8; ADR 003 as built). All 2³² binary32 arguments give the same bits as before. Three rounds, pinned
+to core 5, at a load average of 8:
+
+| Row | Rust | Before | After |
+|---|---|---|---|
+| `math/expf (-0.075)` | — | 52 ns (the exact path alone, in the same rounds) | 26 ns |
+| `stress/recover` (1.0, 0.8) | 20 ns | 147–149 ns | 92 ns (105 in the third round, the load rising) |
+| `stress/apply_stressor` (0.5), no exp | 3 ns | 28 ns | 27–28 ns |
+
+What is left in `recover` is two 26 ns calls, and the clamp and arithmetic of the transcription, about 40 ns. The fast
+path is 13 float operations at Cyrius's about 1.4 ns each.

@@ -61,6 +61,15 @@ Under ADR 001 the golden values are correctly rounded at each tier's precision, 
   - Bit-identical speedups stay in scope: caching `exp(−rate·dt)` per (`rate`, `dt`), or later a dedicated binary32
     algorithm per function, checked against the narrowing over all 2³² inputs.
 
+## As built: the binary32 exp's fast path (M2, 2026-12-02)
+
+The decision fixes what the binary32 functions return, not how. `_jnt_cr_expf` now evaluates e^x in binary64 to
+under 2⁻⁴⁵ (kimiya's reduction and table, a degree-3 polynomial). It narrows that value only when it lies more than
+1,024 binary64 ulps from a binary32 midpoint; otherwise it takes the exact path, M0's function. An exhaustive
+comparison of all 2³² binary32 arguments (probe P12, port-parity.md §4.8) found no difference from the exact path. The
+fast value's largest error is 165 ulps. It halves `expf`'s cost (52 to 26 ns). The other binary32 functions keep the
+exact path; the same method, with its own exhaustive scan, would serve each.
+
 ## Alternatives considered
 
 - **The stdlib builtins or ganita's f32 functions (≤ 1 ulp).** Rejected: not correctly rounded, and not the same bits

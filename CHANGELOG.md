@@ -158,6 +158,12 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Rust rows.
 
 ### Performance
+- **The binary32 exp** (`_jnt_cr_expf`, M2): a binary64 evaluation to 2⁻⁴⁵ and a rounding test on its bits come
+  before the exact path, which takes the rest. That is CORE-MATH's method for binary32 functions; about 1 argument in
+  10⁶ falls back. Probe P12 (`scripts/probes/p12_expf.py --scan`) compares the two over all 2³² binary32 arguments: 0
+  differ, and the fast value's largest error is 165 binary64 ulps against a guard of 1,024. `expf` goes from 52 to
+  26 ns and `stress/recover` from 148 to 92 ns (Rust: 20 ns), pinned, at a load average of 8. A strided sample of the
+  scan runs in the gates on x86_64 ELF, aarch64 and PE.
 - **`_jnt_f32_is_mid`** decides with two integer tests on the bits for every normal binary32 result. That cut the
   binary32 tie-break's overhead from about 50 ns to about 6 ns a call (P9: `_jnt_cr_expf` 65 ns, against 59 ns for
   the binary64 primitive, loop floor included).
