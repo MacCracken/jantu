@@ -9476,3 +9476,117 @@ fn jnt_receiver_response(signal_honesty: f32, familiarity_with_sender: f32, rece
     var r: f32 = _jnt_clamp(t, zero, one);
     return r;
 }
+
+# --- foraging_shared.cyr ---
+
+# foraging_shared.cyr — foraging.rs's precision-free part, shared by both tiers (ADR 005, as built): PreyItem's field
+# names. src/foraging.cyr (the f32 tier) and its generated f64 twin both use them; scripts/gen_f64.py never transforms
+# this file, so `[lib.dual]` defines them once.
+
+# PreyItem's fields in declaration order, as serde and Debug name them.
+var _JNT_PREY_ITEM_FIELDS = "energy\0handling_time\0";
+
+# --- foraging.cyr ---
+
+# foraging.cyr — optimal foraging: diet choice, patch departure, giving-up density and vigilance (Rust 1.2.0's
+# `foraging.rs`, after MacArthur & Pianka 1966, Charnov 1976 and Brown 1988), the f32 tier. scripts/gen_f64.py writes
+# its f64 twin, src/f64/foraging.cyr; PreyItem's field names are shared (src/foraging_shared.cyr).
+#
+# Each function is transcribed in foraging.rs's operation order. vigilance_fraction's group size, a u32 in 1.2.0, is an
+# i64 saturated into u32's range (ADR 002 row 7), floored at 1 and converted once (`as f32`), and its square root is
+# correctly rounded. No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/foraging.tsv pins it.
+
+# A prey item: the net energy it yields and the time it takes to pursue, catch and eat. Rust: `PreyItem`.
+struct JntPreyItem { energy: f32; handling_time: f32; }
+
+# ── PreyItem ──
+
+# Energy per unit of handling time, the currency of optimal diet theory: 0 for a handling time ≤ 0 (a NaN passes that
+# test). Returns the bits. Rust: `PreyItem::profitability`.
+#must_use
+fn jnt_prey_item_profitability(p: *JntPreyItem): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    if (p.handling_time <= zero) { return zero; }
+    var e: f32 = p.energy;
+    var h: f32 = p.handling_time;
+    var r: f32 = e / h;
+    return r;
+}
+
+# Appends the item as serde_json writes it: `{"energy":5.0,"handling_time":2.0}`. Returns its length. Rust:
+# `serde_json::to_string(&item)`.
+fn jnt_prey_item_to_json(sb, p: *JntPreyItem): i64 {
+    return _jnt_jw_fields(sb, p, 2, _JNT_PREY_ITEM_FIELDS);
+}
+
+# Reads a PreyItem document, the n bytes at text, as serde's derive reads one (an object of its two fields, in any
+# order, unknown fields skipped, or an array of two), each field the value nearest its text: Ok(0) with *out filled;
+# Err(JNT_ERR_DESERIALIZE) or Err(JNT_ERR_OUT_OF_MEMORY) with *out untouched. Values are read as written. Rust:
+# `serde_json::from_slice::<PreyItem>(text)`.
+fn jnt_prey_item_from_json(text, n, out: *JntPreyItem): Result {
+    return _jnt_fields_from_json(text, n, out, 2, _JNT_PREY_ITEM_FIELDS);
+}
+
+# Appends the item as Rust's derived Debug writes it at depth: `PreyItem { energy: 5.0, handling_time: 2.0 }`, or with
+# alt 1 one field a line. Returns its length.
+fn jnt_prey_item_debug(sb, p: *JntPreyItem, alt, depth): i64 {
+    return _jnt_dbg_fields(sb, alt, depth, "PreyItem", p, 2, _JNT_PREY_ITEM_FIELDS);
+}
+
+# ── diet, patch and risk ──
+
+# The optimal diet's choice: 1 when the item's profitability exceeds the intake rate from the prey already taken, so it
+# belongs in the diet, else 0 (a tie or a NaN declines). Rust: `should_pursue` (MacArthur & Pianka 1966).
+#must_use
+fn jnt_should_pursue(item: *JntPreyItem, current_intake_rate: f32): i64 {
+    var p: f32 = jnt_prey_item_profitability(item);
+    if (p > current_intake_rate) { return 1; }
+    return 0;
+}
+
+# The marginal value theorem's choice: 1 when the patch's rate has fallen to the habitat's average or below, so the
+# forager should leave, else 0 (a NaN stays). Rust: `should_leave_patch` (Charnov 1976).
+#must_use
+fn jnt_should_leave_patch(current_patch_rate: f32, average_habitat_rate: f32): i64 {
+    if (current_patch_rate <= average_habitat_rate) { return 1; }
+    return 0;
+}
+
+# The giving-up density, the food a forager leaves behind: the patch's quality times cost / (1 + cost), the cost the
+# predation risk plus the metabolic cost, each clamped to [0, 1] (riskier patches are left richer). Returns the bits.
+# Rust: `giving_up_density` (Brown 1988).
+#must_use
+fn jnt_giving_up_density(predation_risk: f32, metabolic_cost: f32, patch_quality: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var risk: f32 = _jnt_clamp(predation_risk, zero, one);
+    var metabolic: f32 = _jnt_clamp(metabolic_cost, zero, one);
+    var cost: f32 = risk + metabolic;
+    var num: f32 = patch_quality * cost;
+    var den: f32 = one + cost;
+    var r: f32 = num / den;
+    return r;
+}
+
+# The fraction of time spent scanning rather than feeding: the risk times 0.8, times 1 − hunger·0.6 (hunger suppresses
+# vigilance), times 1/√n for a group of n (the many-eyes dilution), clamped to [0, 1]; risk and hunger are clamped to
+# [0, 1], and n saturates into u32's range and counts at least 1. Returns the bits. Rust: `vigilance_fraction`.
+#must_use
+fn jnt_vigilance_fraction(predation_risk: f32, hunger: f32, group_size): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var risk: f32 = _jnt_clamp(predation_risk, zero, one);
+    var h: f32 = _jnt_clamp(hunger, zero, one);
+    var n = _jnt_sat_u32(group_size);
+    if (n < 1) { n = 1; }
+    var base: f32 = risk * f32_from(0.8);
+    var hh: f32 = h * f32_from(0.6);
+    var suppression: f32 = one - hh;
+    var nf: f32 = _jnt_of_int(n);
+    var root: f32 = _jnt_sqrt(nf);
+    var dilution: f32 = one / root;
+    var bs: f32 = base * suppression;
+    var v: f32 = bs * dilution;
+    var r: f32 = _jnt_clamp(v, zero, one);
+    return r;
+}

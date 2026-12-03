@@ -1,0 +1,338 @@
+# jantu — src/foraging.cyr: Rust 1.2.0's foraging tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# foraging.rs's ten #[test]s and five doc tests run here as they are written. tests/golden/foraging.tsv pins every
+# function against the model at 0 ulp. Beside them: profitability's guard, the diet and patch choices at a tie and with
+# NaN, the giving-up density's clamps, vigilance's group size floored at 1, saturated past u32's range and diluted by an
+# exact square root, and PreyItem's codec and Debug. (Comments here name no precision: the f64 transform rewrites the
+# word in comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/foraging_shared.cyr"
+include "src/foraging.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C string a.
+fn holds(sb, a) {
+    var na = strlen(a);
+    if (load64(sb + 8) != na) { return 0; }
+    return memeq(load64(sb), a, na);
+}
+
+# |a - b| < EPSILON (2^-23), the Rust tests' bound.
+fn close(a: f32, b: f32): i64 {
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < eps) { return 1; }
+    return 0;
+}
+
+# Fills *p with a prey item of the given energy and handling time. Returns 0.
+fn prey(p: *JntPreyItem, energy: f32, handling_time: f32): i64 {
+    p.energy = energy;
+    p.handling_time = handling_time;
+    return 0;
+}
+
+# An item with no handling time has no profitability.
+# rust src/foraging.rs: profitability_zero_handling
+fn profitability_zero_handling() {
+    test_group("foraging: profitability_zero_handling");
+    var item: JntPreyItem;
+    prey(&item, f32_from(5.0), f32_from(0.0));
+    var p: f32 = jnt_prey_item_profitability(&item);
+    assert(p == f32_from(0.0), "assert_eq!(item.profitability(), 0.0)");
+    return 0;
+}
+
+# A profitable item belongs in the diet.
+# rust src/foraging.rs: optimal_diet_includes_profitable
+fn optimal_diet_includes_profitable() {
+    test_group("foraging: optimal_diet_includes_profitable");
+    var rich: JntPreyItem;
+    prey(&rich, f32_from(10.0), f32_from(1.0));
+    assert_eq(jnt_should_pursue(&rich, f32_from(5.0)), 1, "should_pursue(&rich, 5.0)");
+    return 0;
+}
+
+# A poor one does not.
+# rust src/foraging.rs: optimal_diet_rejects_poor
+fn optimal_diet_rejects_poor() {
+    test_group("foraging: optimal_diet_rejects_poor");
+    var poor: JntPreyItem;
+    prey(&poor, f32_from(1.0), f32_from(5.0));
+    assert_eq(jnt_should_pursue(&poor, f32_from(5.0)), 0, "!should_pursue(&poor, 5.0)");
+    return 0;
+}
+
+# A depleted patch is left.
+# rust src/foraging.rs: leave_depleted_patch
+fn leave_depleted_patch() {
+    test_group("foraging: leave_depleted_patch");
+    assert_eq(jnt_should_leave_patch(f32_from(0.5), f32_from(1.0)), 1, "should_leave_patch(0.5, 1.0)");
+    return 0;
+}
+
+# A rich one is not.
+# rust src/foraging.rs: stay_in_rich_patch
+fn stay_in_rich_patch() {
+    test_group("foraging: stay_in_rich_patch");
+    assert_eq(jnt_should_leave_patch(f32_from(2.0), f32_from(1.0)), 0, "!should_leave_patch(2.0, 1.0)");
+    return 0;
+}
+
+# Riskier patches are left richer.
+# rust src/foraging.rs: higher_risk_higher_gud
+fn higher_risk_higher_gud() {
+    test_group("foraging: higher_risk_higher_gud");
+    var safe: f32 = jnt_giving_up_density(f32_from(0.1), f32_from(0.2), f32_from(10.0));
+    var risky: f32 = jnt_giving_up_density(f32_from(0.8), f32_from(0.2), f32_from(10.0));
+    assert(risky > safe, "risky > safe");
+    return 0;
+}
+
+# No risk and no cost: nothing left behind.
+# rust src/foraging.rs: zero_risk_zero_cost_zero_gud
+fn zero_risk_zero_cost_zero_gud() {
+    test_group("foraging: zero_risk_zero_cost_zero_gud");
+    var gud: f32 = jnt_giving_up_density(f32_from(0.0), f32_from(0.0), f32_from(10.0));
+    assert(gud == f32_from(0.0), "assert_eq!(gud, 0.0)");
+    return 0;
+}
+
+# A group dilutes vigilance.
+# rust src/foraging.rs: group_reduces_vigilance
+fn group_reduces_vigilance() {
+    test_group("foraging: group_reduces_vigilance");
+    var solo: f32 = jnt_vigilance_fraction(f32_from(0.8), f32_from(0.3), 1);
+    var group: f32 = jnt_vigilance_fraction(f32_from(0.8), f32_from(0.3), 10);
+    assert(solo > group, "solo > group");
+    return 0;
+}
+
+# Hunger suppresses vigilance.
+# rust src/foraging.rs: hunger_reduces_vigilance
+fn hunger_reduces_vigilance() {
+    test_group("foraging: hunger_reduces_vigilance");
+    var sated: f32 = jnt_vigilance_fraction(f32_from(0.8), f32_from(0.1), 1);
+    var hungry: f32 = jnt_vigilance_fraction(f32_from(0.8), f32_from(0.9), 1);
+    assert(sated > hungry, "sated > hungry");
+    return 0;
+}
+
+# An item, written by serde_json and read back, keeps its energy and handling time.
+# rust src/foraging.rs: serde_roundtrip_prey_item
+fn serde_roundtrip_prey_item() {
+    test_group("foraging: serde_roundtrip_prey_item");
+    var item: JntPreyItem;
+    prey(&item, f32_from(5.0), f32_from(2.0));
+    var sb = sbuf(512);
+    var n = jnt_prey_item_to_json(sb, &item);
+    var item2: JntPreyItem;
+    var t, v = jnt_prey_item_from_json(load64(sb), n, &item2);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+    var e: f32 = item.energy;
+    var e2: f32 = item2.energy;
+    var h: f32 = item.handling_time;
+    var h2: f32 = item2.handling_time;
+    assert(close(e, e2), "(item.energy - item2.energy).abs() < f32::EPSILON");
+    assert(close(h, h2), "(item.handling_time - item2.handling_time).abs() < f32::EPSILON");
+    return 0;
+}
+
+# PreyItem's doc example.
+# rust src/foraging.rs: doc PreyItem
+fn doc_prey_item() {
+    test_group("foraging: the PreyItem doc example");
+    var beetle: JntPreyItem;
+    prey(&beetle, f32_from(5.0), f32_from(2.0));
+    var p: f32 = jnt_prey_item_profitability(&beetle);
+    assert(close(p, f32_from(2.5)), "(beetle.profitability() - 2.5).abs() < f32::EPSILON");
+    return 0;
+}
+
+# should_pursue's doc example.
+# rust src/foraging.rs: doc should_pursue
+fn doc_should_pursue() {
+    test_group("foraging: the should_pursue doc example");
+    var rich: JntPreyItem;
+    var poor: JntPreyItem;
+    prey(&rich, f32_from(10.0), f32_from(1.0));
+    prey(&poor, f32_from(1.0), f32_from(5.0));
+    assert_eq(jnt_should_pursue(&rich, f32_from(5.0)), 1, "10.0 > 5.0");
+    assert_eq(jnt_should_pursue(&poor, f32_from(5.0)), 0, "0.2 < 5.0");
+    return 0;
+}
+
+# should_leave_patch's doc example.
+# rust src/foraging.rs: doc should_leave_patch
+fn doc_should_leave_patch() {
+    test_group("foraging: the should_leave_patch doc example");
+    assert_eq(jnt_should_leave_patch(f32_from(0.5), f32_from(1.0)), 1, "patch depleted below average");
+    assert_eq(jnt_should_leave_patch(f32_from(2.0), f32_from(1.0)), 0, "patch still rich");
+    return 0;
+}
+
+# giving_up_density's doc example.
+# rust src/foraging.rs: doc giving_up_density
+fn doc_giving_up_density() {
+    test_group("foraging: the giving_up_density doc example");
+    var safe: f32 = jnt_giving_up_density(f32_from(0.1), f32_from(0.2), f32_from(10.0));
+    var risky: f32 = jnt_giving_up_density(f32_from(0.8), f32_from(0.2), f32_from(10.0));
+    assert(risky > safe, "leave more food in risky patches");
+    return 0;
+}
+
+# vigilance_fraction's doc example.
+# rust src/foraging.rs: doc vigilance_fraction
+fn doc_vigilance_fraction() {
+    test_group("foraging: the vigilance_fraction doc example");
+    var solo_risky: f32 = jnt_vigilance_fraction(f32_from(0.8), f32_from(0.3), 1);
+    var group_risky: f32 = jnt_vigilance_fraction(f32_from(0.8), f32_from(0.3), 10);
+    assert(solo_risky > group_risky, "group dilution reduces vigilance");
+    var hungry: f32 = jnt_vigilance_fraction(f32_from(0.8), f32_from(0.9), 1);
+    assert(hungry < solo_risky, "hunger suppresses vigilance");
+    return 0;
+}
+
+# Profitability's guard (a negative handling time gives 0, a NaN one NaN); the diet choice declines a tie and a NaN;
+# the patch choice leaves at a tie and stays on a NaN.
+fn choice_surface() {
+    test_group("foraging: profitability and the two choices");
+    var item: JntPreyItem;
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var m1: f32 = -one;
+    prey(&item, f32_from(5.0), m1);
+    var p0: f32 = jnt_prey_item_profitability(&item);
+    assert(p0 == zero, "a negative handling time: 0");
+    var nan: f32 = zero / zero;
+    prey(&item, f32_from(5.0), nan);
+    var pn: f32 = jnt_prey_item_profitability(&item);
+    assert_eq(_jnt_is_nan(pn), 1, "a NaN handling time passes the guard: NaN");
+    prey(&item, f32_from(120.0), f32_from(4.0));
+    assert_eq(jnt_should_pursue(&item, f32_from(30.0)), 0, "120/4 = 30 against 30: a tie declines");
+    assert_eq(jnt_should_pursue(&item, f32_from(25.0)), 1, "against 25: taken (the bench's case)");
+    assert_eq(jnt_should_pursue(&item, nan), 0, "against NaN: declined");
+    assert_eq(jnt_should_leave_patch(one, one), 1, "at the average: leave");
+    assert_eq(jnt_should_leave_patch(nan, one), 0, "a NaN rate: stay");
+    return 0;
+}
+
+# The giving-up density clamps risk and cost to [0, 1] (at 1 and 1, two thirds of the patch is left) and passes a NaN
+# quality through; vigilance counts a group of 0 or below as 1, dilutes by an exact 1/√4 = 1/2, saturates past u32's
+# range, and clamps risk and hunger.
+fn density_and_vigilance() {
+    test_group("foraging: giving-up density and vigilance");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var nine: f32 = f32_from(9.0);
+    var top: f32 = jnt_giving_up_density(f32_from(5.0), f32_from(2.0), nine);
+    assert(top == f32_from(6.0), "risk and cost clamp to 1: 9 · 2/3 = 6");
+    var none: f32 = jnt_giving_up_density(f32_from(-1.0), f32_from(-1.0), nine);
+    assert(none == zero, "negative risk and cost clamp to 0");
+    var nan: f32 = zero / zero;
+    var gn: f32 = jnt_giving_up_density(f32_from(0.5), zero, nan);
+    assert_eq(_jnt_is_nan(gn), 1, "a NaN quality passes through");
+    var v0: f32 = jnt_vigilance_fraction(f32_from(0.8), zero, 0);
+    var v1: f32 = jnt_vigilance_fraction(f32_from(0.8), zero, 1);
+    var vn: f32 = jnt_vigilance_fraction(f32_from(0.8), zero, 0 - 7);
+    assert(v0 == v1 && vn == v1, "a group of 0 or below counts as 1");
+    var v4: f32 = jnt_vigilance_fraction(f32_from(0.8), zero, 4);
+    var half: f32 = v1 * f32_from(0.5);
+    var e8: f32 = f32_from(0.8);
+    var alone: f32 = e8 * e8;
+    assert(v1 == alone && v4 == half, "alone 0.8 · 0.8; four together, half that (1/√4)");
+    var big: f32 = jnt_vigilance_fraction(one, zero, 1099511627776);
+    var max: f32 = jnt_vigilance_fraction(one, zero, 4294967295);
+    assert(big == max, "2^40 counts as u32's maximum");
+    var over: f32 = jnt_vigilance_fraction(f32_from(3.0), f32_from(-2.0), 1);
+    assert(over == f32_from(0.8), "risk 3 clamps to 1, hunger -2 to 0");
+    var hungry: f32 = jnt_vigilance_fraction(one, one, 1);
+    var six: f32 = f32_from(0.6);
+    var sup: f32 = one - six;
+    var want: f32 = e8 * sup;
+    assert(hungry == want, "full hunger leaves 1 - 0.6 of the vigilance");
+    return 0;
+}
+
+# PreyItem's codec and Debug: the document and both Debug forms, a short buffer, and refused documents leaving the
+# item untouched.
+fn prey_item_surface() {
+    test_group("foraging: PreyItem's codec and Debug");
+    var item: JntPreyItem;
+    prey(&item, f32_from(5.0), f32_from(2.0));
+    var sb = sbuf(512);
+    jnt_prey_item_to_json(sb, &item);
+    assert_eq(holds(sb, "{\"energy\":5.0,\"handling_time\":2.0}"), 1, "the document");
+    sb = sbuf(512);
+    jnt_prey_item_debug(sb, &item, 0, 0);
+    assert_eq(holds(sb, "PreyItem { energy: 5.0, handling_time: 2.0 }"), 1, "{:?}");
+    sb = sbuf(512);
+    jnt_prey_item_debug(sb, &item, 1, 0);
+    assert_eq(holds(sb, "PreyItem {\n    energy: 5.0,\n    handling_time: 2.0,\n}"), 1, "{:#?}");
+    sb = sbuf(4);
+    assert_eq(jnt_prey_item_to_json(sb, &item), 34, "the whole length on a short buffer");
+    assert_eq(load64(sb + 8), 4, "cut at the room");
+    assert_eq(load8(&_t_buf + 4), 170, "nothing past it");
+    var t, v = jnt_prey_item_from_json("{\"energy\":5.0}", 14, &item);
+    assert_eq(v, JNT_ERR_DESERIALIZE, "a missing field: Deserialize");
+    var t2, v2 = jnt_prey_item_from_json("[1.0]", 5, &item);
+    assert_eq(v2, JNT_ERR_DESERIALIZE, "a short sequence: Deserialize");
+    var kept: f32 = item.energy;
+    assert(kept == f32_from(5.0), "and the item untouched");
+    var t3, v3 = jnt_prey_item_from_json("[7,0.5]", 7, &item);
+    var e3: f32 = item.energy;
+    assert(is_err_result(t3) == 0 && e3 == f32_from(7.0), "serde's sequence form");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    profitability_zero_handling();
+    optimal_diet_includes_profitable();
+    optimal_diet_rejects_poor();
+    leave_depleted_patch();
+    stay_in_rich_patch();
+    higher_risk_higher_gud();
+    zero_risk_zero_cost_zero_gud();
+    group_reduces_vigilance();
+    hunger_reduces_vigilance();
+    serde_roundtrip_prey_item();
+    doc_prey_item();
+    doc_should_pursue();
+    doc_should_leave_patch();
+    doc_giving_up_density();
+    doc_vigilance_fraction();
+    choice_surface();
+    density_and_vigilance();
+    prey_item_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

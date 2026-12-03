@@ -49,6 +49,8 @@ include "src/territory.cyr"
 include "src/signals_data.cyr"
 include "src/signals_shared.cyr"
 include "src/signals.cyr"
+include "src/foraging_shared.cyr"
+include "src/foraging.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -722,6 +724,67 @@ fn bench_signals(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `foraging` (rust-old/benches/benchmarks.rs `bench_foraging`), the same bodies:
+# should_pursue(PreyItem { 120, 4 }, 25); giving_up_density(0.4, 0.2, 1); vigilance_fraction(0.6, 0.3, 12). A million
+# calls each, in batches of 1,000. Returns 0.
+fn bench_foraging(): i64 {
+    var prey: JntPreyItem;
+    prey.energy = f32_from(120.0);
+    prey.handling_time = f32_from(4.0);
+    var rate: f32 = f32_from(25.0);
+    var yes = 0;
+    var b = bench_new("foraging/should_pursue");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            yes = yes + jnt_should_pursue(&prey, rate);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    if (yes != 1000000) { println("bench: should_pursue's answer changed"); }
+    var risk: f32 = f32_from(0.4);
+    var cost: f32 = f32_from(0.2);
+    var q: f32 = f32_from(1.0);
+    var acc: f32 = f32_from(0.0);
+    var g = bench_new("foraging/giving_up_density");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(g);
+        var j = 0;
+        while (j < 1000) {
+            var d: f32 = jnt_giving_up_density(risk, cost, q);
+            acc = acc + d;
+            j = j + 1;
+        }
+        bench_batch_stop(g, 1000);
+        k = k + 1;
+    }
+    bench_report(g);
+    var vr: f32 = f32_from(0.6);
+    var hunger: f32 = f32_from(0.3);
+    var v = bench_new("foraging/vigilance_fraction");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(v);
+        var m = 0;
+        while (m < 1000) {
+            var f: f32 = jnt_vigilance_fraction(vr, hunger, 12);
+            acc = acc + f;
+            m = m + 1;
+        }
+        bench_batch_stop(v, 1000);
+        k = k + 1;
+    }
+    bench_report(v);
+    if (acc < f32_from(0.0)) { println("bench: a foraging answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -918,6 +981,7 @@ fn main(): i64 {
     bench_swarm();
     bench_territory();
     bench_signals();
+    bench_foraging();
     return 0;
 }
 

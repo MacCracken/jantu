@@ -1130,3 +1130,37 @@ Every row passed on the first run on the four targets.
 **M3 is complete:** seven modules (social, contagion, kin, pack, swarm, territory, signals), all 89 of their Rust
 tests and four integration tests ported, 14 of 14 benches twinned, bhava's shapes over M3's types (hierarchy,
 contagion, cohesion, territory, signals; 692 rows), and the three reference scenarios. The corpus is 141,133 rows.
+
+## 22. foraging (M4 part 1, 2026-12-03)
+
+`src/foraging.cyr`, the f32 tier, with `src/foraging_shared.cyr` (PreyItem's field names). foraging.rs has no
+`Default` or `new` literal and no enum. Its f64 twin and suite are generated, and the suite passes.
+
+**Transcribed in foraging.rs's order.** PreyItem's `profitability` is `energy / handling_time`, 0 for a handling time
+≤ 0 (a NaN passes that test and gives NaN). `should_pursue` (MacArthur & Pianka 1966) is `profitability > rate`, so a
+tie or a NaN declines; `should_leave_patch` (Charnov 1976) is `current <= average`, so a tie leaves and a NaN stays.
+`giving_up_density` (Brown 1988) clamps the risk and the metabolic cost to [0, 1], sums them and takes
+`(quality · cost) / (1 + cost)`. `vigilance_fraction` takes `(risk · 0.8) · (1 − hunger · 0.6) · (1 / √n)`, clamped:
+the group size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7) and floored at 1 (`max(1)`), and
+the square root is correctly rounded (`_jnt_sqrt`, `math::sqrt` in 1.2.0, P9). PreyItem's codec and Debug are the
+all-float struct helpers'; its values are read as written (no D11 change).
+
+| Rows (`tests/golden/foraging.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `PreyItem::profitability`: 15 × 15 energies and handling times (NaN, ±inf, −1, ±0, the smallest subnormal, 0.5 to 10³⁰); 100 drawn | B | 325 |
+| `should_pursue`: the same items at a third of 12 rates; 150 near ties (the rate at the profitability and a step either side); the tests' and bench's | B | 1,354 |
+| `should_leave_patch`: 13 × 13 rates (1 and its neighbours among them) | A | 169 |
+| `giving_up_density`: 13 × 13 risks and costs × a third of 9 qualities; 200 drawn | B | 707 |
+| `vigilance_fraction`: 13 × 13 risks and hungers × a quarter of 16 group sizes (0 to 2²⁴ + 1, u32's maximum, −1, 2³², 2⁴⁰); 200 drawn; every group of 1 to 100 | B | 976 |
+| PreyItem's codec and Debug | A | 19 + 29 + 19 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/foraging.tcyr` has 45 assertions: foraging.rs's ten tests and five doc tests as written,
+profitability with a negative and a NaN handling time, the diet choice at a tie (120/4 against 30), against the
+bench's 25 and against NaN, the patch choice at a tie and with NaN, the density with risk and cost clamped at both ends
+(9 · 2/3 = 6) and a NaN quality, vigilance alone (0.8 · 0.8), in a group of 4 (exactly half, 1/√4), with a group of 0
+or below counting as 1, 2⁴⁰ as u32's maximum, and its inputs clamped, and PreyItem's codec (the document, both Debug
+forms, a short buffer, refused documents, serde's sequence form). The fuzz harness reads every input as a PreyItem (an
+item with finite numbers round-trips bit for bit) and runs the density and vigilance on its first 16 bytes (both in
+[0, 1] or NaN for any bits and any group).

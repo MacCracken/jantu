@@ -296,3 +296,19 @@ core 5, at a load average of 3 to 5 (`math/expf` at 25 ns and memory's `reinforc
 **Findings.** `signal_range` is a clamp, a branch on the modality and a multiplication. `detection_probability` is
 one correctly rounded `expf` (25 ns), two clamps and a third on the result, two divisions and seven other operations,
 the calls Rust inlines.
+
+## M4 part 1: foraging (2026-12-03)
+
+1.2.0's criterion group `foraging`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 3 (memory's `reinforce` at 21 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `foraging/should_pursue` (PreyItem { 120, 4 }, 25) | 0 ns | 8 ns |
+| `foraging/giving_up_density` (0.4, 0.2, 1) | 1 ns | 16 ns |
+| `foraging/vigilance_fraction` (0.6, 0.3, 12) | 2 ns | 37 ns |
+
+**Findings.** `should_pursue` is the profitability's division and a comparison behind two calls. `giving_up_density`
+is two clamps and four operations. `vigilance_fraction` adds to two clamps and six operations the group size's
+saturation, its conversion and a correctly rounded square root (a binary64 `sqrt`, narrowed), each a call Rust
+inlines.

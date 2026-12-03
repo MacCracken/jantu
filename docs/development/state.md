@@ -36,8 +36,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 part 6: territory (TerritoryMark with its u64 owner id, `territorial_response`), bhava's territory shape | done 2026-12-03 |
 | M3 part 7: signals (SignalModality, SignalFunction, Signal, range, cost, detection, response), bhava's signal shape | done 2026-12-03 |
 | M3 exit: the reference scenarios (Hamilton's rule, emotional contagion, pheromone choice and quorum) | done 2026-12-03: **M3 complete** |
-| M4 part 1: foraging (PreyItem, diet choice, the marginal value theorem, giving-up density, vigilance) | next |
+| M4 part 1: foraging (PreyItem, diet choice, the marginal value theorem, giving-up density, vigilance) | done 2026-12-03 |
+| M4 part 2: landscape (HabitatType, perceived risk, the fear–foraging trade-off, dilution, habitat value), bhava's landscape shape | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 part 1, 2026-12-03** (port-parity.md §22):
+- **`src/foraging.cyr`** (the f32 tier) and **`src/foraging_shared.cyr`** (PreyItem's field names): PreyItem's
+  `profitability` (0 for a handling time ≤ 0), `should_pursue`, `should_leave_patch`, `giving_up_density` and
+  `vigilance_fraction`, in foraging.rs's order. The vigilance's group size, a u32, is an i64 saturated into u32's range
+  and floored at 1; its dilution `1/√n` takes the correctly rounded square root. No D11 change.
+- **Rows:** `foraging` has 3,598, all at 0 ulp: `should_pursue` 1,354 (B, near ties at the profitability),
+  `vigilance_fraction` 976 (B, every group of 1 to 100 among them), `giving_up_density` 707, `profitability` 325 (B),
+  `should_leave_patch` 169 (A), PreyItem's codec and Debug. The corpus is 144,731 rows on four targets.
+- **Tests:** `tests/foraging.tcyr`, 45 assertions: foraging.rs's ten tests and five doc tests, profitability's guard,
+  the two choices at a tie and with NaN, the density's clamps, vigilance's floor, its exact 1/√4 and saturated groups,
+  and PreyItem's codec; its f64 twin passes. The fuzz harness reads every input as a PreyItem and runs the density and
+  vigilance on its bits.
+- **Bookkeeping:** foraging has 9 of 9 items; the ledger has 197 of 363 tests ported.
+- **Bench** (load 3): `should_pursue` 8 ns (Rust 0), `giving_up_density` 16 ns (Rust 1), `vigilance_fraction` 37 ns
+  (Rust 2).
+- **Gates:** `scripts/gates.sh` exits 0 in 414 s; coverage 281 of 284 functions (98%).
 
 **M3 exit, 2026-12-03** (port-parity.md §21):
 - **Reference scenarios** (port plan §6.2), each scripted over the port's functions, pinned by rows appended to its
@@ -539,7 +557,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M4 part 1: `foraging` (PreyItem and its profitability, `should_pursue` (MacArthur & Pianka's diet choice),
-`should_leave_patch` (Charnov's marginal value theorem), `giving_up_density` (Brown), `vigilance_fraction` with its
-group size). Then landscape, gametheory, coevolution, mating, genetics and lifecycle (the last integration test), and
-the M4 exit's reference scenarios.
+M4 part 2: `landscape` (HabitatType, `perceived_risk`, `fear_foraging_efficiency`, `group_dilution` with its u32
+group size, `net_habitat_value`), with bhava's `stress_from_landscape` over the perceived risk. Then gametheory,
+coevolution, mating, genetics and lifecycle (the last integration test), and the M4 exit's reference scenarios.

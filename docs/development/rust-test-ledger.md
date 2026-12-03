@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 182 ported; 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 197 ported; 99 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -16,7 +16,7 @@
 | `src/coevolution.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M4) |
 | `src/contagion.rs` | 10 | 5 | 15 | 0 | 0 | — |
 | `src/error.rs` | 3 | 1 | 4 | 0 | 0 | — |
-| `src/foraging.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M4) |
+| `src/foraging.rs` | 10 | 5 | 15 | 0 | 0 | — |
 | `src/gametheory.rs` | 13 | 6 | 0 | 0 | 0 | 19 (M4) |
 | `src/genetics.rs` | 11 | 5 | 0 | 0 | 0 | 16 (M4) |
 | `src/habituation.rs` | 11 | 4 | 15 | 0 | 0 | — |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **182** | **0** | **0** | |
+| **Total** | **258** | **105** | **197** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -63,6 +63,21 @@
 | `src/error.rs` `error_display` | `tests/error.tcyr` `error_display` |
 | `src/error.rs` `implements_core_error` | `tests/error.tcyr` `implements_core_error` |
 | `src/error.rs` `serde_roundtrip_jantu_error` | `tests/error.tcyr` `serde_roundtrip_jantu_error` |
+| `src/foraging.rs` `doc PreyItem` | `tests/foraging.tcyr` `doc_prey_item` |
+| `src/foraging.rs` `doc giving_up_density` | `tests/foraging.tcyr` `doc_giving_up_density` |
+| `src/foraging.rs` `doc should_leave_patch` | `tests/foraging.tcyr` `doc_should_leave_patch` |
+| `src/foraging.rs` `doc should_pursue` | `tests/foraging.tcyr` `doc_should_pursue` |
+| `src/foraging.rs` `doc vigilance_fraction` | `tests/foraging.tcyr` `doc_vigilance_fraction` |
+| `src/foraging.rs` `group_reduces_vigilance` | `tests/foraging.tcyr` `group_reduces_vigilance` |
+| `src/foraging.rs` `higher_risk_higher_gud` | `tests/foraging.tcyr` `higher_risk_higher_gud` |
+| `src/foraging.rs` `hunger_reduces_vigilance` | `tests/foraging.tcyr` `hunger_reduces_vigilance` |
+| `src/foraging.rs` `leave_depleted_patch` | `tests/foraging.tcyr` `leave_depleted_patch` |
+| `src/foraging.rs` `optimal_diet_includes_profitable` | `tests/foraging.tcyr` `optimal_diet_includes_profitable` |
+| `src/foraging.rs` `optimal_diet_rejects_poor` | `tests/foraging.tcyr` `optimal_diet_rejects_poor` |
+| `src/foraging.rs` `profitability_zero_handling` | `tests/foraging.tcyr` `profitability_zero_handling` |
+| `src/foraging.rs` `serde_roundtrip_prey_item` | `tests/foraging.tcyr` `serde_roundtrip_prey_item` |
+| `src/foraging.rs` `stay_in_rich_patch` | `tests/foraging.tcyr` `stay_in_rich_patch` |
+| `src/foraging.rs` `zero_risk_zero_cost_zero_gud` | `tests/foraging.tcyr` `zero_risk_zero_cost_zero_gud` |
 | `src/habituation.rs` `dishabituation_boosts_response` | `tests/habituation.tcyr` `dishabituation_boosts_response` |
 | `src/habituation.rs` `doc HabituationParams` | `tests/habituation.tcyr` `doc_habituation_params` |
 | `src/habituation.rs` `doc StimulusResponse` | `tests/habituation.tcyr` `doc_stimulus_response` |

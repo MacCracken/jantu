@@ -5,9 +5,9 @@
 # insertions, deletions, truncations, case flips). M1 part 2: JANTU_LOG, which comes from the environment, and the
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
-# a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
-# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals), with a round trip on what they take. The soorat builders' float inputs join at M6.
+# a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to
+# M4: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
+# territory, signals, foraging), with a round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -49,6 +49,8 @@ include "src/territory.cyr"
 include "src/signals_data.cyr"
 include "src/signals_shared.cyr"
 include "src/signals.cyr"
+include "src/foraging_shared.cyr"
+include "src/foraging.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -346,6 +348,7 @@ fn fuzz_modules(data, len) {
     fuzz_swarm(data, len);
     fuzz_territory(data, len);
     fuzz_signals(data, len);
+    fuzz_foraging(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -821,6 +824,46 @@ fn fuzz_signals(data, len) {
     return 0;
 }
 
+# The input as a PreyItem (an item read with finite numbers round-trips bit for bit; a refusal leaves *out untouched);
+# then the giving-up density's clamps hold and vigilance stays in [0, 1] or NaN on its first 16 bytes, for any group.
+fn fuzz_foraging(data, len) {
+    var pi: JntPreyItem;
+    pi.energy = f32_from(5.0);
+    pi.handling_time = f32_from(2.0);
+    var t, v = jnt_prey_item_from_json(data, len, &pi);
+    if (is_err_result(t) == 1) {
+        var e0: f32 = pi.energy;
+        if (v != JNT_ERR_DESERIALIZE || e0 != f32_from(5.0)) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_prey_item_to_json(sb, &pi);
+        var p2: JntPreyItem;
+        var t2, v2 = jnt_prey_item_from_json(_fz_json_out, w, &p2);
+        var e: f32 = pi.energy;
+        var h: f32 = pi.handling_time;
+        var same = 0;
+        if (is_err_result(t2) == 0 && memeq(&pi, &p2, sizeof(JntPreyItem)) == 1) { same = 1; }
+        if (_jnt_is_finite(e) == 1 && _jnt_is_finite(h) == 1 && same == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_prey_item_debug(sbd, &pi, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var vg: f32 = jnt_vigilance_fraction(a, b, load64(data + 8));
+        var ok = 0;
+        if (_jnt_is_nan(vg) == 1 || (vg >= f32_from(0.0) && vg <= f32_from(1.0))) { ok = 1; }
+        if (ok == 0) { _fz_bad = _fz_bad + 1; }
+        var unit: f32 = jnt_giving_up_density(a, b, f32_from(1.0));
+        var u_ok = 0;
+        if (_jnt_is_nan(unit) == 1 || (unit >= f32_from(0.0) && unit <= f32_from(1.0))) { u_ok = 1; }
+        if (u_ok == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -829,7 +872,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 61;
+    var nseeds = 62;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -892,6 +935,7 @@ fn main() {
     store64(seeds + 464, "[[0,0,0],1,9223372036854775808]");
     store64(seeds + 472, "{\"modality\":\"Acoustic\",\"function\":\"Alarm\",\"intensity\":0.9,\"honesty\":1.0}");
     store64(seeds + 480, "[\"Electric\",{\"FoodCall\":null},1.5,-0.5]");
+    store64(seeds + 488, "{\"energy\":5.0,\"handling_time\":2.0}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

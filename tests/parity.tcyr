@@ -61,6 +61,9 @@
 # - `signals` rows (M3 part 7): src/signals.cyr, the f32 tier: Signal's constructor, signal_range, signal_cost,
 #   detection_probability (class C, its `expf` at 0 ulp), receiver_response, and the codecs and Debug of
 #   SignalModality, SignalFunction and Signal (its reader clamping, ADR 002 row 11);
+# - `foraging` rows (M4 part 1): src/foraging.cyr, the f32 tier: PreyItem's profitability, the diet and patch choices,
+#   giving_up_density, vigilance_fraction (the group size an `i:` token, saturated into u32's range), and PreyItem's
+#   codec and Debug;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -106,6 +109,8 @@ include "src/territory.cyr"
 include "src/signals_data.cyr"
 include "src/signals_shared.cyr"
 include "src/signals.cyr"
+include "src/foraging_shared.cyr"
+include "src/foraging.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -1970,6 +1975,57 @@ fn _par_signals(fp, fl): i64 {
     return 0;
 }
 
+# ── foraging rows ───────────────────────────────────────────────────────────────────
+
+# One `foraging` row (src/foraging.cyr and src/foraging_shared.cyr).
+fn _par_foraging(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var pi: JntPreyItem;
+    if (_par_eq(fp, fl, "foraging::PreyItem::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_prey_item_from_json(np, load64(&lw), &pi);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        var fe: f32 = pi.energy;
+        var fh: f32 = pi.handling_time;
+        _par_got_g(load32(&fe));
+        _par_got_g(load32(&fh));
+        return 1;
+    }
+    var a: f32 = _par_in(0);
+    var b: f32 = _par_in(1);
+    if (_par_eq(fp, fl, "foraging::should_leave_patch") == 1) {
+        _par_got_i(jnt_should_leave_patch(a, b));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "foraging::vigilance_fraction") == 1) {
+        _par_got_g(jnt_vigilance_fraction(a, b, _par_in(2)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "foraging::giving_up_density") == 1) {
+        var c: f32 = _par_in(2);
+        _par_got_g(jnt_giving_up_density(a, b, c));
+        return 1;
+    }
+    pi.energy = a;
+    pi.handling_time = b;
+    if (_par_eq(fp, fl, "foraging::PreyItem::profitability") == 1) {
+        _par_got_g(jnt_prey_item_profitability(&pi));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "foraging::should_pursue") == 1) {
+        var rate: f32 = _par_in(2);
+        _par_got_i(jnt_should_pursue(&pi, rate));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "foraging::PreyItem::to_json") == 1) { return _par_text(sb, jnt_prey_item_to_json(sb, &pi)); }
+    if (_par_eq(fp, fl, "foraging::PreyItem::debug") == 1) { return _par_debug_both(&jnt_prey_item_debug, &pi); }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2197,6 +2253,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "swarm") == 1) { return _par_swarm(fp, fl); }
     if (_par_eq(mp, ml, "territory") == 1) { return _par_territory(fp, fl); }
     if (_par_eq(mp, ml, "signals") == 1) { return _par_signals(fp, fl); }
+    if (_par_eq(mp, ml, "foraging") == 1) { return _par_foraging(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

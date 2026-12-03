@@ -3777,6 +3777,153 @@ def nb32(x):
     return [T32.next_down(x), x, T32.next_up(x)]
 
 
+# ── foraging (M4 part 1) ──
+#
+# foraging.rs read as text: PreyItem's profitability is `energy / handling_time`, 0 for a handling time ≤ 0 (a NaN
+# passes that test); should_pursue is `profitability > rate`; should_leave_patch is `current <= average`;
+# giving_up_density is `quality · cost / (1 + cost)` with the risk and metabolic cost clamped and summed;
+# vigilance_fraction is `(risk·0.8) · (1 − hunger·0.6) · (1 / sqrt(n))`, clamped, its group size a u32 held in an i64,
+# saturated into u32's range (ADR 002 row 7) and floored at 1 (`max(1)`), the square root correctly rounded. No D11
+# change.
+
+PREY_FIELDS = ["energy", "handling_time"]
+
+
+class ForagingModel:
+    """foraging.rs at one precision tier. A prey item is (energy, handling_time)."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def profitability(self, e, h):
+        if h <= 0.0:
+            return 0.0
+        return self.R(e / h)
+
+    def pursue(self, e, h, rate):
+        return 1 if self.profitability(e, h) > rate else 0
+
+    def leave(self, cur, avg):
+        return 1 if cur <= avg else 0
+
+    def gud(self, risk, cost, q):
+        R, L = self.R, self.L
+        c = R(rclamp(risk, 0.0, 1.0) + rclamp(cost, 0.0, 1.0))
+        return R(R(q * c) / R(L("1.0") + c))
+
+    def vigilance(self, risk, hunger, n):
+        R, L = self.R, self.L
+        risk, hunger = rclamp(risk, 0.0, 1.0), rclamp(hunger, 0.0, 1.0)
+        n = max(sat_u32(n), 1)
+        base = R(risk * L("0.8"))
+        suppression = R(L("1.0") - R(hunger * L("0.6")))
+        dilution = R(L("1.0") / R(math.sqrt(R(float(n)))))
+        return rclamp(R(R(base * suppression) * dilution), 0.0, 1.0)
+
+
+def foraging_rows():
+    """foraging.rs (M4 part 1), the f32 tier: PreyItem's profitability (B) over energies and handling times at their
+    edges (NaN, ±inf, ±0, the smallest subnormal); should_pursue (B) with near ties at the profitability;
+    should_leave_patch (A); giving_up_density (B) over its inputs' edges; vigilance_fraction (B, the correctly rounded
+    sqrt) over group sizes 0 to u32's maximum and past it (saturated, floored at 1); PreyItem's serde codec and Debug
+    (A)."""
+    m = g.Module("foraging")
+    rng = Rng(0x666F7261)  # "fora"
+    fm = ForagingModel(T32)
+    tok, R, L = T32.tok, fm.R, fm.L
+    if rs.struct_names(rs.module_src("foraging"), "PreyItem") != PREY_FIELDS:
+        raise SystemExit("gen: PreyItem's fields changed")
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    vals = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 1.0, 2.0, 4.0, 5.0, 10.0, 120.0, 1e30, INF)]
+    for e in vals:
+        for h in vals:
+            m.row("foraging::PreyItem::profitability", "B", [tok(e), tok(h)], [tok(fm.profitability(e, h))])
+    for _ in range(100):
+        e, h = R(rng.uniform(0.0, 200.0)), R(rng.uniform(0.0, 10.0))
+        m.row("foraging::PreyItem::profitability", "B", [tok(e), tok(h)], [tok(fm.profitability(e, h))])
+
+    def pursue_row(e, h, rate):
+        m.row("foraging::should_pursue", "B", [tok(e), tok(h), tok(rate)], [g.i(fm.pursue(e, h, rate))])
+
+    rates = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.2, 2.5, 5.0, 10.0, 25.0, INF)]
+    for i, e in enumerate(vals):
+        for j, h in enumerate(vals):
+            for rate in rates[(i + j) % 3::3]:
+                pursue_row(e, h, rate)
+    for _ in range(150):
+        e, h = R(rng.uniform(0.0, 200.0)), R(rng.uniform(0.1, 10.0))
+        for rate in nb(fm.profitability(e, h)):
+            pursue_row(e, h, rate)
+    for e, h, rate in ((10.0, 1.0, 5.0), (1.0, 5.0, 5.0), (120.0, 4.0, 25.0), (5.0, 0.0, -1.0)):
+        pursue_row(R(e), R(h), R(rate))
+
+    pr = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 1.0, 2.0, INF)] + nb(1.0)
+    for a in pr:
+        for b in pr:
+            m.row("foraging::should_leave_patch", "A", [tok(a), tok(b)], [g.i(fm.leave(a, b))])
+
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.2, 0.5, 0.8, 1.0, 2.0, INF)]
+    quals = [R(x) for x in (NAN, -INF, -10.0, -0.0, 0.0, 1.0, 10.0, 1e30, INF)]
+    for i, risk in enumerate(unit):
+        for j, cost in enumerate(unit):
+            for q in quals[(i + j) % 3::3]:
+                m.row("foraging::giving_up_density", "B", [tok(risk), tok(cost), tok(q)], [tok(fm.gud(risk, cost, q))])
+    for _ in range(200):
+        risk, cost, q = R(rng.unit()), R(rng.unit()), R(rng.uniform(0.0, 20.0))
+        m.row("foraging::giving_up_density", "B", [tok(risk), tok(cost), tok(q)], [tok(fm.gud(risk, cost, q))])
+
+    sizes = [0, 1, 2, 3, 4, 9, 10, 12, 16, 100, 1 << 24, (1 << 24) + 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    for i, risk in enumerate(unit):
+        for j, hunger in enumerate(unit):
+            for n in sizes[(i + j) % 4::4]:
+                m.row("foraging::vigilance_fraction", "B", [tok(risk), tok(hunger), g.i(n)],
+                      [tok(fm.vigilance(risk, hunger, n))])
+    for _ in range(200):
+        risk, hunger, n = R(rng.unit()), R(rng.unit()), rng.int(1, 1000)
+        m.row("foraging::vigilance_fraction", "B", [tok(risk), tok(hunger), g.i(n)],
+              [tok(fm.vigilance(risk, hunger, n))])
+    for n in range(1, 101):
+        m.row("foraging::vigilance_fraction", "B", [tok(R(0.6)), tok(R(0.3)), g.i(n)],
+              [tok(fm.vigilance(R(0.6), R(0.3), n))])
+
+    # serde and Debug.
+    seen = [(5.0, 2.0), (10.0, 1.0), (1.0, 5.0), (120.0, 4.0), (-0.0, NAN), (INF, F32_SUB), (0.1, 1e-7)]
+    seen += [(rng.uniform(0.0, 200.0), rng.uniform(0.0, 10.0)) for _ in range(12)]
+    seen = [(R(e), R(h)) for e, h in seen]
+
+    def prey_doc(pi):
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(PREY_FIELDS, pi)) + "}"
+
+    docs = []
+    for pi in seen:
+        m.row("foraging::PreyItem::to_json", "A", [tok(x) for x in pi], [g.s(prey_doc(pi))])
+        v = ("struct", "PreyItem", [(f, ("f32", x)) for f, x in zip(PREY_FIELDS, pi)])
+        m.row("foraging::PreyItem::debug", "A", [tok(x) for x in pi],
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in pi):
+            docs.append(prey_doc(pi).encode())
+    docs += [b'{"handling_time":2,"energy":5}', b"[5.0,2.0]", b"[5.0]", b'{"energy":5.0}', b'{"energy":-3,"handling_time":-0}',
+             b'{"energy":1e39,"handling_time":1e-46}', b'{"energy":1e400,"handling_time":1}',
+             b'{"energy":null,"handling_time":1}', b'{"energy":"5","handling_time":1}',
+             b'{"energy":5,"handling_time":2,"x":{}}', b"{}", b"null"]
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), PREY_FIELDS)
+        except JsonRefused:
+            nodes = None
+        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        m.row("foraging::PreyItem::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -4167,7 +4314,8 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
            ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
            ("kin", kin_rows), ("pack", pack_rows), ("swarm", swarm_rows),
-           ("territory", territory_rows), ("signals", signals_rows), ("bhava", bhava_rows)]
+           ("territory", territory_rows), ("signals", signals_rows),
+           ("foraging", foraging_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

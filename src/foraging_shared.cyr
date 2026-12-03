@@ -1,0 +1,6 @@
+# foraging_shared.cyr — foraging.rs's precision-free part, shared by both tiers (ADR 005, as built): PreyItem's field
+# names. src/foraging.cyr (the f32 tier) and its generated f64 twin both use them; scripts/gen_f64.py never transforms
+# this file, so `[lib.dual]` defines them once.
+
+# PreyItem's fields in declaration order, as serde and Debug name them.
+var _JNT_PREY_ITEM_FIELDS = "energy\0handling_time\0";
