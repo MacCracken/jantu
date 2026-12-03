@@ -1,0 +1,157 @@
+# contagion.cyr — emotional contagion through groups (Rust 1.2.0's `contagion.rs`), the f32 tier. scripts/gen_f64.py
+# writes its f64 twin, src/f64/contagion.cyr; EmotionalState and Susceptibility's field names are shared
+# (src/contagion_shared.cyr).
+#
+# Each function is transcribed in contagion.rs's operation order. aggregate_pressure sums each state's magnitudes from
+# +0 and ranks the four totals as Rust's `max_by` with `partial_cmp(…).unwrap_or(Equal)` does: a later total is taken
+# unless the one kept compares greater, so the last of equals wins and a NaN total gives way (ADR 002 row 5; no D11
+# change). Its Rust `Option<(EmotionalState, f32)>` is a presence answer and an out-pointer. One change from 1.2.0
+# (ADR 002 row 11, D11): Susceptibility's reader clamps every field to [0, 1], as `new` does, where 1.2.0's derived
+# reader took any value. The model is scripts/oracle/gen.py's, and tests/golden/contagion.tsv pins it.
+
+# How easily a creature catches emotions: its base susceptibility, its social rank and its arousal, each in [0, 1] as
+# `new` and the reader leave them. Rust: `Susceptibility`.
+struct JntSusceptibility { base: f32; rank: f32; arousal: f32; }
+
+# One group member's influence: an emotional state (a JNT_EMOTIONAL_STATE_* value) and its magnitude. Rust: the
+# `(f32, EmotionalState)` tuple of aggregate_pressure's slice, its 8-byte field first (Cyrius packs with no padding).
+struct JntInfluence { state: i64; magnitude: f32; }
+
+# aggregate_pressure's answer: the dominant state and its total pressure. Rust: the `(EmotionalState, f32)` in its
+# `Option`.
+struct JntPressure { state: i64; total: f32; }
+
+# ── Susceptibility ──
+
+# Fills *out with the profile of the given base, rank and arousal, each clamped to [0, 1] by Rust's clamp (a NaN
+# passes through, as in 1.2.0). Returns 0. Rust: `Susceptibility::new`.
+fn jnt_susceptibility_new(out: *JntSusceptibility, base: f32, rank: f32, arousal: f32): i64 {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var b: f32 = _jnt_clamp(base, zero, one);
+    var r: f32 = _jnt_clamp(rank, zero, one);
+    var a: f32 = _jnt_clamp(arousal, zero, one);
+    out.base = b;
+    out.rank = r;
+    out.arousal = a;
+    return 0;
+}
+
+# The effective susceptibility: the base times (1 − rank·0.5) times (1 + arousal·0.5), clamped to [0, 1] (a lower rank
+# and a higher arousal are more susceptible). Returns the bits. Rust: `Susceptibility::effective`.
+#must_use
+fn jnt_susceptibility_effective(p: *JntSusceptibility): i64 {  # f32
+    var one: f32 = f32_from(1.0);
+    var half: f32 = f32_from(0.5);
+    var rh: f32 = p.rank * half;
+    var rank_factor: f32 = one - rh;
+    var ah: f32 = p.arousal * half;
+    var arousal_factor: f32 = one + ah;
+    var br: f32 = p.base * rank_factor;
+    var e: f32 = br * arousal_factor;
+    var r: f32 = _jnt_clamp(e, f32_from(0.0), one);
+    return r;
+}
+
+# Appends the profile as serde_json writes it: `{"base":0.7,"rank":0.3,"arousal":0.5}`. Returns its length. Rust:
+# `serde_json::to_string(&s)`.
+fn jnt_susceptibility_to_json(sb, p: *JntSusceptibility): i64 {
+    return _jnt_jw_fields(sb, p, 3, _JNT_SUSCEPTIBILITY_FIELDS);
+}
+
+# Reads a Susceptibility document, the n bytes at text, as serde's derive reads one (an object of its three fields, in
+# any order, unknown fields skipped, or an array of three), then clamps each field to [0, 1] as `new` does (an
+# infinity to its bound; D11, ADR 002 row 11): Ok(0) with *out filled; Err(JNT_ERR_DESERIALIZE) or
+# Err(JNT_ERR_OUT_OF_MEMORY) with *out untouched. Rust: `serde_json::from_slice::<Susceptibility>(text)`.
+fn jnt_susceptibility_from_json(text, n, out: *JntSusceptibility): Result {
+    var s: JntSusceptibility;
+    var t, v = _jnt_fields_from_json(text, n, &s, 3, _JNT_SUSCEPTIBILITY_FIELDS);
+    if (is_err_result(t) == 1) { return Err(v); }
+    var b: f32 = s.base;
+    var r: f32 = s.rank;
+    var a: f32 = s.arousal;
+    return Ok(jnt_susceptibility_new(out, b, r, a));
+}
+
+# Appends the profile as Rust's derived Debug writes it at depth: `Susceptibility { base: 0.7, rank: 0.3, arousal: 0.5
+# }`, or with alt 1 one field a line. Returns its length.
+fn jnt_susceptibility_debug(sb, p: *JntSusceptibility, alt, depth): i64 {
+    return _jnt_dbg_fields(sb, alt, depth, "Susceptibility", p, 3, _JNT_SUSCEPTIBILITY_FIELDS);
+}
+
+# ── influence, pressure and transfer ──
+
+# The influence an emitter exerts on a creature at distance, 0 to 1 before the receiver's susceptibility: 0 at or past
+# max_range or for a max_range ≤ 0; else the intensity (clamped to [0, 1]) times the quadratic proximity (1 −
+# distance/max_range)² times the rank boost 0.5 + rank·0.5 (the rank clamped to [0, 1]), clamped to [0, 1]. Returns the
+# bits. Rust: `emotional_influence`.
+#must_use
+fn jnt_emotional_influence(emitter_intensity: f32, emitter_rank: f32, distance: f32, max_range: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (distance >= max_range || max_range <= zero) { return zero; }
+    var intensity: f32 = _jnt_clamp(emitter_intensity, zero, one);
+    var rank: f32 = _jnt_clamp(emitter_rank, zero, one);
+    var normalized_dist: f32 = distance / max_range;
+    var near: f32 = one - normalized_dist;
+    var proximity: f32 = near * near;
+    var half: f32 = f32_from(0.5);
+    var rh: f32 = rank * half;
+    var rank_boost: f32 = half + rh;
+    var ip: f32 = intensity * proximity;
+    var e: f32 = ip * rank_boost;
+    var r: f32 = _jnt_clamp(e, zero, one);
+    return r;
+}
+
+# The aggregate pressure of the n influences at influences: each state's magnitudes summed in order from +0, and the
+# state of the highest total with that total, the last of equal totals and a NaN total giving way to the next. 1 with
+# *out filled; 0 for no influences; -1, *out untouched, when an influence's state is no variant. Rust:
+# `aggregate_pressure` (its `None` is the 0).
+fn jnt_aggregate_pressure(influences: *JntInfluence, n, out: *JntPressure): i64 {
+    if (n <= 0) { return 0; }
+    var zero: f32 = f32_from(0.0);
+    var totals: f32[4];
+    totals[0] = zero;
+    totals[1] = zero;
+    totals[2] = zero;
+    totals[3] = zero;
+    var i = 0;
+    while (i < n) {
+        var e: *JntInfluence = influences + i;
+        var s = e.state;
+        if (s < 0 || s >= JNT_EMOTIONAL_STATE_COUNT) { return 0 - 1; }
+        var m: f32 = e.magnitude;
+        var c: f32 = totals[s];
+        var sum: f32 = c + m;
+        totals[s] = sum;
+        i = i + 1;
+    }
+    var k = 0;
+    var j = 1;
+    while (j < JNT_EMOTIONAL_STATE_COUNT) {
+        var kept: f32 = totals[k];
+        var next: f32 = totals[j];
+        var greater = 0;
+        if (kept > next) { greater = 1; }
+        if (greater == 0) { k = j; }
+        j = j + 1;
+    }
+    var total: f32 = totals[k];
+    out.state = k;
+    out.total = total;
+    return 1;
+}
+
+# The drive change an influence transfers to a receiver of the given effective susceptibility: their product, times
+# 1.5 when state_match is nonzero (the receiver already feels the emotion), clamped to [0, 1]. Returns the bits. Rust:
+# `contagion_transfer`.
+#must_use
+fn jnt_contagion_transfer(influence: f32, susceptibility: f32, state_match): i64 {  # f32
+    var base: f32 = influence * susceptibility;
+    var bonus: f32 = f32_from(1.0);
+    if (state_match != 0) { bonus = f32_from(1.5); }
+    var b: f32 = base * bonus;
+    var r: f32 = _jnt_clamp(b, f32_from(0.0), f32_from(1.0));
+    return r;
+}

@@ -29,8 +29,32 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M2 part 5: memory (MemoryTrace, MemoryType, the free functions; the reader's D11 clamp) | done 2026-12-02 |
 | M2 exit: the reference scenarios (allostatic load, dual-process habituation) and bhava's call shapes | done 2026-12-02: **M2 complete** |
 | M3 part 1: social (HierarchyPosition, the contests and cohesion), bhava's `dominance_from_rank` | done 2026-12-03 |
-| M3 part 2: contagion (EmotionalState, the contagion arithmetic, `aggregate_pressure`) | next |
+| M3 part 2: contagion (EmotionalState, Susceptibility, `aggregate_pressure`), bhava's contagion and cohesion shapes | done 2026-12-03 |
+| M3 part 3: kin (Relatedness, Hamilton's rule, inclusive fitness, alarm calls) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 part 2, 2026-12-03** (port-parity.md §15, ADR 002 rows 5 and 11 as built):
+- **`src/contagion.cyr`** (the f32 tier) and **`src/contagion_shared.cyr`** (EmotionalState, its codec and Debug,
+  Susceptibility's field names): Susceptibility (`new` with 1.2.0's clamps, `effective`), `emotional_influence`,
+  `aggregate_pressure`, `contagion_transfer`, each in contagion.rs's operation order.
+- **aggregate_pressure** takes a slice of `JntInfluence { state; magnitude }`, sums each state from +0 (`0.0_f32`)
+  and ranks the totals as `max_by` does (the last of equals; a NaN total gives way). Its `Option` is the answer 1 with
+  a `JntPressure` filled, or 0 for none; a state that is no variant answers −1 with nothing written. No D11 change.
+- **The D11 change:** Susceptibility's reader clamps every field to [0, 1], as `new` does (row 11); `new` keeps
+  Rust's clamp, a NaN passing through.
+- **Rows:** `contagion` has 4,804, all at 0 ulp: `emotional_influence` 2,771 (B), `effective` 787 (B), `new` 687,
+  `contagion_transfer` 300, `aggregate_pressure` 100 (ties, NaN, ±inf, cancelling and absorbing sums, the bench's
+  20), the codecs and Debug. bhava's `mood_from_contagion` and `trust_from_cohesion` add 190 rows, among them
+  `bhava::flow::` rows that feed them `aggregate_pressure`'s and `group_cohesion`'s answers as bhava documents
+  (`bhava.tsv` 1,569, its earlier rows unchanged). The corpus is 125,176 rows on four targets.
+- **Tests:** `tests/contagion.tcyr`, 64 assertions: contagion.rs's ten tests and five doc tests, the constructor
+  against the reader, the codecs on short buffers and refused documents, the influence's range edges, the pressure's
+  ties, NaN totals and a state that is no variant, and the transfer's clamp; its f64 twin passes. `tests/bhava.tcyr`
+  gains bhava's 8 tests and 2 doc examples of the two shapes (46 assertions). The fuzz harness reads every input as
+  both types and runs the influence, the transfer and the pressure on its bits.
+- **Bookkeeping:** contagion has 17 of 17 items; the ledger has 116 of 363 tests ported.
+- **Bench** (load 5): `emotional_influence` 26–29 ns (Rust 2), `aggregate_pressure_20` 115–168 ns (Rust 26).
+- **Gates:** `scripts/gates.sh` exits 0 in 365 s; coverage 195 of 198 functions (98%).
 
 **M3 part 1, 2026-12-03** (port-parity.md §14):
 - **`src/social.cyr`** (the f32 tier) and **`src/social_shared.cyr`** (SocialRole, its codec and Debug):
@@ -387,7 +411,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M3 part 2: `contagion` (EmotionalState, Susceptibility, `emotional_influence`, `contagion_transfer`, and
-`aggregate_pressure` over a slice of (magnitude, state) pairs, which P4 probed), with bhava's contagion shape. Then
-kin, pack, swarm, territory and signals, each with bhava's shapes over its types where bhava has one (territory,
-signals).
+M3 part 3: `kin` (Relatedness's coefficients, `hamiltons_rule`, `inclusive_fitness`, `should_alarm_call`). Then
+pack, swarm, territory and signals, each with bhava's shapes over its types where bhava has one (territory, signals),
+and the M3 exit: the reference scenarios (Hamilton's rule, emotional contagion after Hatfield, quorum sensing).

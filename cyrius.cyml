@@ -58,4 +58,6 @@ modules = [
     "src/memory.cyr",
     "src/social_shared.cyr",
     "src/social.cyr",
+    "src/contagion_shared.cyr",
+    "src/contagion.cyr",
 ]

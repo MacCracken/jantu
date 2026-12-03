@@ -2,10 +2,10 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
-# memory and hierarchy positions are transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with
-# bhava's sessions; here bhava's own tests and doc examples of those conversions run on the port, as bhava wrote them,
-# to show its calls carry over (port plan §6.2, consumer call shapes). They are bhava's tests, not jantu's:
-# scripts/rust_test_ledger.py does not count them (`# bhava` markers, not `# rust`).
+# memory, hierarchy positions, contagion and cohesion are transcribed in tests/bhava_compat.cyr, and
+# tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own tests and doc examples of those conversions
+# run on the port, as bhava wrote them, to show its calls carry over (port plan §6.2, consumer call shapes). They are
+# bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them (`# bhava` markers, not `# rust`).
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -31,6 +31,8 @@ include "src/memory_shared.cyr"
 include "src/memory.cyr"
 include "src/social_shared.cyr"
 include "src/social.cyr"
+include "src/contagion_shared.cyr"
+include "src/contagion.cyr"
 include "tests/bhava_compat.cyr"
 
 # Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
@@ -331,6 +333,127 @@ fn doc_dominance_from_rank() {
     return 0;
 }
 
+# 1 when |x| < EPSILON (2^-23), bhava's bound.
+fn tiny(x: f32): i64 {
+    var ax: f32 = _jnt_abs(x);
+    if (ax < f32_from(0.00000011920928955078125)) { return 1; }
+    return 0;
+}
+
+# Fear spreading through the group raises arousal and lowers trust.
+# bhava src/compat.rs: fear_contagion_raises_arousal
+fn fear_contagion_raises_arousal() {
+    test_group("bhava: fear_contagion_raises_arousal");
+    var md: BhMood;
+    _bh_mood_from_contagion(JNT_EMOTIONAL_STATE_FEAR, f32_from(0.8), &md);
+    var ar: f32 = md.arousal;
+    var tr: f32 = md.trust;
+    assert(ar > f32_from(0.3), "mood.arousal > 0.3");
+    assert(tr < f32_from(0.0), "mood.trust < 0.0");
+    return 0;
+}
+
+# Calm spreading raises trust and lowers arousal.
+# bhava src/compat.rs: calm_contagion_positive_trust
+fn calm_contagion_positive_trust() {
+    test_group("bhava: calm_contagion_positive_trust");
+    var md: BhMood;
+    _bh_mood_from_contagion(JNT_EMOTIONAL_STATE_CALM, f32_from(0.7), &md);
+    var tr: f32 = md.trust;
+    var ar: f32 = md.arousal;
+    assert(tr > f32_from(0.0), "mood.trust > 0.0");
+    assert(ar < f32_from(0.0), "mood.arousal < 0.0");
+    return 0;
+}
+
+# Excitement spreading raises joy and interest.
+# bhava src/compat.rs: excitement_contagion_joy_and_interest
+fn excitement_contagion_joy_and_interest() {
+    test_group("bhava: excitement_contagion_joy_and_interest");
+    var md: BhMood;
+    _bh_mood_from_contagion(JNT_EMOTIONAL_STATE_EXCITEMENT, f32_from(0.9), &md);
+    var jo: f32 = md.joy;
+    var it: f32 = md.interest;
+    assert(jo > f32_from(0.0), "mood.joy > 0.0");
+    assert(it > f32_from(0.0), "mood.interest > 0.0");
+    return 0;
+}
+
+# Aggression spreading raises frustration.
+# bhava src/compat.rs: aggression_contagion_high_frustration
+fn aggression_contagion_high_frustration() {
+    test_group("bhava: aggression_contagion_high_frustration");
+    var md: BhMood;
+    _bh_mood_from_contagion(JNT_EMOTIONAL_STATE_AGGRESSION, f32_from(0.8), &md);
+    var fr: f32 = md.frustration;
+    assert(fr > f32_from(0.3), "mood.frustration > 0.3");
+    return 0;
+}
+
+# No pressure, no mood shift.
+# bhava src/compat.rs: zero_magnitude_contagion_is_neutral
+fn zero_magnitude_contagion_is_neutral() {
+    test_group("bhava: zero_magnitude_contagion_is_neutral");
+    var md: BhMood;
+    _bh_mood_from_contagion(JNT_EMOTIONAL_STATE_FEAR, f32_from(0.0), &md);
+    var ar: f32 = md.arousal;
+    var jo: f32 = md.joy;
+    assert_eq(tiny(ar), 1, "mood.arousal.abs() < f32::EPSILON");
+    assert_eq(tiny(jo), 1, "mood.joy.abs() < f32::EPSILON");
+    return 0;
+}
+
+# A tight group raises trust.
+# bhava src/compat.rs: high_cohesion_positive_trust
+fn high_cohesion_positive_trust() {
+    test_group("bhava: high_cohesion_positive_trust");
+    var t: f32 = _bh_trust_from_cohesion(f32_from(0.9));
+    assert(t > f32_from(0.0), "trust_from_cohesion(0.9) > 0.0");
+    return 0;
+}
+
+# A scattered group lowers it.
+# bhava src/compat.rs: low_cohesion_negative_trust
+fn low_cohesion_negative_trust() {
+    test_group("bhava: low_cohesion_negative_trust");
+    var t: f32 = _bh_trust_from_cohesion(f32_from(0.1));
+    assert(t < f32_from(0.0), "trust_from_cohesion(0.1) < 0.0");
+    return 0;
+}
+
+# Cohesion 0.5 is neutral.
+# bhava src/compat.rs: mid_cohesion_neutral_trust
+fn mid_cohesion_neutral_trust() {
+    test_group("bhava: mid_cohesion_neutral_trust");
+    var t: f32 = _bh_trust_from_cohesion(f32_from(0.5));
+    assert_eq(tiny(t), 1, "trust_from_cohesion(0.5).abs() < f32::EPSILON");
+    return 0;
+}
+
+# mood_from_contagion's doc example.
+# bhava src/compat.rs: doc mood_from_contagion
+fn doc_mood_from_contagion() {
+    test_group("bhava: the mood_from_contagion doc example");
+    var md: BhMood;
+    _bh_mood_from_contagion(JNT_EMOTIONAL_STATE_FEAR, f32_from(0.8), &md);
+    var ar: f32 = md.arousal;
+    var tr: f32 = md.trust;
+    assert(ar > f32_from(0.0), "mood.arousal > 0.0");
+    assert(tr < f32_from(0.0), "mood.trust < 0.0");
+    return 0;
+}
+
+# trust_from_cohesion's doc example.
+# bhava src/compat.rs: doc trust_from_cohesion
+fn doc_trust_from_cohesion() {
+    test_group("bhava: the trust_from_cohesion doc example");
+    var tight_group: f32 = _bh_trust_from_cohesion(f32_from(0.9));
+    var scattered: f32 = _bh_trust_from_cohesion(f32_from(0.2));
+    assert(tight_group > f32_from(0.0), "tight_group > 0.0");
+    assert(scattered < f32_from(0.0), "scattered < 0.0");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -356,6 +479,16 @@ fn main() {
     alpha_positive_dominance();
     omega_negative_dominance();
     doc_dominance_from_rank();
+    fear_contagion_raises_arousal();
+    calm_contagion_positive_trust();
+    excitement_contagion_joy_and_interest();
+    aggression_contagion_high_frustration();
+    zero_magnitude_contagion_is_neutral();
+    high_cohesion_positive_trust();
+    low_cohesion_negative_trust();
+    mid_cohesion_neutral_trust();
+    doc_mood_from_contagion();
+    doc_trust_from_cohesion();
     return assert_summary();
 }
 

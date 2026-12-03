@@ -36,6 +36,8 @@ include "src/memory_shared.cyr"
 include "src/memory.cyr"
 include "src/social_shared.cyr"
 include "src/social.cyr"
+include "src/contagion_shared.cyr"
+include "src/contagion.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -446,6 +448,63 @@ fn bench_social(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `contagion` (rust-old/benches/benchmarks.rs `bench_contagion`), the same bodies:
+# emotional_influence(0.8, 0.7, 15, 100); aggregate_pressure over 20 influences, the i-th of magnitude 0.5 + i·0.02,
+# fear for every third and calm otherwise. A million calls each, in batches of 1,000. Returns 0.
+fn bench_contagion(): i64 {
+    var x: f32 = f32_from(0.8);
+    var y: f32 = f32_from(0.7);
+    var d: f32 = f32_from(15.0);
+    var mx: f32 = f32_from(100.0);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("contagion/emotional_influence");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var r: f32 = jnt_emotional_influence(x, y, d, mx);
+            acc = acc + r;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    if (acc < f32_from(0.0)) { println("bench: emotional_influence went negative"); }
+    var arr: JntInfluence[20];
+    var n = 0;
+    while (n < 20) {
+        var e: *JntInfluence = &arr + n * sizeof(JntInfluence);
+        var fn0: f32 = _jnt_of_int(n);
+        var step: f32 = fn0 * f32_from(0.02);
+        var mg: f32 = f32_from(0.5) + step;
+        e.magnitude = mg;
+        e.state = JNT_EMOTIONAL_STATE_CALM;
+        if (n % 3 == 0) { e.state = JNT_EMOTIONAL_STATE_FEAR; }
+        n = n + 1;
+    }
+    var pr: JntPressure;
+    var found = 0;
+    var c = bench_new("contagion/aggregate_pressure_20");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            found = found + jnt_aggregate_pressure(&arr, 20, &pr);
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    if (found != 1000000 || pr.state != JNT_EMOTIONAL_STATE_CALM) {
+        println("bench: aggregate_pressure's answer changed");
+    }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -636,6 +695,7 @@ fn main(): i64 {
     bench_habituation();
     bench_memory();
     bench_social();
+    bench_contagion();
     return 0;
 }
 

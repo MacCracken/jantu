@@ -814,3 +814,56 @@ distances, a maximum of ±0 or NaN, a NaN distance, both clamps, the bench's gro
 the sum's order. `tests/integration.tcyr` gains `social_dynamics`. The fuzz harness reads every input as a SocialRole
 and a HierarchyPosition (a position read is in [0, 1] and round-trips), runs `group_cohesion` over the input's bytes
 as distances (the answer is in [0, 1] or NaN), and contests on its first 16 bytes (never both sides winning).
+
+## 15. contagion (M3 part 2, 2026-12-03)
+
+`src/contagion.cyr`, the f32 tier, with `src/contagion_shared.cyr` (EmotionalState, its codec and Debug, and
+Susceptibility's field names). contagion.rs has no `Default` or `new` literal, so no generated data file. Its f64
+twin and suite are generated, and the suite passes.
+
+**Transcribed in contagion.rs's order.** `effective` is `(base · (1 − rank·0.5)) · (1 + arousal·0.5)`, clamped.
+`emotional_influence` returns 0 when `distance >= max_range || max_range <= 0` (a NaN on either side passes that test
+and gives NaN, as in Rust), then clamps the intensity and rank and takes `(intensity · (1 − d/max)²) · (0.5 +
+rank·0.5)`, clamped. `contagion_transfer` is `(influence · susceptibility) · 1.5`, or `· 1.0` without a match, clamped;
+the match is any nonzero value.
+
+**aggregate_pressure** (ADR 002 row 5, as built). The slice is `JntInfluence { state; magnitude }`, Rust's
+`(f32, EmotionalState)` with its 8-byte field first. The four totals start at +0 (`0.0_f32`, not the −0.0 of `Sum`)
+and are held in a typed `f32[4]`, which the transform makes `f64[4]` (probe P4's form). They are ranked in
+declaration order as `max_by` with `partial_cmp(…).unwrap_or(Equal)` ranks them: a later total is taken unless the one
+kept compares greater, so the last of equal totals wins and a NaN total gives way to the next one (it is kept only
+when it comes last). No D11 change. Rust's `Option<(EmotionalState, f32)>` is the answer 1 with a `JntPressure`
+filled, or 0 for none; a state that is no variant answers −1 and writes nothing.
+
+| Rows (`tests/golden/contagion.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `Susceptibility::new`: a grid of 14 values per field (NaN, ±inf, ±0, −1, the smallest subnormal, 0.1 to 1.5), the third field at every fourth | A | 687 |
+| `Susceptibility::effective`: the same states, as stored, and 100 drawn | B | 787 |
+| `emotional_influence`: 12 distances × 10 ranges (NaN, ±inf, ±0, −1, the smallest subnormal, 1e30 among them) × 20 intensity and rank pairs; a distance at, below and above the range and its half; 300 drawn; the tests' eight | B | 2,771 |
+| `aggregate_pressure`: empty; one influence of each state at 9 magnitudes; ties in both orders, NaN first, last and alone, ±0, all negative, ±inf, cancelling `[10³⁰, 1, −10³⁰]` and absorbing `[2²⁴, 1, 1]` sums, the tests' slices and the bench's 20; drawn slices of 1 to 40 | B | 100 |
+| `contagion_transfer`: 14 × 7 values, matched and not, 100 drawn, the tests' | B | 300 |
+| the codecs and Debug of EmotionalState and Susceptibility | A | 4 + 18 + 4; 43 + 47 + 43 |
+
+Every row passes at 0 ulp on the four targets.
+
+**The D11 change: the reader clamps** (ADR 002 row 11, as built). `new` keeps 1.2.0's clamps, Rust's clamp passing
+a NaN through. The derived reader took any value; the port's reads all three fields, then clamps each to [0, 1]
+through `new`, so `{"base":1.5,"rank":-0.5,"arousal":1e39}` reads as 1, 0 and 1. A refused document leaves the
+profile untouched.
+
+**bhava's contagion and cohesion shapes.** `mood_from_contagion(state, magnitude)` scales the magnitude, clamped to
+[0, 1], by each state's six coefficients into a MoodVector (`BhMood` in `tests/bhava_compat.cyr`; a negative
+coefficient is bhava's negative literal, so a zero magnitude gives −0 there). `trust_from_cohesion` is
+`cohesion.clamp(0, 1) − 0.5`; bhava documents it over `group_cohesion`'s answer, so part 1 should have carried it,
+and it lands here. Each has rows alone (96 and 35), and `bhava::flow::` rows run bhava's documented chain through the
+port: `aggregate_pressure` into `mood_from_contagion` (32, presence included) and `group_cohesion` into
+`trust_from_cohesion` (27). The 190 rows are appended to `bhava.tsv`, the earlier 1,379 unchanged, and bhava's eight
+tests and two doc examples of the two shapes run in `tests/bhava.tcyr`.
+
+**Tests.** `tests/contagion.tcyr` has 64 assertions: contagion.rs's ten tests and five doc tests as written (the
+Susceptibility round trip reads back exactly), the constructor keeping a NaN against the reader clamping, the
+document and Debug in both forms, a short buffer, refused documents, the influence at the range, with a range of −0,
+a NaN distance and a negative distance (clamped to 1), the pressure's ties, a NaN total kept when last and giving way
+when first, congruent sums and a state that is no variant, and the transfer's match and clamps. The fuzz harness reads
+every input as an EmotionalState and a Susceptibility (a profile read is in [0, 1] and round-trips bit for bit), runs
+the influence and the transfer on its first 16 bytes and the pressure over its bytes as influences.

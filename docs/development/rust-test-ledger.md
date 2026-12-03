@@ -7,14 +7,14 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 101 ported; 81 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 116 ported; 66 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
 | `src/bridge.rs` | 11 | 0 | 0 | 0 | 0 | 11 (M5) |
 | `src/circadian.rs` | 15 | 4 | 0 | 0 | 0 | 19 (M5) |
 | `src/coevolution.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M4) |
-| `src/contagion.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M3) |
+| `src/contagion.rs` | 10 | 5 | 15 | 0 | 0 | — |
 | `src/error.rs` | 3 | 1 | 4 | 0 | 0 | — |
 | `src/foraging.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M4) |
 | `src/gametheory.rs` | 13 | 6 | 0 | 0 | 0 | 19 (M4) |
@@ -38,12 +38,27 @@
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
 | `tests/integration.rs` | 6 | 0 | 2 | 0 | 0 | 3 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **101** | **0** | **0** | |
+| **Total** | **258** | **105** | **116** | **0** | **0** | |
 
 ## Where each is ported
 
 | Rust test | Cyrius test |
 |---|---|
+| `src/contagion.rs` `aggregate_empty_returns_none` | `tests/contagion.tcyr` `aggregate_empty_returns_none` |
+| `src/contagion.rs` `aggregate_fear_dominates` | `tests/contagion.tcyr` `aggregate_fear_dominates` |
+| `src/contagion.rs` `beyond_range_no_influence` | `tests/contagion.tcyr` `beyond_range_no_influence` |
+| `src/contagion.rs` `close_creatures_more_influenced` | `tests/contagion.tcyr` `close_creatures_more_influenced` |
+| `src/contagion.rs` `contagion_transfer_amplified_by_match` | `tests/contagion.tcyr` `contagion_transfer_amplified_by_match` |
+| `src/contagion.rs` `contagion_transfer_clamped` | `tests/contagion.tcyr` `contagion_transfer_clamped` |
+| `src/contagion.rs` `doc EmotionalState` | `tests/contagion.tcyr` `doc_emotional_state` |
+| `src/contagion.rs` `doc Susceptibility` | `tests/contagion.tcyr` `doc_susceptibility` |
+| `src/contagion.rs` `doc aggregate_pressure` | `tests/contagion.tcyr` `doc_aggregate_pressure` |
+| `src/contagion.rs` `doc contagion_transfer` | `tests/contagion.tcyr` `doc_contagion_transfer` |
+| `src/contagion.rs` `doc emotional_influence` | `tests/contagion.tcyr` `doc_emotional_influence` |
+| `src/contagion.rs` `higher_rank_more_contagious` | `tests/contagion.tcyr` `higher_rank_more_contagious` |
+| `src/contagion.rs` `serde_roundtrip_emotional_state` | `tests/contagion.tcyr` `serde_roundtrip_emotional_state` |
+| `src/contagion.rs` `serde_roundtrip_susceptibility` | `tests/contagion.tcyr` `serde_roundtrip_susceptibility` |
+| `src/contagion.rs` `susceptibility_rank_effect` | `tests/contagion.tcyr` `susceptibility_rank_effect` |
 | `src/error.rs` `doc JantuError` | `tests/error.tcyr` `doc_jantu_error` |
 | `src/error.rs` `error_display` | `tests/error.tcyr` `error_display` |
 | `src/error.rs` `implements_core_error` | `tests/error.tcyr` `implements_core_error` |

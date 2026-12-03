@@ -45,6 +45,9 @@
 # - `social` rows (M3 part 1): src/social.cyr, the f32 tier: HierarchyPosition's constructor, predicates, contest and
 #   comparisons, group_cohesion (a slice built here), and the codecs and Debug of SocialRole and HierarchyPosition
 #   (its reader clamping);
+# - `contagion` rows (M3 part 2): src/contagion.cyr, the f32 tier: Susceptibility's constructor and effective value,
+#   emotional_influence, aggregate_pressure (a slice built here; its presence, state and total), contagion_transfer,
+#   and the codecs and Debug of EmotionalState and Susceptibility (its reader clamping, ADR 002 row 11);
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -77,6 +80,8 @@ include "src/memory_shared.cyr"
 include "src/memory.cyr"
 include "src/social_shared.cyr"
 include "src/social.cyr"
+include "src/contagion_shared.cyr"
+include "src/contagion.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -1293,6 +1298,132 @@ fn _par_social(fp, fl): i64 {
     return 0;
 }
 
+# ── contagion rows ──────────────────────────────────────────────────────────────────
+
+# The most influences an aggregate_pressure row carries (gen.py's longest slice is 40).
+const _PAR_INFLUENCE_CAP = 64;
+
+# Fills the influences at base from the `e:` / `g:` input pairs from k on (a state, then its magnitude). Returns their
+# count, or -1 for a state that is no variant or too many.
+fn _par_influences_in(base: *JntInfluence, k): i64 {
+    var n = 0;
+    var at = k;
+    while (at + 1 < _par_in_n) {
+        if (n >= _PAR_INFLUENCE_CAP) { return 0 - 1; }
+        var st = _par_variant_in(at, _JNT_EMOTIONAL_STATE_NAMES, JNT_EMOTIONAL_STATE_COUNT);
+        if (st < 0) { return 0 - 1; }
+        var e: *JntInfluence = base + n;
+        e.state = st;
+        var mg: f32 = _par_in(at + 1);
+        e.magnitude = mg;
+        n = n + 1;
+        at = at + 2;
+    }
+    return n;
+}
+
+# Appends the `e:` token of emotional state k. Returns 1, or -1 for no variant.
+fn _par_got_estate(k): i64 {
+    var name = _jnt_name_at(_JNT_EMOTIONAL_STATE_NAMES, JNT_EMOTIONAL_STATE_COUNT, k);
+    if (name == 0) { return 0 - 1; }
+    _par_got_e(_par_variant_tok_of("EmotionalState.", name));
+    return 1;
+}
+
+# Appends aggregate_pressure's answer: `i:0` for none, else `i:1`, the state and the total. 1, or -1.
+fn _par_got_pressure(present, pr: *JntPressure): i64 {
+    if (present < 0) { return 0 - 1; }
+    _par_got_i(present);
+    if (present == 0) { return 1; }
+    if (_par_got_estate(pr.state) != 1) { return 0 - 1; }
+    var t: f32 = pr.total;
+    _par_got_g(load32(&t));
+    return 1;
+}
+
+# Fills *s from the `g:` inputs k, k + 1 and k + 2, as stored. Returns 0.
+fn _par_susc_in(s: *JntSusceptibility, k): i64 {
+    var b: f32 = _par_in(k);
+    var r: f32 = _par_in(k + 1);
+    var a: f32 = _par_in(k + 2);
+    s.base = b;
+    s.rank = r;
+    s.arousal = a;
+    return 0;
+}
+
+# Appends the profile's three fields. Returns 1.
+fn _par_got_susc(s: *JntSusceptibility): i64 {
+    var b: f32 = s.base;
+    var r: f32 = s.rank;
+    var a: f32 = s.arousal;
+    _par_got_g(load32(&b));
+    _par_got_g(load32(&r));
+    _par_got_g(load32(&a));
+    return 1;
+}
+
+# One `contagion` row (src/contagion.cyr and src/contagion_shared.cyr).
+fn _par_contagion(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var s: JntSusceptibility;
+    if (_par_eq(fp, fl, "contagion::aggregate_pressure") == 1) {
+        var arr: JntInfluence[64];
+        var n = _par_influences_in(&arr, 0);
+        if (n < 0) { return 0 - 1; }
+        var pr: JntPressure;
+        return _par_got_pressure(jnt_aggregate_pressure(&arr, n, &pr), &pr);
+    }
+    if (_par_eq(fp, fl, "contagion::emotional_influence") == 1) {
+        var a: f32 = _par_in(0);
+        var b: f32 = _par_in(1);
+        var c: f32 = _par_in(2);
+        var d: f32 = _par_in(3);
+        _par_got_g(jnt_emotional_influence(a, b, c, d));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "contagion::contagion_transfer") == 1) {
+        var x: f32 = _par_in(0);
+        var y: f32 = _par_in(1);
+        _par_got_g(jnt_contagion_transfer(x, y, _par_in(2)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "contagion::Susceptibility::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_susceptibility_from_json(np, load64(&lw), &s);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        return _par_got_susc(&s);
+    }
+    var r = _par_unit_enum(fp, fl, "contagion::EmotionalState::", "EmotionalState.", _JNT_EMOTIONAL_STATE_NAMES,
+      JNT_EMOTIONAL_STATE_COUNT, &jnt_emotional_state_to_json, &jnt_emotional_state_debug,
+      &jnt_emotional_state_from_json);
+    if (r != 0) { return r; }
+    if (_par_in_n != 3) { return 0; }
+    _par_susc_in(&s, 0);
+    if (_par_eq(fp, fl, "contagion::Susceptibility::new") == 1) {
+        var b0: f32 = s.base;
+        var r0: f32 = s.rank;
+        var a0: f32 = s.arousal;
+        jnt_susceptibility_new(&s, b0, r0, a0);
+        return _par_got_susc(&s);
+    }
+    if (_par_eq(fp, fl, "contagion::Susceptibility::effective") == 1) {
+        _par_got_g(jnt_susceptibility_effective(&s));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "contagion::Susceptibility::to_json") == 1) {
+        return _par_text(sb, jnt_susceptibility_to_json(sb, &s));
+    }
+    if (_par_eq(fp, fl, "contagion::Susceptibility::debug") == 1) {
+        return _par_debug_both(&jnt_susceptibility_debug, &s);
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -1312,7 +1443,58 @@ fn _par_bh_slice(base: *JntInstinct, k): i64 {
 }
 
 # One `bhava` row: bhava 2.0.0's calls into jantu's M2 types (tests/bhava_compat.cyr), single calls and sessions.
+# Appends a BhMood's six fields in bhava's declaration order, md an untyped address (a typed one would step by the
+# struct). Returns 1.
+fn _par_got_mood(md): i64 {
+    var k = 0;
+    while (k < 6) {
+        _par_got_g(load32(md + 4 * k));
+        k = k + 1;
+    }
+    return 1;
+}
+
 fn _par_bhava(fp, fl): i64 {
+    if (_par_eq(fp, fl, "bhava::compat::mood_from_contagion") == 1) {
+        var cs = _par_variant_in(0, _JNT_EMOTIONAL_STATE_NAMES, JNT_EMOTIONAL_STATE_COUNT);
+        if (cs < 0) { return 0 - 1; }
+        var mg: f32 = _par_in(1);
+        var md: BhMood;
+        _bh_mood_from_contagion(cs, mg, &md);
+        return _par_got_mood(&md);
+    }
+    if (_par_eq(fp, fl, "bhava::compat::trust_from_cohesion") == 1) {
+        var co: f32 = _par_in(0);
+        _par_got_g(_bh_trust_from_cohesion(co));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::flow::contagion_mood") == 1) {
+        var infl: JntInfluence[64];
+        var ni = _par_influences_in(&infl, 0);
+        if (ni < 0) { return 0 - 1; }
+        var pr: JntPressure;
+        var present = jnt_aggregate_pressure(&infl, ni, &pr);
+        if (_par_got_pressure(present, &pr) != 1) { return 0 - 1; }
+        if (present == 0) { return 1; }
+        var tot: f32 = pr.total;
+        var md2: BhMood;
+        _bh_mood_from_contagion(pr.state, tot, &md2);
+        return _par_got_mood(&md2);
+    }
+    if (_par_eq(fp, fl, "bhava::flow::group_trust") == 1) {
+        if (_par_in_n < 1 || _par_in_n - 1 > _PAR_SLICE_CAP) { return 0 - 1; }
+        var ds: f32[_PAR_SLICE_CAP];
+        var di = 1;
+        while (di < _par_in_n) {
+            store32(&ds + 4 * (di - 1), _par_in(di));
+            di = di + 1;
+        }
+        var mx: f32 = _par_in(0);
+        var c: f32 = jnt_group_cohesion(&ds, _par_in_n - 1, mx);
+        _par_got_g(load32(&c));
+        _par_got_g(_bh_trust_from_cohesion(c));
+        return 1;
+    }
     if (_par_eq(fp, fl, "bhava::compat::dominance_from_rank") == 1) {
         var hp: JntHierarchyPosition;
         var hv: f32 = _par_in(0);
@@ -1440,6 +1622,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "habituation") == 1) { return _par_habituation(fp, fl); }
     if (_par_eq(mp, ml, "memory") == 1) { return _par_memory(fp, fl); }
     if (_par_eq(mp, ml, "social") == 1) { return _par_social(fp, fl); }
+    if (_par_eq(mp, ml, "contagion") == 1) { return _par_contagion(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

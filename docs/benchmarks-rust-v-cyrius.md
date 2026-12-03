@@ -209,3 +209,19 @@ to core 5, at a load average of 5 (memory's rows at or under their record in the
 to a single instruction sequence. `group_cohesion` is a hundred dependent additions; Rust's loop keeps the sum in a
 register, while the port's took a call per element until `_jnt_at` was inlined, which made it 1.65 times faster. The
 rest, about 2.8 ns a step, is the binary32 arithmetic's cost on this toolchain: a load and an add.
+
+## M3 part 2: contagion (2026-12-03)
+
+1.2.0's criterion group `contagion`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned
+to core 5, at a load average of 5 (memory's rows at their record in the same rounds: `reinforce` 22–24 ns,
+`social_recognition` 86–88 ns).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `contagion/emotional_influence` (0.8, 0.7, 15, 100) | 2 ns | 26–29 ns |
+| `contagion/aggregate_pressure_20` (20 influences, fear every third, calm otherwise) | 26 ns | 115–168 ns |
+
+**Findings.** `emotional_influence` is two comparisons, two clamps (calls Rust inlines), a division and six
+multiplications and additions. `aggregate_pressure` steps a struct pointer, checks each state and adds into a typed
+`f32[4]` 20 times, then ranks four totals: about 6–8 ns an influence against Rust's 1.3. The spread between rounds is
+the box's load; the other rows held.

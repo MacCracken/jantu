@@ -2731,6 +2731,208 @@ def social_rows():
     return m
 
 
+# ── contagion (M3 part 2) ──
+#
+# contagion.rs read as text: Susceptibility's `new` clamps each field with Rust's clamp (a NaN passes through) and
+# `effective` scales the base by the rank and arousal factors in the source's order; emotional_influence returns 0 at
+# or past the range or for a range ≤ 0, else the quadratic falloff times the rank boost, clamped; aggregate_pressure sums
+# each state's magnitudes from +0 (`0.0_f32`, not `Sum`'s seed) and takes `max_by` over the four totals in declaration
+# order, the last of equals and a NaN compared Equal (ADR 002 row 5: no D11 change); contagion_transfer scales by 1.5
+# on a match. One D11 change (ADR 002 row 11): Susceptibility's reader clamps every field to [0, 1], as `new` does.
+
+CONTAGION_STATES = ["Fear", "Aggression", "Calm", "Excitement"]
+SUSC_FIELDS = ["base", "rank", "arousal"]
+
+
+class ContagionModel:
+    """contagion.rs at one precision tier. A susceptibility is (base, rank, arousal); an influence (magnitude, state
+    index)."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def susc_new(self, b, r, a):
+        return tuple(rclamp(x, 0.0, 1.0) for x in (b, r, a))
+
+    def effective(self, s):
+        """`(base * (1 − rank·0.5) * (1 + arousal·0.5)).clamp(0, 1)`."""
+        R, L = self.R, self.L
+        b, r, a = s
+        rank_factor = R(L("1.0") - R(r * L("0.5")))
+        return rclamp(R(R(b * rank_factor) * R(L("1.0") + R(a * L("0.5")))), 0.0, 1.0)
+
+    def influence(self, i, rk, d, mx):
+        R, L = self.R, self.L
+        if d >= mx or mx <= 0.0:
+            return 0.0
+        i = rclamp(i, 0.0, 1.0)
+        rk = rclamp(rk, 0.0, 1.0)
+        nd = R(d / mx)
+        proximity = R(R(L("1.0") - nd) * R(L("1.0") - nd))
+        boost = R(L("0.5") + R(rk * L("0.5")))
+        return rclamp(R(R(i * proximity) * boost), 0.0, 1.0)
+
+    def aggregate(self, infl):
+        """None for no influences, else (state index, total): `max_by` over the four totals, a later one taken unless
+        the kept one compares greater."""
+        if not infl:
+            return None
+        tot = [0.0, 0.0, 0.0, 0.0]
+        for mag, k in infl:
+            tot[k] = self.R(tot[k] + mag)
+        best = 0
+        for j in range(1, 4):
+            if tot[best] > tot[j]:
+                continue
+            best = j
+        return best, tot[best]
+
+    def transfer(self, inf, s, match):
+        R, L = self.R, self.L
+        bonus = L("1.5") if match else L("1.0")
+        return rclamp(R(R(inf * s) * bonus), 0.0, 1.0)
+
+
+def contagion_rows():
+    """contagion.rs (M3 part 2), the f32 tier: Susceptibility's new (A) and effective (B) over a grid of each field's
+    edges (NaN, ±inf, ±0, the smallest subnormal, past [0, 1]) and draws; emotional_influence (B) over intensities,
+    ranks, distances and ranges at their edges, at and beside the range, and draws; aggregate_pressure (B: presence,
+    state and total) over empty, single, tied, NaN, ±inf, ±0, negative and cancelling slices, the bench's 20 and draws;
+    contagion_transfer (B) matched and not; the serde codecs and Debug of EmotionalState and Susceptibility, the reader
+    clamping (A, ADR 002 row 11)."""
+    m = g.Module("contagion")
+    rng = Rng(0x636F6E74)  # "cont"
+    cm = ContagionModel(T32)
+    tok, R, L = T32.tok, cm.R, cm.L
+    states = enum_variants("contagion", "EmotionalState")
+    if states != CONTAGION_STATES:
+        raise SystemExit(f"gen: EmotionalState's variants changed: {states}")
+    if rs.struct_names(rs.module_src("contagion"), "Susceptibility") != SUSC_FIELDS:
+        raise SystemExit("gen: Susceptibility's fields changed")
+
+    def es(k):
+        return g.e("EmotionalState", states[k])
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0, 1.5, INF)]
+    grid = [(b, r, a) for i, b in enumerate(unit) for j, r in enumerate(unit) for a in unit[(i + j) % 4::4]]
+    for st in grid:
+        m.row("contagion::Susceptibility::new", "A", [tok(x) for x in st], [tok(x) for x in cm.susc_new(*st)])
+    draws = [(R(rng.unit()), R(rng.unit()), R(rng.unit())) for _ in range(100)]
+    for st in grid + draws:
+        m.row("contagion::Susceptibility::effective", "B", [tok(x) for x in st], [tok(cm.effective(st))])
+
+    ints = [R(x) for x in (NAN, -1.0, -0.0, 0.0, 0.5, 0.7, 0.8, 1.0, 2.0, INF)]
+    dists = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, 1.0, 5.0, 15.0, 50.0, 80.0, 101.0, INF)]
+    ranges = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1.0, 100.0, 1e30, INF)]
+    pairs = [(ints[i], ints[(i * 3 + s) % len(ints)]) for i in range(len(ints)) for s in range(2)]
+
+    def influence_row(i, rk, d, mx):
+        m.row("contagion::emotional_influence", "B", [tok(i), tok(rk), tok(d), tok(mx)],
+              [tok(cm.influence(i, rk, d, mx))])
+
+    for d in dists:
+        for mx in ranges:
+            for i, rk in pairs:
+                influence_row(i, rk, d, mx)
+    for mx in (R(1.0), R(7.3), R(100.0)):
+        for d in nb(mx) + nb(R(mx * 0.5)) + [T32.next_up(0.0)]:
+            for i, rk in ((R(0.8), R(0.7)), (R(1.0), R(1.0)), (R(0.5), R(0.0))):
+                influence_row(i, rk, d, mx)
+    for _ in range(300):
+        influence_row(R(rng.unit()), R(rng.unit()), R(rng.uniform(0.0, 120.0)), R(rng.uniform(1.0, 110.0)))
+    for i, rk, d, mx in ((0.8, 0.5, 1.0, 100.0), (0.8, 0.5, 80.0, 100.0), (1.0, 1.0, 101.0, 100.0),
+                         (0.8, 0.9, 10.0, 100.0), (0.8, 0.1, 10.0, 100.0), (0.8, 0.7, 5.0, 100.0),
+                         (0.8, 0.7, 80.0, 100.0), (0.8, 0.7, 15.0, 100.0)):
+        influence_row(R(i), R(rk), R(d), R(mx))
+
+    # aggregate_pressure: inputs (state, magnitude) pairs; outputs presence, then the state and total.
+    slices = [[]] + [[(R(x), k)] for k in range(4) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 1.0, INF)]
+    slices += [[(0.5, 0), (0.5, 1)], [(0.5, 1), (0.5, 0)], [(0.5, k) for k in range(4)], [(0.5, k) for k in (3, 2, 1, 0)],
+               [(0.25, 0), (0.25, 0), (0.5, 2)], [(0.8, 0), (0.6, 0), (0.5, 2)], [(0.8, 0), (0.5, 2)],
+               [(NAN, 0), (0.5, 2)], [(0.5, 2), (NAN, 0)], [(NAN, 1)], [(NAN, 3), (0.1, 0)], [(0.1, 0), (NAN, 3)],
+               [(-0.0, 0), (-0.0, 1)], [(0.0, 0), (-1.0, 1), (-1.0, 2), (-1.0, 3)], [(-1.0, k) for k in range(4)],
+               [(INF, 0), (INF, 1)], [(INF, 0), (-INF, 0)], [(INF, 2), (-INF, 2), (0.5, 3)],
+               [(1e30, 0), (1.0, 0), (-1e30, 0)], [(1e30, 0), (-1e30, 0), (1.0, 0)],
+               [(16777216.0, 1), (1.0, 1), (1.0, 1), (16777217.0, 2)], [(0.1, k % 4) for k in range(40)]]
+    bench = []
+    for i in range(20):
+        bench.append((R(L("0.5") + R(R(float(i)) * L("0.02"))), 0 if i % 3 == 0 else 2))
+    slices.append(bench)
+    for n in (1, 2, 3, 5, 8, 13, 21, 40):
+        for _ in range(4):
+            slices.append([(R(rng.uniform(-0.2, 1.2)), rng.int(0, 3)) for _ in range(n)])
+        slices.append([(R(rng.int(0, 4) / 4.0), rng.int(0, 3)) for _ in range(n)])
+    for sl in slices:
+        sl = [(R(x), k) for x, k in sl]
+        ins = [t for x, k in sl for t in (es(k), tok(x))]
+        got = cm.aggregate(sl)
+        m.row("contagion::aggregate_pressure", "B", ins,
+              [g.i(0)] if got is None else [g.i(1), es(got[0]), tok(got[1])])
+
+    for i, a in enumerate(unit):
+        for b in unit[i % 2::2]:
+            for match in (0, 1):
+                m.row("contagion::contagion_transfer", "B", [tok(a), tok(b), g.i(match)],
+                      [tok(cm.transfer(a, b, match))])
+    for _ in range(100):
+        a, b, match = R(rng.unit()), R(rng.unit()), rng.int(0, 1)
+        m.row("contagion::contagion_transfer", "B", [tok(a), tok(b), g.i(match)], [tok(cm.transfer(a, b, match))])
+    for a, b in ((0.5, 0.8), (1.0, 1.0)):
+        for match in (0, 1):
+            m.row("contagion::contagion_transfer", "B", [tok(R(a)), tok(R(b)), g.i(match)],
+                  [tok(cm.transfer(R(a), R(b), match))])
+
+    # serde and Debug.
+    for n in states:
+        m.row("contagion::EmotionalState::to_json", "A", [g.e("EmotionalState", n)], [g.s(f'"{n}"')])
+        m.row("contagion::EmotionalState::debug", "A", [g.e("EmotionalState", n)], [g.s(n)])
+    edocs = [f'"{n}"'.encode() for n in states] + [f'{{"{n}":null}}'.encode() for n in states]
+    edocs += [b'"fear"', b'"FEAR"', b"0", b'{"Fear":0}', b'{"Fear":null,"Calm":null}', b"null", b'["Calm"]',
+              b' "Excitement" ', b'"Joy"', b'""']
+    for doc in edocs:
+        try:
+            k = serde_unit(json_value(doc), states)
+        except JsonRefused:
+            k = None
+        m.row("contagion::EmotionalState::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else es(k)])
+
+    def s_doc(st):
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(SUSC_FIELDS, st)) + "}"
+
+    seen = grid[::23] + draws[:12] + [cm.susc_new(L("0.7"), L("0.3"), L("0.5"))]
+    docs = []
+    for st in seen:
+        m.row("contagion::Susceptibility::to_json", "A", [tok(x) for x in st], [g.s(s_doc(st))])
+        v = ("struct", "Susceptibility", [(f, ("f32", x)) for f, x in zip(SUSC_FIELDS, st)])
+        m.row("contagion::Susceptibility::debug", "A", [tok(x) for x in st],
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in st):
+            docs.append(s_doc(st).encode())
+    docs += [b'{"arousal":0.5,"rank":0.3,"base":0.7}', b"[0.7,0.3,0.5]", b"[0.7,0.3]", b'{"base":0.7,"rank":0.3}',
+             b'{"base":1.5,"rank":-0.5,"arousal":2}', b'{"base":-0,"rank":-0.0,"arousal":0}',
+             b'{"base":1e39,"rank":-1e39,"arousal":0.5}', b'{"base":1e400,"rank":0,"arousal":0}',
+             b'{"base":1.0000000596046448,"rank":0.5,"arousal":0.5}', b'{"base":null,"rank":0,"arousal":0}',
+             b'{"base":"0.5","rank":0,"arousal":0}', b'{"base":0.5,"rank":0.5,"arousal":0.5,"x":[1,{}]}', b"{}",
+             b"null", b'"Fear"', b' { "base" : 0.25 , "rank" : 1 , "arousal" : 0.75 } ']
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), SUSC_FIELDS)
+        except JsonRefused:
+            nodes = None
+        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        m.row("contagion::Susceptibility::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize")] if xs is None or None in xs else [tok(rclamp(x, 0.0, 1.0)) for x in xs])
+    return m
+
+
 # ── bhava's call shapes (the M2 exit) ──
 #
 # bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
@@ -2739,8 +2941,10 @@ def social_rows():
 # nearest binary32 of their text, Rust's clamp), over the port's M2 models; the harness composes the same calls in
 # tests/bhava_compat.cyr. M2's six: load_from_stress, mood_shift_from_instinct, instinct_layer_score,
 # energy_drain_from_drives, reactivity_from_habituation and actr_seed_from_memory. mood_from_threat_response reads
-# only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), each module's rows appended after
-# the earlier ones so those stay as they are; M4 and M5 add bhava's other shapes.
+# only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), then mood_from_contagion and
+# trust_from_cohesion (part 2, the latter over social's group_cohesion), each part's rows appended after the earlier
+# ones so those stay as they are; M4 and M5 add bhava's other shapes. A `bhava::flow::` row is bhava's call chain
+# through jantu: a jantu result fed to bhava's conversion, as bhava's documentation composes them.
 
 BHAVA_EMOTIONS = ["Joy", "Arousal", "Dominance", "Trust", "Interest", "Frustration"]
 
@@ -2801,6 +3005,30 @@ def bh_actr_seed(st):
 def bh_dominance(p):
     """`dominance_from_rank`: `position.value() * 2.0 - 1.0`, the rank in [0, 1] mapped to [−1, 1]."""
     return f32(f32(p * bh_l("2.0")) - bh_l("1.0"))
+
+
+BH_CONTAGION = {
+    "Fear": ("-0.3", "0.7", "-0.4", "-0.3", "-0.2", "0.2"),
+    "Aggression": ("-0.2", "0.6", "0.3", "-0.4", "-0.1", "0.6"),
+    "Calm": ("0.2", "-0.4", "0.1", "0.3", "0.1", "-0.3"),
+    "Excitement": ("0.4", "0.6", "0.1", "0.2", "0.5", "-0.1"),
+}
+
+
+def bh_mood_from_contagion(state, magnitude):
+    """`mood_from_contagion`: the magnitude clamped to [0, 1], times each state's six coefficients (joy, arousal,
+    dominance, trust, interest, frustration; a negative one is a negative literal); a state no arm names gives 0.1 of
+    it to arousal and 0 elsewhere."""
+    mag = rclamp(magnitude, 0.0, 1.0)
+    coefs = BH_CONTAGION.get(state)
+    if coefs is None:
+        return (0.0, f32(bh_l("0.1") * mag), 0.0, 0.0, 0.0, 0.0)
+    return tuple(f32(bh_l(c) * mag) for c in coefs)
+
+
+def bh_trust_from_cohesion(c):
+    """`trust_from_cohesion`: `cohesion.clamp(0, 1) - 0.5`."""
+    return f32(rclamp(c, 0.0, 1.0) - bh_l("0.5"))
 
 
 def bhava_rows():
@@ -2904,12 +3132,50 @@ def bhava_rows():
     for v in ranks:
         p = clamp01(v)
         m.row("bhava::compat::dominance_from_rank", "B", [tok(p)], [tok(bh_dominance(p))])
+
+    # M3 part 2: mood_from_contagion and trust_from_cohesion, each alone and fed by the jantu call bhava documents.
+    cstates = CONTAGION_STATES
+    mags = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.3, 0.5, 0.7, 0.8, 0.9, 1.0, 2.0, INF)]
+    for k, name in enumerate(cstates):
+        for mg in mags + [R(rng.unit()) for _ in range(10)]:
+            m.row("bhava::compat::mood_from_contagion", "B", [g.e("EmotionalState", name), tok(mg)],
+                  [tok(x) for x in bh_mood_from_contagion(name, mg)])
+    coh = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.2, 0.5, 0.9, 1.0, 2.0, INF)]
+    coh += [T32.next_down(0.5), T32.next_up(0.5)] + [R(rng.unit()) for _ in range(20)]
+    for c in coh:
+        m.row("bhava::compat::trust_from_cohesion", "B", [tok(c)], [tok(bh_trust_from_cohesion(c))])
+    cm, scm = ContagionModel(T32), SocialModel(T32)
+    flows = [[], [(R(0.8), 0), (R(0.5), 2)], [(R(0.8), 0), (R(0.6), 0), (R(0.5), 2)], [(R(0.5), 1), (R(0.5), 3)],
+             [(NAN, 0), (R(0.4), 2)], [(R(0.7), 3)] * 3, [(R(-0.5), 0), (R(-0.2), 2)]]
+    for n in (1, 2, 4, 8, 16):
+        for _ in range(5):
+            flows.append([(R(rng.unit()), rng.int(0, 3)) for _ in range(n)])
+    for sl in flows:
+        ins = [t for x, k in sl for t in (g.e("EmotionalState", cstates[k]), tok(x))]
+        got = cm.aggregate(sl)
+        if got is None:
+            outs = [g.i(0)]
+        else:
+            k, total = got
+            mood = bh_mood_from_contagion(cstates[k], total)
+            outs = [g.i(1), g.e("EmotionalState", cstates[k]), tok(total)] + [tok(x) for x in mood]
+        m.row("bhava::flow::contagion_mood", "B", ins, outs)
+    groups = [[], [2.0, 3.0, 1.5], [80.0, 90.0, 95.0], [1.0, 2.0, 1.5], [50.0], [NAN, 1.0], [-5.0, 5.0]]
+    for n in (1, 3, 6, 12):
+        for _ in range(5):
+            groups.append([rng.uniform(0.0, 120.0) for _ in range(n)])
+    for grp in groups:
+        grp = [R(x) for x in grp]
+        mx = R(100.0)
+        c = scm.cohesion(grp, mx)
+        m.row("bhava::flow::group_trust", "B", [tok(mx)] + [tok(x) for x in grp], [tok(c), tok(bh_trust_from_cohesion(c))])
     return m
 
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
-           ("memory", memory_rows), ("social", social_rows), ("bhava", bhava_rows)]
+           ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
+           ("bhava", bhava_rows)]
 
 
 def outputs():

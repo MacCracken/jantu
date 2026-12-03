@@ -113,6 +113,16 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   tier), and its f64 twin passes. `tests/integration.tcyr` gains `social_dynamics`. bhava's `dominance_from_rank`
   joins its call shapes: 59 rows appended to `bhava.tsv`, the earlier rows unchanged, and its 2 tests and doc example
   in `tests/bhava.tcyr`.
+- **contagion** (M3 part 2, `src/contagion.cyr` with `src/contagion_shared.cyr`; port-parity.md §15): EmotionalState,
+  Susceptibility (`new`, `effective`), `emotional_influence`, `aggregate_pressure` and `contagion_transfer`, with the
+  serde codecs and Debug of both types. `aggregate_pressure` takes a slice of `JntInfluence { state; magnitude }`, sums
+  each state from +0 and ranks the four totals as `max_by` does, the last of equals and a NaN total giving way; its
+  `Option` is a presence answer (1, or 0 for none) and an out-pointer `JntPressure` (ADR 002 row 5 as built). The D11
+  change: Susceptibility's reader clamps every field to [0, 1] as `new` does (row 11). Its 4,804 rows pass at 0 ulp.
+  `tests/contagion.tcyr` holds contagion.rs's 10 tests and 5 doc tests (64 assertions), and its f64 twin passes.
+  bhava's `mood_from_contagion` and `trust_from_cohesion` join its call shapes, alone and fed by `aggregate_pressure`
+  and `group_cohesion` as bhava documents them (190 rows appended to `bhava.tsv`), with their 8 tests and 2 doc
+  examples in `tests/bhava.tcyr`.
 - **Slices**: `_jnt_at` / `_jnt64_at` read element i of a `&[f32]` / `&[f64]` and `_jnt_put` / `_jnt64_put` set one
   (`src/mathx.cyr`). A tier module reads a slice only through `_jnt_at`, which `gen_f64.py` renames, as no 32-bit load
   may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
@@ -128,8 +138,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
-  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `bhava`, 1,379. The corpus is 120,182
-  rows, all ok on four targets.
+  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `bhava`, 1,569. The
+  corpus is 125,176 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

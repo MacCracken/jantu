@@ -6,8 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
-# M3: each module's readers (stress, instinct, survival, habituation, memory, social), with a round trip on what they
-# take. The soorat builders' float inputs join at M6.
+# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion), with a round trip on
+# what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -36,6 +36,8 @@ include "src/memory_shared.cyr"
 include "src/memory.cyr"
 include "src/social_shared.cyr"
 include "src/social.cyr"
+include "src/contagion_shared.cyr"
+include "src/contagion.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -327,6 +329,7 @@ fn fuzz_modules(data, len) {
     fuzz_habituation(data, len);
     fuzz_memory(data, len);
     fuzz_social(data, len);
+    fuzz_contagion(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -539,6 +542,71 @@ fn fuzz_social(data, len) {
     return 0;
 }
 
+# The input as an EmotionalState and a Susceptibility: a profile read is in [0, 1] and round-trips, a refusal leaves
+# *out untouched; then emotional_influence on its first 16 bytes (in [0, 1] or NaN) and aggregate_pressure over its
+# bytes as influences (a byte's low two bits the state, the next four bytes the magnitude): present, a variant.
+fn fuzz_contagion(data, len) {
+    var tk, vk = jnt_emotional_state_from_json(data, len);
+    if (is_err_result(tk) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vk < 0 || vk >= JNT_EMOTIONAL_STATE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    var s: JntSusceptibility;
+    jnt_susceptibility_new(&s, f32_from(0.25), f32_from(0.5), f32_from(0.75));
+    var t, v = jnt_susceptibility_from_json(data, len, &s);
+    var b: f32 = s.base;
+    var r: f32 = s.rank;
+    var a: f32 = s.arousal;
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (is_err_result(t) == 1) {
+        if (v != JNT_ERR_DESERIALIZE || b != f32_from(0.25) || a != f32_from(0.75)) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var ok = 0;
+        if (b >= zero && b <= one && r >= zero && r <= one && a >= zero && a <= one) { ok = 1; }
+        if (ok == 0) { _fz_bad = _fz_bad + 1; }
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_susceptibility_to_json(sb, &s);
+        var s2: JntSusceptibility;
+        var t2, v2 = jnt_susceptibility_from_json(_fz_json_out, w, &s2);
+        if (is_err_result(t2) == 1 || memeq(&s, &s2, sizeof(JntSusceptibility)) == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_susceptibility_debug(sbd, &s, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+        var e: f32 = jnt_susceptibility_effective(&s);
+        if (e < zero || e > one) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var x0: f32 = load32(data) & 0xFFFFFFFF;
+        var x1: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var x2: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var x3: f32 = load32(data + 12) & 0xFFFFFFFF;
+        var inf: f32 = jnt_emotional_influence(x0, x1, x2, x3);
+        var i_ok = 0;
+        if (_jnt_is_nan(inf) == 1 || (inf >= zero && inf <= one)) { i_ok = 1; }
+        if (i_ok == 0) { _fz_bad = _fz_bad + 1; }
+        var tr: f32 = jnt_contagion_transfer(x0, x1, load8(data + 8));
+        var t_ok = 0;
+        if (_jnt_is_nan(tr) == 1 || (tr >= zero && tr <= one)) { t_ok = 1; }
+        if (t_ok == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var arr: JntInfluence[16];
+    var n = 0;
+    while (n < 16 && 5 * n + 5 <= len) {
+        var en: *JntInfluence = &arr + n * sizeof(JntInfluence);
+        en.state = load8(data + 5 * n) & 3;
+        var mg: f32 = load32(data + 5 * n + 1) & 0xFFFFFFFF;
+        en.magnitude = mg;
+        n = n + 1;
+    }
+    var pr: JntPressure;
+    var got = jnt_aggregate_pressure(&arr, n, &pr);
+    if (n == 0 && got != 0) { _fz_bad = _fz_bad + 1; }
+    if (n > 0 && (got != 1 || pr.state < 0 || pr.state >= JNT_EMOTIONAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -547,7 +615,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 50;
+    var nseeds = 53;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -599,6 +667,9 @@ fn main() {
     store64(seeds + 376, "42.0");
     store64(seeds + 384, "\"Queen\"");
     store64(seeds + 392, "{\"Solitary\":null}");
+    store64(seeds + 400, "{\"base\":0.7,\"rank\":0.3,\"arousal\":0.5}");
+    store64(seeds + 408, "[1.5,-0.5,1e39]");
+    store64(seeds + 416, "{\"Excitement\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

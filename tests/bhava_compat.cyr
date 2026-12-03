@@ -1,15 +1,19 @@
 # bhava_compat.cyr — bhava 2.0.0's calls into jantu's types, transcribed for the tests (not part of jantu)
 #
-# bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation, memory and
-# hierarchy positions into its mood model. Port plan §2 item 10 and §6.2 pin those call shapes, as rasayan pinned
-# sharira's: these are bhava's functions over jantu's Cyrius API, in bhava's operation order, for tests/parity.tcyr
-# (the `bhava` rows, whose model is gen.py's bhava section) and tests/bhava.tcyr (bhava's own tests and doc examples of
-# them). A Rust tuple return is two functions here. mood_from_threat_response reads only the enum, which the survival
-# rows pin. M3 part 1 adds dominance_from_rank; M3's later parts, M4 and M5 add bhava's other shapes. The including
-# file includes jantu's modules first.
+# bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation, memory,
+# hierarchy positions, contagion pressure and group cohesion into its mood model. Port plan §2 item 10 and §6.2 pin
+# those call shapes, as rasayan pinned sharira's: these are bhava's functions over jantu's Cyrius API, in bhava's
+# operation order, for tests/parity.tcyr (the `bhava` rows, whose model is gen.py's bhava section) and tests/bhava.tcyr
+# (bhava's own tests and doc examples of them). A Rust tuple return is two functions here. mood_from_threat_response
+# reads only the enum, which the survival rows pin. M3 part 1 adds dominance_from_rank, part 2 mood_from_contagion and
+# trust_from_cohesion; M3's later parts, M4 and M5 add bhava's other shapes. The including file includes jantu's modules
+# first.
 
 # bhava's Emotion variants, in declaration order (src/mood/types.rs).
 var _BH_EMOTION_NAMES = "Joy\0Arousal\0Dominance\0Trust\0Interest\0Frustration\0";
+
+# bhava's MoodVector, its six dimensions in declaration order (src/mood/types.rs).
+struct BhMood { joy: f32; arousal: f32; dominance: f32; trust: f32; interest: f32; frustration: f32; }
 
 # The number of Emotion variants.
 const _BH_EMOTION_COUNT = 6;
@@ -146,5 +150,75 @@ fn _bh_dominance_from_rank(h: *JntHierarchyPosition): i64 {  # f32
     var v: f32 = jnt_hierarchy_position_value(h);
     var twice: f32 = v * f32_from(2.0);
     var r: f32 = twice - f32_from(1.0);
+    return r;
+}
+
+# Fills *out with the six products c · mag, where mag is the magnitude clamped to [0, 1] and c each coefficient in
+# turn. Returns 0.
+fn _bh_mood_scaled(out: *BhMood, mag: f32, j: f32, a: f32, d: f32, t: f32, i: f32, f: f32): i64 {
+    var jm: f32 = j * mag;
+    var am: f32 = a * mag;
+    var dm: f32 = d * mag;
+    var tm: f32 = t * mag;
+    var im: f32 = i * mag;
+    var fm: f32 = f * mag;
+    out.joy = jm;
+    out.arousal = am;
+    out.dominance = dm;
+    out.trust = tm;
+    out.interest = im;
+    out.frustration = fm;
+    return 0;
+}
+
+# The negative of the literal x (bhava's `-0.3` is a negative literal, the nearest binary32 of −0.3). Returns the
+# bits.
+fn _bh_neg(x: f32): i64 {  # f32
+    var r: f32 = -x;
+    return r;
+}
+
+# bhava's `mood_from_contagion`: the magnitude clamped to [0, 1], times each state's six coefficients (joy, arousal,
+# dominance, trust, interest, frustration), into *out; a state no arm names (bhava's `_` arm) gives 0.1 of it to
+# arousal and 0 elsewhere. Returns 0.
+fn _bh_mood_from_contagion(state, magnitude: f32, out: *BhMood): i64 {
+    var mag: f32 = _jnt_clamp(magnitude, f32_from(0.0), f32_from(1.0));
+    if (state == JNT_EMOTIONAL_STATE_FEAR) {
+        var f1: f32 = _bh_neg(f32_from(0.3));
+        var f3: f32 = _bh_neg(f32_from(0.4));
+        var f4: f32 = _bh_neg(f32_from(0.3));
+        var f5: f32 = _bh_neg(f32_from(0.2));
+        return _bh_mood_scaled(out, mag, f1, f32_from(0.7), f3, f4, f5, f32_from(0.2));
+    }
+    if (state == JNT_EMOTIONAL_STATE_AGGRESSION) {
+        var a1: f32 = _bh_neg(f32_from(0.2));
+        var a4: f32 = _bh_neg(f32_from(0.4));
+        var a5: f32 = _bh_neg(f32_from(0.1));
+        return _bh_mood_scaled(out, mag, a1, f32_from(0.6), f32_from(0.3), a4, a5, f32_from(0.6));
+    }
+    if (state == JNT_EMOTIONAL_STATE_CALM) {
+        var c2: f32 = _bh_neg(f32_from(0.4));
+        var c6: f32 = _bh_neg(f32_from(0.3));
+        return _bh_mood_scaled(out, mag, f32_from(0.2), c2, f32_from(0.1), f32_from(0.3), f32_from(0.1), c6);
+    }
+    if (state == JNT_EMOTIONAL_STATE_EXCITEMENT) {
+        var e6: f32 = _bh_neg(f32_from(0.1));
+        return _bh_mood_scaled(out, mag, f32_from(0.4), f32_from(0.6), f32_from(0.1), f32_from(0.2), f32_from(0.5), e6);
+    }
+    var zero: f32 = f32_from(0.0);
+    var ar: f32 = f32_from(0.1) * mag;
+    out.joy = zero;
+    out.arousal = ar;
+    out.dominance = zero;
+    out.trust = zero;
+    out.interest = zero;
+    out.frustration = zero;
+    return 0;
+}
+
+# bhava's `trust_from_cohesion`: the cohesion clamped to [0, 1], less 0.5. Returns the bits.
+fn _bh_trust_from_cohesion(cohesion: f32): i64 {  # f32
+    var c: f32 = _jnt_clamp(cohesion, f32_from(0.0), f32_from(1.0));
+    var r: f32 = c - f32_from(0.5);
     return r;
 }
