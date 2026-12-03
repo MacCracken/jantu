@@ -38,8 +38,16 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 exit: the reference scenarios (Hamilton's rule, emotional contagion, pheromone choice and quorum) | done 2026-12-03: **M3 complete** |
 | M4 part 1: foraging (PreyItem, diet choice, the marginal value theorem, giving-up density, vigilance) | done 2026-12-03 |
 | M4 part 2: landscape (HabitatType, perceived risk, the fear–foraging trade-off, dilution, habitat value), bhava's landscape shape | done 2026-12-03 |
+| The binary32 log1p's fast path (probe P13, an exhaustive proof) | done 2026-12-03 |
 | M4 part 3: gametheory (ContestStrategy, hawk–dove, bourgeois with D11's dropped parameter, war of attrition, producer–scrounger) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**The binary32 log1p's fast path, 2026-12-03** (port-parity.md §4.9, ADR 003 as built), between M4's parts:
+`_jnt_cr_log1pf` evaluates ln(1 + x) in binary64 to 2⁻⁴⁸ (a degree-6 series below |x| = 2⁻⁸, kimiya's ln reduction and
+table with a degree-5 polynomial above) and narrows it when it is more than 1,024 binary64 ulps from a binary32
+midpoint, else takes the exact path. Probe P13 compared all 2³² binary32 arguments with the exact path: 0 differ,
+largest error 5 ulps, 5,771 fallbacks. `log1pf` 98–99 → 35–37 ns, `landscape/perceived_risk` 139–147 → 67–68 ns. The
+probe gate runs a 10⁶ sample on three targets; every golden row is unchanged. `scripts/gates.sh` exits 0 in 438 s.
 
 **M4 part 2, 2026-12-03** (port-parity.md §23):
 - **`src/landscape.cyr`** (the f32 tier) and **`src/landscape_shared.cyr`** (HabitatType, its codec and Debug):

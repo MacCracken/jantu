@@ -200,6 +200,56 @@ fn bench_expf(): i64 {
     return 0;
 }
 
+# The binary32 log1p (src/crf32.cyr, M4): `_jnt_cr_log1pf` at 25 (landscape's bench distance, the fast path's table
+# reduction) and at 0.003 (its series), and the exact path alone at 25 (`_jnt_cr_log1pf_exact`, the function before the
+# fast path). A million calls each, in batches of 1,000. Returns 0.
+fn bench_log1pf(): i64 {
+    var x: f32 = f32_from(25.0);
+    var small: f32 = f32_from(0.003);
+    var acc = 0;
+    var b = bench_new("math/log1pf (25)");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            acc = acc + _jnt_cr_log1pf(x);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var s = bench_new("math/log1pf (0.003)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(s);
+        var m = 0;
+        while (m < 1000) {
+            acc = acc + _jnt_cr_log1pf(small);
+            m = m + 1;
+        }
+        bench_batch_stop(s, 1000);
+        k = k + 1;
+    }
+    bench_report(s);
+    var c = bench_new("math/log1pf, the exact path alone (25)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            acc = acc + _jnt_cr_log1pf_exact(x);
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    if (acc == 7) { println("bench: unreachable"); }
+    return 0;
+}
+
 # 1.2.0's criterion group `instinct` (rust-old/benches/benchmarks.rs `bench_instinct`), the same bodies:
 # DriveLevel::new(0.75); update_priority on a fear instinct at drive 0.8; dominant_instinct over the nine types, drive
 # i/9 each, priorities updated. A million calls each, in batches of 1,000. Returns 0.
@@ -1028,6 +1078,7 @@ fn main(): i64 {
     bench_batch_stop(b, n);
     bench_report(b);
     bench_expf();
+    bench_log1pf();
     bench_stress();
     bench_instinct();
     bench_survival();

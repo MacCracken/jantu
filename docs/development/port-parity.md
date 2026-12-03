@@ -398,6 +398,41 @@ and sessions.
 92 ns against 148 ns. The rest is Cyrius's float code, about 1.4 ns an operation, each a memory round trip; the fast
 path is 13 of them, plus the call.
 
+### 4.9 P13: the binary32 log1p's fast path (M4, 2026-12-03)
+
+`_jnt_cr_log1pf` was pramana's correctly rounded binary64 log1p, narrowed, with the rare midpoint settled by the
+accurate path: 98–99 ns a call, about two thirds of landscape's `perceived_risk` (§23), and mating's competition terms
+take it too. It now takes the same route as the exp (§4.8): a binary64 value within 2⁻⁴⁸ of ln(1 + x), and the same
+rounding test. For a binary32 x of size at least 2⁻¹²⁵, finite and above −1, ln(1 + x) is a normal binary32, which the
+test needs:
+- **The value** (`_jnt_log1pf_fast`). Below |x| = 2⁻⁸, the series to x⁶/6 by Horner's rule (truncation under
+  |x|⁶/7 < 2⁻⁵⁰·⁸ of the result). From 2⁻⁸ on, kimiya's ln reduction on its table, in plain binary64: s = 1 + x is
+  exact below 2²⁴ (s has at most 32 significant bits there), s = 2^e·m with m in [0.7495, 1.499), and
+  ln s = e·ln 2 − ln c_j + ln(1 + r), where c_j is the table's 1/m (short enough that r = m·c_j − 1 is exact), |r| <
+  2⁻⁹, −ln c_j the table's high and middle words, e·ln2h exact, and ln(1 + r) to r⁵/5 (truncation under 2⁻⁵⁶·⁶,
+  under 2⁻⁴⁸·⁶ of a result above 2⁻⁸·⁰¹). With the roundings, under 2⁻⁴⁸ of the result: 32 binary64 ulps.
+- **The rounding test** is the exp's: a result more than `_JNT_LOG1PF_GUARD` = 1,024 ulps from the binary32 midpoint
+  pattern (the low 29 bits `0x10000000`) narrows to the correctly rounded binary32. Anything nearer, and ±0 and the
+  subnormals, −1 and below, ±inf and NaN, take the exact path (`_jnt_cr_log1pf_exact`, the M0 function).
+
+**The proof is exhaustive.** `scripts/probes/p13_log1pf.py --scan` runs `scripts/probes/p13_log1pf.cyr` over all 2³²
+binary32 patterns, in 64 chunks on 12 processes (minutes), and compares the two functions bit for bit:
+
+| What | Result |
+|---|---|
+| patterns compared | 4,294,967,296, **0 differ** |
+| answered by the fast path | 3,170,888,053 |
+| fell back to the exact path | 5,771 (1.8 · 10⁻⁶ of the fast path's domain) |
+| the fast value's largest distance from the correctly rounded binary64 ln(1 + x) | 5 ulps (the bound: 32; the guard: 1,024) |
+
+`run.sh --gate` runs a strided sample (every 4,099th pattern, 1,047,809 of them) on x86_64 ELF, aarch64 and PE: 0
+differences, and the same line on all three. Every golden row is unchanged: `f32::ln_1p`'s 522 rows, its 11 midpoint
+rows (each a fallback) and landscape's `perceived_risk`.
+
+**Cost** (pinned, three rounds; `expf` at its recorded 26 ns in the same rounds): `log1pf` 35–37 ns at 25 (the
+table reduction) and 23–24 ns at 0.003 (the series), against the exact path's 98–99 ns; landscape's
+`perceived_risk` 67–68 ns against 139–147 ns.
+
 ## 5. Logging: `JANTU_LOG` against Rust's filter (M1 part 2, 2026-12-02)
 
 1.2.0's `try_init` installs `EnvFilter::try_from_env("JANTU_LOG").unwrap_or_else(|_| EnvFilter::new("warn"))` as the

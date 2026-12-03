@@ -329,3 +329,20 @@ narrowed with the midpoint tie-break) and twelve other operations and calls. `ex
 gained a binary64 fast path with an exhaustive proof (P12, 52 → 26 ns); `log1pf` has none yet, and mating's
 competition terms take it too. `group_dilution` is a saturation, a conversion, a correctly rounded square root and a
 division.
+
+### The binary32 log1p's fast path (M4, 2026-12-03)
+
+`_jnt_cr_log1pf` gained the exp's method (port-parity.md §4.9): a binary64 value within 2⁻⁴⁸ of ln(1 + x) and a
+rounding test before the exact path. Three rounds, pinned to core 5 (`math/expf` at its recorded 26 ns and memory's
+`reinforce` at 21–22 ns in the same rounds).
+
+| Row | Before | After |
+|---|---|---|
+| `math/log1pf (25)`, the table reduction | 98–99 ns (the exact path alone) | 35–37 ns |
+| `math/log1pf (0.003)`, the series | — | 23–24 ns |
+| `landscape/perceived_risk` (0.8, 0.4, 25) (Rust 6 ns) | 139–147 ns | 67–68 ns |
+
+**Findings.** The fast value is about twenty binary64 operations, a table load and the rounding test; the exact path
+it replaces evaluated pramana's binary64 log1p to its own correct rounding (double-double arithmetic), then the
+binary32 midpoint test. What is left of `perceived_risk` beyond the logarithm is its three floors and clamps and
+eight operations, the calls Rust inlines.

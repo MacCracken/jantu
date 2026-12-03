@@ -1,0 +1,105 @@
+# Probe 13 (M4, the binary32 log1p's fast path): src/crf32.cyr's `_jnt_cr_log1pf` against its exact path alone
+# (`_jnt_cr_log1pf_exact`, pramana's correctly rounded binary64 log1p narrowed, the midpoint settled by the accurate
+# path), over binary32 bit patterns. scripts/probes/p13_log1pf.py runs it over all 2^32 in chunks (`--scan`, minutes on
+# 12 processes) and requires no difference; scripts/probes/run.sh runs a strided sample on x86_64 ELF, aarch64 and PE.
+#
+#   cyrius build scripts/probes/p13_log1pf.cyr build/probes/p13_log1pf
+#   P13_START=<bits> P13_END=<bits> [P13_STEP=<n>] ./build/probes/p13_log1pf
+#
+# For each pattern x in [P13_START, P13_END), every P13_STEP-th: both functions' bits (a NaN result compared as NaN),
+# a `diff <x> <fast> <exact>` line for each of the first 10 that differ; for x in the fast path's domain (finite, above
+# −1, at least 2^-125 in size), the fast value's distance from pramana's correctly rounded binary64 ln(1 + x) in
+# binary64 ulps (their magnitudes' bit patterns' difference: both of x's sign and normal), and whether the rounding test
+# took the fast value or fell back. At the end:
+# `p13 <start> <end>: <n> compared, <d> differ, <f> fast, <g> fell back, max <u> ulps`.
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+
+# A decimal environment variable, or dflt when it is unset.
+fn p13_env(name, dflt): i64 {
+    var s = getenv(name);
+    if (s == 0) { return dflt; }
+    var v = 0;
+    var i = 0;
+    while (load8(s + i) >= 48 && load8(s + i) <= 57) {
+        v = v * 10 + load8(s + i) - 48;
+        i = i + 1;
+    }
+    return v;
+}
+
+# 1 when the binary32 bits b are a NaN.
+#must_use
+fn p13_nan(b): i64 {
+    if ((b & 0x7FFFFFFF) > 0x7F800000) { return 1; }
+    return 0;
+}
+
+# Runs the comparison over the requested patterns and prints the summary.
+fn main(): i64 {
+    alloc_init();
+    var start = p13_env("P13_START", 0);
+    var end = p13_env("P13_END", 4294967296);
+    var step = p13_env("P13_STEP", 1);
+    var n = 0;
+    var bad = 0;
+    var fast = 0;
+    var fell = 0;
+    var maxu = 0;
+    var x = start;
+    while (x < end) {
+        var xf: f32 = x;
+        var a = _jnt_cr_log1pf(xf) & 0xFFFFFFFF;
+        var e = _jnt_cr_log1pf_exact(xf) & 0xFFFFFFFF;
+        n = n + 1;
+        if (a != e && (p13_nan(a) == 0 || p13_nan(e) == 0)) {
+            if (bad < 10) {
+                print("diff ", 5);
+                fmt_hex0x(x);
+                print(" ", 1);
+                fmt_hex0x(a);
+                print(" ", 1);
+                fmt_hex0x(e);
+                println("");
+            }
+            bad = bad + 1;
+        }
+        if ((x >= 0x01000000 && x < 0x7F800000) || (x >= 0x81000000 && x < 0xBF800000)) {
+            var xd: f64 = f32_to(xf);
+            var yb = _jnt_log1pf_fast(xd);
+            var cr: f64 = _jnt_pmn_cr_log1p(xd);
+            var u = (yb & 0x7FFFFFFFFFFFFFFF) - (load64(&cr) & 0x7FFFFFFFFFFFFFFF);
+            if (u < 0) { u = 0 - u; }
+            if (u > maxu) { maxu = u; }
+            var d = (yb & 0x1FFFFFFF) - 0x10000000;
+            if (d > _JNT_LOG1PF_GUARD || d < 0 - _JNT_LOG1PF_GUARD) {
+                fast = fast + 1;
+            } else {
+                fell = fell + 1;
+            }
+        }
+        x = x + step;
+    }
+    print("p13 ", 4);
+    fmt_int(start);
+    print(" ", 1);
+    fmt_int(end);
+    print(": ", 2);
+    fmt_int(n);
+    print(" compared, ", 11);
+    fmt_int(bad);
+    print(" differ, ", 9);
+    fmt_int(fast);
+    print(" fast, ", 7);
+    fmt_int(fell);
+    print(" fell back, max ", 16);
+    fmt_int(maxu);
+    println(" ulps");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

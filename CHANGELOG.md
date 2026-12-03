@@ -289,6 +289,12 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   differ, and the fast value's largest error is 165 binary64 ulps against a guard of 1,024. `expf` goes from 52 to
   26 ns and `stress/recover` from 148 to 92 ns (Rust: 20 ns), pinned, at a load average of 8. A strided sample of the
   scan runs in the gates on x86_64 ELF, aarch64 and PE.
+- **The binary32 log1p** (`_jnt_cr_log1pf`, between M4's parts): the exp's method. A binary64 evaluation to 2⁻⁴⁸ (the
+  series below 2⁻⁸, kimiya's ln reduction and table above) and the same rounding test come before the exact path,
+  which takes the rest. Probe P13 (`scripts/probes/p13_log1pf.py --scan`) compares the two over all 2³² binary32
+  arguments: 0 differ, the fast value's largest error is 5 binary64 ulps against a guard of 1,024, and 5,771 arguments
+  fall back. `log1pf` goes from 98–99 to 35–37 ns (23–24 ns below 2⁻⁸) and `landscape/perceived_risk` from 139–147 to
+  67–68 ns (Rust: 6 ns), pinned. A strided sample of the scan runs in the probe gate on x86_64 ELF, aarch64 and PE.
 - **`_jnt_at` inlined** (M3 part 1): `#inline` on the slice reader takes `social/group_cohesion_100` from 461–474 ns
   to 278–284 ns (Rust: 40 ns), pinned, three rounds each at a load average of 5.
 - **`_jnt_f32_is_mid`** decides with two integer tests on the bits for every normal binary32 result. That cut the

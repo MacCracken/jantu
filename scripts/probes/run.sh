@@ -20,6 +20,8 @@
 # - p12 (the binary32 exp's fast path, M2): a strided sample (every 4099th binary32 pattern, about 10^6 arguments) of
 #   `_jnt_cr_expf` against its exact path must show no difference and print the same line on x86_64 ELF, aarch64 and
 #   PE. The full scan (`p12_expf.py --scan`: all 2^32 patterns, about a minute on 12 processes) runs by hand.
+# - p13 (the binary32 log1p's fast path, M4): the same for `_jnt_cr_log1pf` against its exact path, every 4099th
+#   pattern on x86_64 ELF, aarch64 and PE. The full scan (`p13_log1pf.py --scan`, all 2^32 patterns) runs by hand.
 # - p11's tests and bench (stress.rs's ten numeric #[test]s and its criterion group, in the f32 conventions, with their
 #   `gen_f64.py --file` twins): one driver per tier; the tests must pass on x86_64 ELF, aarch64 and PE in both tiers,
 #   and the benches build warning-free here and are timed outside --gate.
@@ -53,7 +55,8 @@ python3 -I -B scripts/gen_f64.py . --file scripts/probes/p11_tests.cyr "$OUT/p11
 python3 -I -B scripts/gen_f64.py . --file scripts/probes/p11_bench.cyr "$OUT/p11_bench64.cyr" || FAILED+=("gen_f64 p11 bench")
 
 # Every probe builds; only p8 warns, and exactly as often as it has diagnosed traps ("large static data" aside).
-for p in p0_f32 p1_math p2_fmod p3_midpoints p4_slices p5_soorat_mem p7_json p8_float_hygiene p9_cost p11_driver p12_expf; do
+for p in p0_f32 p1_math p2_fmod p3_midpoints p4_slices p5_soorat_mem p7_json p8_float_hygiene p9_cost p11_driver p12_expf \
+    p13_log1pf; do
     if ! cyrius build "scripts/probes/$p.cyr" "$OUT/$p" > "$OUT/$p.build" 2>&1; then
         FAILED+=("build $p")
         grep -vE '^note' "$OUT/$p.build" | head -5
@@ -283,6 +286,28 @@ if grep -q ' 0 differ, ' "$OUT/p12-sample-elf.out" && cmp -s "$OUT/p12-sample-el
 else
     FAILED+=("p12 sample: a difference, or the targets disagree")
     head -3 "$OUT/p12-sample-elf.out" "$OUT/p12-sample-aarch64.out" "$OUT/p12-sample-pe.out"
+fi
+
+# p13's strided sample on every target, one at a time: the fast binary32 log1p against its exact path, every 4099th
+# pattern; no difference, and the same line on all three.
+cyrius build --aarch64 scripts/probes/p13_log1pf.cyr "$OUT/p13_log1pf-a64" > "$OUT/p13-a64.build" 2>&1 \
+    || FAILED+=("build p13 --aarch64")
+cyrius build --win scripts/probes/p13_log1pf.cyr "$OUT/p13_log1pf.exe" > "$OUT/p13-pe.build" 2>&1 || FAILED+=("build p13 --win")
+p13sample() { # p13sample <label> <cmd...>
+    local label=$1
+    shift
+    env P13_START=0 P13_END=4294967296 P13_STEP=4099 "$@" > "$OUT/p13-sample-$label.out" 2>&1 \
+        || FAILED+=("p13 sample $label")
+}
+p13sample elf "./$OUT/p13_log1pf"
+p13sample aarch64 qemu-aarch64 "./$OUT/p13_log1pf-a64"
+p13sample pe env WINEDEBUG=-all wine "./$OUT/p13_log1pf.exe"
+if grep -q ' 0 differ, ' "$OUT/p13-sample-elf.out" && cmp -s "$OUT/p13-sample-elf.out" "$OUT/p13-sample-aarch64.out" \
+    && cmp -s "$OUT/p13-sample-elf.out" "$OUT/p13-sample-pe.out"; then
+    echo "probe p13 sample: $(cat "$OUT/p13-sample-elf.out"), the same on ELF, aarch64 and PE"
+else
+    FAILED+=("p13 sample: a difference, or the targets disagree")
+    head -3 "$OUT/p13-sample-elf.out" "$OUT/p13-sample-aarch64.out" "$OUT/p13-sample-pe.out"
 fi
 
 # p10: the library on the bare-metal and AGNOS targets, warning-free.

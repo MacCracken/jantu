@@ -70,6 +70,15 @@ comparison of all 2³² binary32 arguments (probe P12, port-parity.md §4.8) fou
 fast value's largest error is 165 ulps. It halves `expf`'s cost (52 to 26 ns). The other binary32 functions keep the
 exact path; the same method, with its own exhaustive scan, would serve each.
 
+## As built: the binary32 log1p's fast path (M4, 2026-12-03)
+
+`_jnt_cr_log1pf` takes the same method: ln(1 + x) in binary64 to under 2⁻⁴⁸ (a degree-6 series below |x| = 2⁻⁸,
+kimiya's ln reduction and table with a degree-5 polynomial above), narrowed unless within 1,024 binary64 ulps of a
+binary32 midpoint, the exact path for everything else. Probe P13 (port-parity.md §4.9) compared all 2³² binary32
+arguments with the exact path: no difference, the fast value's largest error 5 ulps, 5,771 fallbacks. It cuts
+`log1pf` from 98 to 35 ns and landscape's `perceived_risk` from about 143 to 68 ns. `sinf`, `cosf` and `powf` keep the
+exact path.
+
 ## Alternatives considered
 
 - **The stdlib builtins or ganita's f32 functions (≤ 1 ulp).** Rejected: not correctly rounded, and not the same bits
