@@ -57,6 +57,7 @@ PAT='wrote|Traceback' run python3 -I -B scripts/oracle/gen.py --write .
 PAT='FAILED|mpfr_ref --check|Traceback' run python3 -I -B scripts/oracle/mpfr_ref.py --check .
 PAT='ok|stale|unverified' run python3 -I -B scripts/vendor_crmath.py . --check
 PAT='ok|stale|unverified' run python3 -I -B scripts/vendor_fmtf.py . --check
+PAT='logging_xcheck|NOT THE SAME|DIFFERS|Traceback' run python3 -I -B scripts/oracle/logging_xcheck.py .
 PAT='ok|line|refused|Traceback' run python3 -I -B scripts/gen_f64.py . --self-test
 PAT='ok|stale|breaks|Traceback' TAILN=8 run python3 -I -B scripts/gen_f64.py . --check
 if [ -f scripts/oracle/cr_verify.py ]; then

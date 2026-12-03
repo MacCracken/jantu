@@ -25,22 +25,24 @@ enum JntErrorCode {
     JNT_ERR_INVALID_SOCIAL_STATE = 3;
     JNT_ERR_COMPUTATION_ERROR = 4;
     # Cyrius only, from here: a refused allocation (the soorat grids, where Rust aborts the process), the JSON readers'
-    # refusal, and a caller buffer too small for a result Rust returns as an owned value.
+    # refusal, a caller buffer too small for a result Rust returns as an owned value, and jnt_log_try_init's refusal
+    # once jantu's level is installed (Rust's `logging::InitError`, M1 part 2).
     JNT_ERR_OUT_OF_MEMORY = 5;
     JNT_ERR_DESERIALIZE = 6;
     JNT_ERR_BUFFER_TOO_SMALL = 7;
+    JNT_ERR_ALREADY_INITIALIZED = 8;
 }
 
 # The number of codes, JNT_ERR_NONE included: every code is in 0 .. JNT_ERR_COUNT - 1.
-const JNT_ERR_COUNT = 8;
+const JNT_ERR_COUNT = 9;
 
 # JantuError's value: its variant's code and its text, the `len` bytes at `text` (borrowed: the caller keeps them
 # alive while the record is in use). Rust: `JantuError::InvalidDrive(String)` and the others.
 struct JntError { code: i64; text: i64; len: i64; }
 
 # The name of an error code: Rust 1.2.0's variant name (`"InvalidDrive"`) for the codes that mirror one,
-# `"OutOfMemory"`, `"Deserialize"` and `"BufferTooSmall"` for the Cyrius-only codes, `"None"` for JNT_ERR_NONE, and
-# `"Unknown"` for a value that is no code.
+# `"OutOfMemory"`, `"Deserialize"`, `"BufferTooSmall"` and `"AlreadyInitialized"` for the Cyrius-only codes, `"None"`
+# for JNT_ERR_NONE, and `"Unknown"` for a value that is no code.
 #must_use
 #pure
 fn jnt_error_name(code): cstring {
@@ -53,6 +55,7 @@ fn jnt_error_name(code): cstring {
         JNT_ERR_OUT_OF_MEMORY => { return "OutOfMemory"; }
         JNT_ERR_DESERIALIZE => { return "Deserialize"; }
         JNT_ERR_BUFFER_TOO_SMALL => { return "BufferTooSmall"; }
+        JNT_ERR_ALREADY_INITIALIZED => { return "AlreadyInitialized"; }
         _ => { return "Unknown"; }
     }
     return "Unknown";
@@ -72,6 +75,7 @@ fn jnt_error_message(code): cstring {
         JNT_ERR_OUT_OF_MEMORY => { return "an allocation was refused"; }
         JNT_ERR_DESERIALIZE => { return "malformed JSON document"; }
         JNT_ERR_BUFFER_TOO_SMALL => { return "the result buffer is too small"; }
+        JNT_ERR_ALREADY_INITIALIZED => { return "jantu's log level is already installed"; }
         _ => { return "unknown error"; }
     }
     return "unknown error";

@@ -99,7 +99,8 @@ fn error_codes() {
     assert_eq(JNT_ERR_OUT_OF_MEMORY, 5, "OutOfMemory is 5");
     assert_eq(JNT_ERR_DESERIALIZE, 6, "Deserialize is 6");
     assert_eq(JNT_ERR_BUFFER_TOO_SMALL, 7, "BufferTooSmall is 7");
-    assert_eq(JNT_ERR_COUNT, 8, "eight codes");
+    assert_eq(JNT_ERR_ALREADY_INITIALIZED, 8, "AlreadyInitialized is 8");
+    assert_eq(JNT_ERR_COUNT, 9, "nine codes");
     assert_eq(memeq(jnt_error_name(JNT_ERR_INVALID_SOCIAL_STATE), "InvalidSocialState", 19), 1, "a variant's name");
     assert_eq(memeq(jnt_error_name(JNT_ERR_DESERIALIZE), "Deserialize", 12), 1, "a Cyrius-only name");
     assert_eq(memeq(jnt_error_name(JNT_ERR_NONE), "None", 5), 1, "NONE's name");

@@ -35,10 +35,9 @@ from pathlib import Path
 root = Path(sys.argv[1]).resolve()
 
 # The modules whose milestone has come (math.rs is crate-private: it has no public item, and its tests are ported).
-PORTED = ["math", "error"]
+PORTED = ["math", "error", "logging"]
 # The rest, with their milestone (port plan §4.1).
 SCHEDULED = {
-    "logging": "M1",
     "instinct": "M2", "survival": "M2", "stress": "M2", "habituation": "M2", "memory": "M2",
     "social": "M3", "contagion": "M3", "kin": "M3", "pack": "M3", "swarm": "M3", "territory": "M3", "signals": "M3",
     "foraging": "M4", "landscape": "M4", "gametheory": "M4", "coevolution": "M4", "mating": "M4", "genetics": "M4",
@@ -66,6 +65,8 @@ MAPPED = {
     "error::JantuError: Display": ["fn jnt_error_message", "fn jnt_error_display", "fn jnt_sb_on"],
     # `Result<T> = core::result::Result<T, JantuError>`: a value-form Result whose Err payload is a JNT_ERR_* code.
     "error::type Result": ["enum JntErrorCode", "fn jnt_error_name"],
+    # `InitError`, try_init's error once a global subscriber is set: the code jnt_log_try_init's Err carries.
+    "logging::type InitError": ["member JNT_ERR_ALREADY_INITIALIZED", "fn jnt_log_try_init"],
 }
 # Items of a PORTED module that a later part of its milestone delivers, with that part: counted and listed, never
 # silently passed. An entry whose name is defined is stale, and so is one naming no Rust item.
@@ -163,10 +164,10 @@ cyr = "\n".join(p.read_text() for p in sorted((root / "src").glob("*.cyr")))
 
 
 def defined(spec):
-    """`fn x`, `const X`, `struct X` or `enum X`, defined at the start of a line."""
+    """`fn x`, `const X`, `struct X` or `enum X`, defined at the start of a line, or `member X`, an enum member."""
     kind, name = spec.split(" ", 1)
     pat = {"fn": rf"^fn {name}\(", "const": rf"^(?:const|var) {name}\s*(?::\s*\w+\s*)?=",
-           "struct": rf"^struct {name}\b", "enum": rf"^enum {name}\b"}[kind]
+           "struct": rf"^struct {name}\b", "enum": rf"^enum {name}\b", "member": rf"^\s+{name}\s*=\s*\d+;"}[kind]
     return re.search(pat, cyr, re.M) is not None
 
 

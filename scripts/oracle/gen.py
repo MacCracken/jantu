@@ -18,7 +18,8 @@ it. With MPFR the only reference (no host libm), the digests are the same on eve
 Modules so far (M0): `constants` (every scalar const of the spec's library code, both tiers, class A), `math` (each
 Rust float method the library calls, over jantu's ranges, both tiers: classes A, B and C) and `midpoints` (every
 binary32 argument of the f32 functions whose binary64 result is a binary32 midpoint, class C; P3's list). M1 adds
-`error` (JantuError's names, messages, Display and Debug text, and a str's Debug text, class A) and writes
+`error` (JantuError's names, messages, Display and Debug text, and a str's Debug text, class A), `logging` (the
+level JANTU_LOG gives, class A) and writes
 src/ucd.cyr (the Grapheme_Extend ranges Rust's str Debug needs). Before writing, `--write` and `--check` also prove
 D9: no float literal of the spec double-rounds through binary64.
 """
@@ -691,7 +692,126 @@ def ucd_data():
     return "\n".join(out) + "\n"
 
 
-MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows)]
+# ── logging (M1 part 2): the level JANTU_LOG gives jantu's subscriber ──
+#
+# logging.rs builds `EnvFilter::try_from_env("JANTU_LOG").unwrap_or_else(|_| EnvFilter::new("warn"))`
+# (tracing-subscriber 0.3) and installs it as the process's subscriber. jantu emits no events, so what the filter
+# decides is the level of everyone else's: the host's events, under targets no `jantu` directive matches. The port
+# reads the directives whose effect on those is one level, and refuses the rest (ADR 002 row 13). This is that
+# grammar, mastishk's (from rasayan 2.0.1's scripts/oracle/validate.py, whose rows came from Rust's own filter): a
+# comma-separated list of level words (a name in any ASCII case, or a decimal 0-5; after `jantu=` an optional `+`)
+# and `jantu`, `jantu=`, `jantu=<word>` items. The level is the last word's. A `jantu` item is read and checked, but
+# it sets the level of jantu's own targets only, which have no events: a list with no level word is OFF for
+# everything else, as Rust's filter enables nothing that no directive matches. A value outside the grammar is refused
+# and `warn` applies; so does a variable that is not UTF-8, which Rust's `env::var` refuses. Each row's output is the
+# level the port applies; the refused rows are noted, and scripts/oracle/logging_xcheck.py compares every form with
+# what Rust's filter gave it for rasayan.
+
+LOG_NAMES = {b"trace": "TRACE", b"debug": "DEBUG", b"info": "INFO", b"warn": "WARN", b"error": "ERROR", b"off": "OFF"}
+LOG_DIGITS = {0: "OFF", 1: "ERROR", 2: "WARN", 3: "INFO", 4: "DEBUG", 5: "TRACE"}
+CRATE = b"jantu"
+LOG_DEFAULT = "WARN"   # EnvFilter::new("warn")
+
+
+def log_word(w, plus):
+    if plus and w.startswith(b"+"):
+        w = w[1:]
+    if re.fullmatch(rb"[0-9]+", w):
+        return LOG_DIGITS.get(int(w))
+    return LOG_NAMES.get(w.lower()) if w.isascii() else None
+
+
+def log_list(text, empty, crate_wins=False):
+    """The level of a list in the grammar, or None outside it. jantu's model (the default): the last level word's,
+    `empty` when there is none. With crate_wins, rasayan's and mastishk's (for crates that emit events): the last crate
+    item's level wins over the words."""
+    target = word = None
+    for item in text.split(b","):
+        if not item:
+            continue
+        if item.startswith(CRATE):
+            rest = item[len(CRATE):]
+            if rest in (b"", b"="):
+                target = "TRACE"
+            elif rest.startswith(b"="):
+                target = log_word(rest[1:], True)
+                if target is None:
+                    return None
+            else:
+                return None
+        else:
+            word = log_word(item, False)
+            if word is None:
+                return None
+    if crate_wins:
+        return target or word or empty
+    return word or empty
+
+
+def log_level_of(env):
+    """(level, refused): the level jantu's subscriber gives the host's events for JANTU_LOG `env` (None: unset), and
+    whether the port refused the variable."""
+    if env is not None:
+        try:
+            env.decode("utf-8")
+            lv = log_list(env, "OFF")
+        except UnicodeDecodeError:
+            lv = None
+        if lv is not None:
+            return lv, False
+        return LOG_DEFAULT, True
+    return LOG_DEFAULT, False
+
+
+# JANTU_LOG forms: rasayan 2.0.1's rows' forms, in its order (tests/golden/logging.tsv there; mastishk's carried them
+# over too), the crate's name and its prefixes (`jant`, `j`, `jan`) carried over to jantu's, and its modules to
+# jantu's (`stress` and `kin` are modules, `hab` is a prefix of `habituation`). jantu emits no events, so no module is
+# special: every per-module form is refused.
+def _c(s):
+    return s.replace(b"{c}", CRATE).replace(b"{p}", CRATE[:-1])
+
+
+LOG_ENV_FORMS = [_c(s) for s in [
+    b"trace", b"TRACE", b"Trace", b"debug", b"DEBUG", b"Debug", b"info", b"INFO", b"Info", b"warn", b"WARN", b"Warn",
+    b"error", b"ERROR", b"Error", b"off", b"OFF", b"Off", b"", b" ", b"\t", b",", b",,",
+    b"0", b"1", b"2", b"3", b"4", b"5", b"6", b"-1", b"deb", b"inf", b"err", b"warning", b"verbose", b"all", b"none",
+    b"infoo", b"debug!", b"tracee", b"05", b"003", b"0000000000000000000005", b"99999999999999999999999", b"+3", b"+",
+    b"-0", b"1.0", b" debug", b"debug ", b"\tdebug", b"debug\t", b"debug\n", b" debug ", b"de bug",
+    b"{c}=trace", b"{c}=debug", b"{c}=info", b"{c}=warn", b"{c}=error", b"{c}=off", b"{c}=DEBUG", b"{c}=Warn",
+    b"{c}=3", b"{c}", b"{c}=", b"=debug", b"{c}==debug", b"{c}=debug=info", b"Jantu=debug", b"JANTU=debug",
+    b"{c} =debug", b"{c}= debug", b" {c}=debug", b"{c}=debug ", b"{c}=verbose", b"{c}:debug", b"{c}=+3", b"{c}=03",
+    b"{c}=+", b"{c}=6", b"{c}=-1", b"{c}=0", b"{c}=OFF,debug", b"{c},warn", b"{c}=,info",
+    b"other=debug", b"bhava=trace", b"{c}x=debug", b"{p}=debug", b"j=trace", b"jan=warn", b"::=debug",
+    b"{c}::stress=debug", b"{c}::kin=trace", b"{c}::hab=trace", b"{c}::habituation=trace", b"{c}::stress",
+    b"{c}::=trace", b"{c}::swarm=warn,{c}=trace",
+    b"debug,info", b"info,debug", b"warn,trace", b"info,{c}=debug", b"{c}=debug,warn", b"warn,{c}=trace",
+    b"{c}=debug,{c}=warn", b"{c}=warn,{c}=debug", b"debug,", b",debug", b"debug,,info", b"other=trace,{c}=error",
+    b"{c}=trace,other=off", b"{c}::memory=trace,{c}=warn", b"debug,{c}=off", b"off,{c}::stress=trace",
+    b"[span]=debug", b"{c}[span]=debug", b"{c}[{x}]=debug", b"[{x=1}]=trace", b"{c}[]=debug", b"[", b"{c}[",
+    b"{c}[span", b"]=debug", b"{c}[{x=]=debug", b"{c}=debug;info", b"debug info", b"=", b"==", b"{c}==", b"info=",
+    b"/debug", "débug".encode(), "{c}=débug".encode(), "जन्तु=debug".encode(),
+    b"debug\xff", b"\xfe",
+]]
+
+
+def logging_rows():
+    """logging.rs (M1 part 2): `try_init`'s filter over every JANTU_LOG form, and the variable unset. Class A; one
+    LevelFilter per row, the level the port applies to the host's events."""
+    m = g.Module("logging")
+
+    def row(ins, env):
+        lv, refused = log_level_of(env)
+        m.row("logging::init", "A", ins, [g.e("LevelFilter", lv)], "refused by the port (ADR 002 row 13)" if refused
+              else None)
+
+    row([g.NONE], None)
+    for env in LOG_ENV_FORMS:
+        row([g.sb(env)], env)
+    return m
+
+
+MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
+           ("logging", logging_rows)]
 
 
 def outputs():

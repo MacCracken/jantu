@@ -359,3 +359,43 @@ record (`docs/benchmarks-rust-v-cyrius.md`) takes them with the module.
 The transform rewrites `f32` and `jnt_` in comments and strings too. A test comment that named `f32::EPSILON` became
 a false `f64::EPSILON` in the twin, which is now a CLAUDE.md rule. The two serde round-trip tests port with the
 module's JSON codecs at M2.
+
+## 5. Logging: `JANTU_LOG` against Rust's filter (M1 part 2, 2026-12-02)
+
+1.2.0's `try_init` installs `EnvFilter::try_from_env("JANTU_LOG").unwrap_or_else(|_| EnvFilter::new("warn"))` as the
+process's subscriber. jantu emits no events of its own, so the filter decides only the level of the host's events,
+under targets no `jantu` directive matches. The port sets sakshi's one level (ADR 002 row 13).
+
+**The rows.** `tests/golden/logging.tsv` pins the port's level for 140 forms: the variable unset, and 139 values. The
+values are rasayan 2.0.1's form list, in its order, with the crate's name, its prefixes and its modules carried over
+to jantu's. They cover level names in every case, digits, blanks, empty items, `jantu` items, other targets, module,
+span and field directives, malformed text and bytes that are not UTF-8. The port reads 59 and refuses 80.
+
+**The cross-check** (`scripts/oracle/logging_xcheck.py`, in the gates). No Rust runs, so it reads rasayan's frozen
+rows. rasayan's generator compiled the same statement against tracing-subscriber 0.3 and recorded, for each form, the
+level Rust's filter gave every rasayan target. A form's effect on a target depends only on the target's text. A host
+target matches a form's level words alone, so Rust's level for the host's events under a form is rasayan's measurement
+of that form with its crate items dropped. Results:
+
+| What | Forms |
+|---|---|
+| The variable unset: Rust's `EnvFilter::new("warn")` (rasayan's `init_with_level(None, "warn")`) against the port's WARN | identical |
+| Read by the port: its level for the host's events against Rust's | 59 of 59 identical, each against a measured form |
+| Refused, where rasayan's measurement is INFO: Rust fell back to its default (jantu's: `warn`, the port's level) or read INFO for every target | 27 |
+| Refused, where Rust reads per-target directives the port doesn't carry: a misspelled level (`deb`, `6`, ` debug`), another target (`other=debug`, `jant=debug`), a module (`jantu::stress=debug`) or a span | 53 |
+
+The 53 are the accepted divergence of ADR 002 row 13. In Rust, most of them leave the host's events OFF. A misspelled
+level, for example, is read as a target that matches nothing. The port warns once and applies `warn`.
+
+**The `jantu=<level>` reading.** rasayan's and mastishk's grammar lets a crate item's level win, because their events
+carry their crate's target. jantu has no events. Rust's filter applies a `jantu` item to jantu's own targets only, and
+leaves the host's events at the level words' level, or OFF when there is none. The port reads it that way:
+- `jantu=debug` leaves the host OFF;
+- `info,jantu=debug` gives INFO.
+
+The cross-check above confirms all 59.
+
+**Once only.** Rust keeps the first global subscriber. The port keeps a flag: a second `jnt_log_init` changes nothing,
+and `jnt_log_try_init` returns `Err(JNT_ERR_ALREADY_INITIALIZED)`. `tests/logging.tcyr` (75 assertions) holds
+logging.rs's test and doc test, every read and refused form by name, the level sakshi gets, and the refusal's one
+warning through sakshi's emit hook. The fuzz harness runs 50,000 values through the reader.

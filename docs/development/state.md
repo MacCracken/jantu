@@ -19,10 +19,34 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M0 part 2: steps 4–7 (math check, reference tooling, data and code generation, parity harness) | done 2026-12-02 |
 | M0 part 3: steps 8–10 (three-target baselines, probes P0–P11, upstream drafts) | done 2026-12-02 |
 | M1 part 1: error, its rows and tests, math.rs's tests, surface parity, the Rust-test ledger | done 2026-12-02 |
-| M1 part 2: logging, `JANTU_LOG`, fuzz | next |
-| M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | — |
+| M1 part 2: logging, `JANTU_LOG`, fuzz | done 2026-12-02 |
+| M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | next |
 | M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | — |
 | M2–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M1 part 2, 2026-12-02:**
+- **`src/logging.cyr`** (shared by both tiers):
+  - `jnt_log_try_init` reads `JANTU_LOG` with rasayan's grammar (ADR 002 row 13, as built) and sets sakshi's level
+    once. A later call returns `Err(JNT_ERR_ALREADY_INITIALIZED)`, a new code (8), as 1.2.0's global subscriber
+    refuses a second;
+  - `jnt_log_init` does the same and never fails.
+
+  jantu emits no events, so the filter decides only the host's level. `jantu=<level>` items are checked but set
+  nothing, as in Rust (`jantu=debug` alone leaves the host OFF). A refused value warns once and applies `warn`.
+- **Rows:** `logging` has 140, all ok. The corpus is 14,330 rows on four targets. `logging_xcheck.py` checks the 59
+  read forms against Rust's filter through rasayan's measurement: all identical for the host's events (port-parity.md
+  §5).
+- **Tests:** `tests/logging.tcyr`, 75 assertions: logging.rs's `repeated_init_does_not_panic` and `try_init`'s doc
+  test, every form by name, sakshi's level, and the refusal's warning through sakshi's emit hook.
+- **Fuzz:** `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG` and the text writers, under
+  `--poison --bounds`.
+- **Benches:** the reader takes about 143 ns, and `init` once installed about 5 ns.
+- **Deps:** `result`, `sakshi` and `log` join `[deps]`, and `src/logging.cyr` joins `[lib]`.
+- **Bookkeeping:**
+  - surface parity: logging has 3 of 3 items;
+  - the ledger: 8 of 363 tests ported;
+  - coverage: 9 of 9 public functions executed.
+- **Gates:** `scripts/gates.sh` exits 0 in 201 s, with the logging cross-check as a new step.
 
 **M1 part 1, 2026-12-02:**
 - **`src/error.cyr`** (shared by both tiers):
@@ -143,7 +167,7 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
 - **Cyrius port:**
   - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
-  - `src/error.cyr`, with its generated `src/ucd.cyr`;
+  - `src/error.cyr`, with its generated `src/ucd.cyr`, and `src/logging.cyr`;
   - the vendored float printer, `src/fmtf.cyr`, not yet in `[lib]`;
   - the smoke stubs.
 
@@ -151,16 +175,18 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 
 ## Tests
 
-The parity corpus: 14,190 rows (constants 17, math 13,430, midpoints 32, error 711), all ok on x86_64 ELF,
-`--bounds`, PE and aarch64.
-- **Suites:** `tests/error.tcyr` has 80 assertions, `tests/math.tcyr` 17 and the smoke suite 2.
+The parity corpus: 14,330 rows (constants 17, math 13,430, midpoints 32, error 711, logging 140), all ok on x86_64
+ELF, `--bounds`, PE and aarch64.
+- **Suites:** `tests/error.tcyr` has 80 assertions, `tests/logging.tcyr` 75, `tests/math.tcyr` 17 and the smoke
+  suite 2.
+- **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers).
 - **Probes:** gated in `scripts/gates.sh`.
-- **Rust test ledger** (`rust-test-ledger.md`): 6 of 363 ported (252 unit, 6 integration, 105 doc), with 1 due at M1
+- **Rust test ledger** (`rust-test-ledger.md`): 8 of 363 ported (252 unit, 6 integration, 105 doc), with 1 due at M1
   part 3. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
 
 ## Dependencies
 
-- **stdlib** (`[deps]`): string, fmt, alloc, str, syscalls, io, math, bayan, freelist.
+- **stdlib** (`[deps]`): string, fmt, alloc, str, syscalls, io, math, result, sakshi, log, bayan, freelist.
 - **test stdlib**: assert, bench, overflow (the harness's saturating ulp distance).
 - **vendored**: kimiya 2.0.1 and pramana 2.0.1 primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`); selah
   1.0.1's float printer (`src/fmtf.cyr`, `scripts/vendor_fmtf.py`).
@@ -171,7 +197,10 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M1 part 2: `src/logging.cyr`, with `jnt_log_init` and `jnt_log_try_init` reading `JANTU_LOG` on sakshi and
-`lib/log.cyr` (D12, rasayan's grammar). It brings the `logging` rows, logging.rs's test and doc test, and the fuzz
-harness over `JANTU_LOG` and the text writers. Then part 3 (`src/json.cyr`, `JantuError`'s codec) and part 4 (Debug's
-primitives).
+M1 part 3: `src/json.cyr`, the codecs' base. It covers:
+- readers on bayan's tree, through pramana's pre-pass as `_jnt_json_lift` (`UPSTREAM(L7)`);
+- writers of serde_json's text, with `src/fmtf.cyr` joining `[lib]`;
+- `JantuError`'s codec (`jnt_error_to_json` / `_from_json`) and the serde round-trip test;
+- its rows, a cross-check against recorded serde_json output, and the readers in the fuzz harness.
+
+Then part 4: Debug's primitives.

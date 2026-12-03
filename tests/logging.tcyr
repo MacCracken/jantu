@@ -1,0 +1,192 @@
+# jantu — src/logging.cyr: JANTU_LOG, init and try_init
+# Stdlib auto-included via cyrius.cyml
+#
+# logging.rs's `repeated_init_does_not_panic` and `try_init`'s doc example run here as they are written: the first
+# install takes, and every later one is refused, as Rust's global subscriber is set once. tests/golden/logging.tsv pins
+# the port's level for 140 JANTU_LOG forms, and logging_xcheck.py compares them with Rust's own filter (port-parity
+# §5); the forms the port must read are pinned here by name too, and so are the ones it refuses, so a reader that
+# read a refused form, or refused a read one, fails here by name. The level each value gives sakshi, and the one
+# warning a refused value emits, are checked through _jnt_log_install and sakshi's emit hook.
+
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/logging.cyr"
+
+# The level the host's events get from a JANTU_LOG value given as a C string.
+fn lv(s) {
+    return _jnt_log_level_of(s, strlen(s));
+}
+
+# _jnt_log_parse of a C string: the level, or -1 when the port refuses it.
+fn lp(s) {
+    return _jnt_log_parse(s, strlen(s));
+}
+
+# Rust's doc example of `try_init`: the first call may succeed; any later one reports the existing subscriber.
+# rust src/logging.rs: doc try_init
+fn doc_try_init() {
+    test_group("logging: the try_init doc example");
+    var t, v = jnt_log_try_init();
+    assert_eq(is_err_result(t), 0, "the first try_init installs");
+    var env = getenv("JANTU_LOG");
+    var en = 0;
+    if (env != 0) { en = strlen(env); }
+    assert_eq(v, _jnt_log_level_of(env, en), "and returns the level JANTU_LOG gives");
+    var t2, v2 = jnt_log_try_init();
+    assert_eq(is_err_result(t2), 1, "try_init().is_err() once installed");
+    assert_eq(v2, JNT_ERR_ALREADY_INITIALIZED, "with AlreadyInitialized");
+    return 0;
+}
+
+# Rust's `repeated_init_does_not_panic`: init twice, then try_init reports the subscriber already set.
+# rust src/logging.rs: repeated_init_does_not_panic
+fn repeated_init_does_not_panic() {
+    test_group("logging: repeated_init_does_not_panic");
+    var before = sakshi_get_level();
+    assert_eq(jnt_log_init(), 0, "init() returns");
+    assert_eq(jnt_log_init(), 0, "init() again returns, and changes nothing");
+    assert_eq(sakshi_get_level(), before, "the installed level is kept");
+    var t, v = jnt_log_try_init();
+    assert_eq(is_err_result(t), 1, "try_init().is_err()");
+    assert_eq(v, JNT_ERR_ALREADY_INITIALIZED, "with AlreadyInitialized");
+    return 0;
+}
+
+# The forms the port reads, each with the level the host's events get: the last level word's.
+fn read_forms() {
+    test_group("logging: the forms the port reads");
+    assert_eq(lp("trace"), LOG_TRACE, "trace");
+    assert_eq(lp("DEBUG"), LOG_DEBUG, "DEBUG");
+    assert_eq(lp("Info"), LOG_INFO, "Info");
+    assert_eq(lp("warn"), LOG_WARN, "warn");
+    assert_eq(lp("ERROR"), LOG_ERROR, "ERROR");
+    assert_eq(lp("off"), JNT_LOG_OFF, "off");
+    assert_eq(lp("0"), JNT_LOG_OFF, "0 is off");
+    assert_eq(lp("1"), LOG_ERROR, "1 is error");
+    assert_eq(lp("5"), LOG_TRACE, "5 is trace");
+    assert_eq(lp("05"), LOG_TRACE, "leading zeros");
+    assert_eq(lp("0000000000000000000005"), LOG_TRACE, "many leading zeros");
+    assert_eq(lp(""), JNT_LOG_OFF, "an empty list is off");
+    assert_eq(lp(","), JNT_LOG_OFF, "a list of empty items is off");
+    assert_eq(lp("debug,info"), LOG_INFO, "the last word wins");
+    assert_eq(lp("debug,,info"), LOG_INFO, "empty items are skipped");
+    assert_eq(lp(",debug"), LOG_DEBUG, "a leading empty item");
+    assert_eq(lp("jantu=debug"), JNT_LOG_OFF, "jantu=debug: jantu's own targets only, so the host's are off");
+    assert_eq(lp("jantu"), JNT_LOG_OFF, "jantu alone: off for the host");
+    assert_eq(lp("jantu="), JNT_LOG_OFF, "jantu= alone: off for the host");
+    assert_eq(lp("info,jantu=debug"), LOG_INFO, "a level word beside a jantu item");
+    assert_eq(lp("jantu=debug,warn"), LOG_WARN, "a jantu item before a word");
+    assert_eq(lp("jantu=+3"), JNT_LOG_OFF, "after jantu=, a + is read");
+    assert_eq(lp("jantu=03,error"), LOG_ERROR, "after jantu=, leading zeros");
+    assert_eq(lp("jantu=OFF,debug"), LOG_DEBUG, "jantu=OFF, then a word");
+    return 0;
+}
+
+# The forms the port refuses: lp gives -1, and the host's events get warn.
+fn refused_forms() {
+    test_group("logging: the forms the port refuses");
+    assert_eq(lp(" "), 0 - 1, "a blank");
+    assert_eq(lp("6"), 0 - 1, "6 is no level");
+    assert_eq(lp("-1"), 0 - 1, "-1");
+    assert_eq(lp("+3"), 0 - 1, "a + outside jantu=");
+    assert_eq(lp("deb"), 0 - 1, "a short name");
+    assert_eq(lp("warning"), 0 - 1, "warning is no level");
+    assert_eq(lp(" debug"), 0 - 1, "a leading blank");
+    assert_eq(lp("debug\n"), 0 - 1, "a trailing newline");
+    assert_eq(lp("Jantu=debug"), 0 - 1, "the crate's name is case-sensitive");
+    assert_eq(lp("jantux=debug"), 0 - 1, "another target that starts with jantu");
+    assert_eq(lp("jant=debug"), 0 - 1, "a prefix of jantu");
+    assert_eq(lp("other=debug"), 0 - 1, "another crate");
+    assert_eq(lp("jantu::stress=debug"), 0 - 1, "a module");
+    assert_eq(lp("jantu=verbose"), 0 - 1, "a bad level after jantu=");
+    assert_eq(lp("jantu=6"), 0 - 1, "6 after jantu=");
+    assert_eq(lp("jantu==debug"), 0 - 1, "jantu==");
+    assert_eq(lp("[span]=debug"), 0 - 1, "a span directive");
+    assert_eq(lp("debug info"), 0 - 1, "a blank inside");
+    assert_eq(lp("d\xC3\xA9bug"), 0 - 1, "a non-ASCII letter");
+    assert_eq(lp("debug\xFF"), 0 - 1, "a byte that is not UTF-8");
+    assert_eq(lv("verbose"), LOG_WARN, "a refused value gives warn");
+    assert_eq(lv("jantu::stress=debug"), LOG_WARN, "a module gives warn");
+    assert_eq(_jnt_log_level_of(0, 0), LOG_WARN, "the variable unset gives warn");
+    return 0;
+}
+
+# ── the level sakshi gets, and the refusal's warning ──
+
+var _ev_buf[256];
+var _ev_len = 0;
+var _ev_count = 0;
+
+# sakshi's emit hook: keeps the last event's message.
+fn _ev_hook(ts, level, category, msg, msg_len, extra) {
+    var n = msg_len;
+    if (n > 256) { n = 256; }
+    memcpy(&_ev_buf, msg, n);
+    _ev_len = msg_len;
+    _ev_count = _ev_count + 1;
+    return 0;
+}
+
+# 1 if the last captured event's message contains the C string `needle`.
+fn _ev_has(needle) {
+    var n = strlen(needle);
+    var k = 0;
+    while (k + n <= _ev_len) {
+        if (memeq(&_ev_buf + k, needle, n) == 1) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+
+# _jnt_log_install of a C string.
+fn inst(s) {
+    return _jnt_log_install(s, strlen(s));
+}
+
+# Each level reaches lib/log.cyr and sakshi; off puts sakshi below FATAL; a refused value warns once, at the level
+# it falls back to, and a read one does not.
+fn installed_levels() {
+    test_group("logging: the level sakshi gets");
+    assert_eq(inst("trace"), LOG_TRACE, "trace applied");
+    assert_eq(sakshi_get_level(), SK_TRACE, "sakshi at TRACE");
+    assert_eq(log_level(), LOG_TRACE, "lib/log.cyr at TRACE");
+    assert_eq(inst("debug"), LOG_DEBUG, "debug applied");
+    assert_eq(sakshi_get_level(), SK_DEBUG, "sakshi at DEBUG");
+    assert_eq(inst("info"), LOG_INFO, "info applied");
+    assert_eq(sakshi_get_level(), SK_INFO, "sakshi at INFO");
+    assert_eq(inst("error"), LOG_ERROR, "error applied");
+    assert_eq(sakshi_get_level(), SK_ERROR, "sakshi at ERROR");
+    assert_eq(inst("off"), JNT_LOG_OFF, "off applied");
+    assert_eq(sakshi_get_level(), SK_FATAL - 1, "off puts sakshi below FATAL");
+    assert_eq(_jnt_log_install(0, 0), LOG_WARN, "unset: warn applied");
+    assert_eq(sakshi_get_level(), SK_WARN, "sakshi at WARN");
+    sakshi_set_emit_hook(&_ev_hook);
+    var before = _ev_count;
+    inst("debug");
+    assert_eq(_ev_count, before, "a read value warns nothing");
+    before = _ev_count;
+    assert_eq(inst("verbose"), LOG_WARN, "a refused value applies warn");
+    assert_eq(_ev_count, before + 1, "and warns once");
+    assert_eq(_ev_has("JANTU_LOG refused"), 1, "naming JANTU_LOG");
+    before = _ev_count;
+    inst("jantu=debug");
+    assert_eq(_ev_count, before, "jantu=debug is read: no warning");
+    assert_eq(sakshi_get_level(), SK_FATAL - 1, "and the host's events are off");
+    sakshi_clear_emit_hook();
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions. The doc example runs first: it needs the first install.
+fn main() {
+    alloc_init();
+    doc_try_init();
+    repeated_init_does_not_panic();
+    read_forms();
+    refused_forms();
+    installed_levels();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

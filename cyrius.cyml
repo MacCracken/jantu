@@ -17,7 +17,7 @@ dce = true
 # (port plan §5 step 3): math (the f64 basics under the correctly rounded primitives and the f32 narrowing), then
 # result / tagged, freelist (soorat, D8), bayan (JSON, D6), sakshi + log (D12).
 [deps]
-stdlib = ["string", "fmt", "alloc", "str", "syscalls", "io", "math", "bayan", "freelist"]
+stdlib = ["string", "fmt", "alloc", "str", "syscalls", "io", "math", "result", "sakshi", "log", "bayan", "freelist"]
 
 # Test / bench / fuzz compiles only.
 [test]
@@ -38,4 +38,5 @@ modules = [
     "src/mathx.cyr",
     "src/ucd.cyr",
     "src/error.cyr",
+    "src/logging.cyr",
 ]

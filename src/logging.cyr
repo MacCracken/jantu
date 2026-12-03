@@ -1,0 +1,169 @@
+# logging.cyr — jantu's logging setup (Rust 1.2.0's `logging.rs`, the `logging` feature), on lib/log.cyr and sakshi
+# (D12, ADR 002 row 13). Shared by both precision tiers. mastishk's src/logging.cyr (rasayan 2.0.1's before it), with
+# jantu's names, its `warn` default, and 1.2.0's `init` / `try_init` pair.
+#
+# 1.2.0's `try_init` builds `EnvFilter::try_from_env("JANTU_LOG").unwrap_or_else(|_| EnvFilter::new("warn"))` and
+# installs it as the process's global tracing subscriber; `init` does the same and ignores the result. jantu emits no
+# events of its own: the subscriber serves the host application's. The port sets sakshi's level, which every library
+# on sakshi shares, as Rust's subscriber is the process's.
+#
+# ── JANTU_LOG ──
+# jantu emits no events, so what its filter decides is the level of everyone else's: the host's events, under targets
+# no `jantu` directive matches. The port reads the directives whose effect on those is one level (ADR 002 row 13). A
+# value is a comma-separated list of items, each empty, a level word, or `jantu` / `jantu=` / `jantu=<level word>`. A
+# level word is a level name in any ASCII case (`trace` `debug` `info` `warn` `error` `off`) or a decimal 0–5 (`0`
+# off … `5` trace, leading zeros allowed; after `jantu=` a leading `+` too, as Rust's `usize` parse takes it). The
+# level is the last level word's. A `jantu` item is read and checked, but in Rust it sets the level of jantu's own
+# targets only, which have no events: a list with no level word (`jantu=debug`, `""`, `","`) is OFF, as Rust's
+# filter enables nothing that no directive matches.
+#
+# Anything else (blanks, another target, a per-module one such as `jantu::stress=debug`, a prefix of `jantu`, span and
+# field directives, misspelled levels) is refused with one warning, and `warn` applies. Rust reads some of those as
+# directives the port doesn't carry, and refuses the rest itself, falling back to `warn` too. tests/golden/logging.tsv
+# pins the port's level for every form; scripts/oracle/logging_xcheck.py compares them with what Rust's own filter
+# gave the same forms for rasayan (port-parity.md §5).
+#
+# ── one subscriber ──
+# Rust keeps the first global subscriber: a later `init` changes nothing, and a later `try_init` returns an error.
+# The port keeps the same rule for its own calls (a flag, set by the first call). A level the host set on sakshi
+# directly is not seen: the host's own setup is sakshi's business, as tracing's is in Rust.
+#
+# Levels are lib/log.cyr's LOG_TRACE … LOG_ERROR, and JNT_LOG_OFF for off.
+
+# The level that lets no event through: lib/log.cyr's LOG_FATAL + 1 (Rust's LevelFilter::OFF).
+const JNT_LOG_OFF = 6;
+
+# 1 once jantu has installed its level (the first jnt_log_init or jnt_log_try_init), as Rust's global subscriber is
+# set once.
+var _jnt_log_installed = 0;
+
+# Rust's `LevelFilter::from_str` on the non-empty text [p, p + n): a level name in any case or a decimal 0–5, with a
+# leading `+` only when `plus` is 1. The LOG_* level (JNT_LOG_OFF for `off` and 0), or -1.
+#must_use
+fn _jnt_log_word(p, n, plus): i64 {
+    if (n <= 0) { return 0 - 1; }
+    var k = 0;
+    if (plus == 1 && load8(p) == 43) { k = 1; }
+    if (k < n) {
+        var digits = 1;
+        var v = 0;
+        var j = k;
+        while (j < n) {
+            var c = load8(p + j);
+            if (c < 48 || c > 57) {
+                digits = 0;
+                break;
+            }
+            if (v <= 5) { v = v * 10 + (c - 48); }
+            j = j + 1;
+        }
+        if (digits == 1) {
+            if (v == 0) { return JNT_LOG_OFF; }
+            if (v == 1) { return LOG_ERROR; }
+            if (v == 2) { return LOG_WARN; }
+            if (v == 3) { return LOG_INFO; }
+            if (v == 4) { return LOG_DEBUG; }
+            if (v == 5) { return LOG_TRACE; }
+            return 0 - 1;
+        }
+    }
+    if (n < 3 || n > 5) { return 0 - 1; }
+    var buf[8];
+    var i = 0;
+    while (i < n) {
+        var ch = load8(p + i);
+        if (ch >= 65 && ch <= 90) { ch = ch + 32; }
+        store8(&buf + i, ch);
+        i = i + 1;
+    }
+    if (n == 5 && memeq(&buf, "trace", 5) == 1) { return LOG_TRACE; }
+    if (n == 5 && memeq(&buf, "debug", 5) == 1) { return LOG_DEBUG; }
+    if (n == 4 && memeq(&buf, "info", 4) == 1) { return LOG_INFO; }
+    if (n == 4 && memeq(&buf, "warn", 4) == 1) { return LOG_WARN; }
+    if (n == 5 && memeq(&buf, "error", 5) == 1) { return LOG_ERROR; }
+    if (n == 3 && memeq(&buf, "off", 3) == 1) { return JNT_LOG_OFF; }
+    return 0 - 1;
+}
+
+# The level a JANTU_LOG list [p, p + n) gives the host's events (the header's rules): its last level word's,
+# JNT_LOG_OFF when it has none, or -1 when an item is refused.
+#must_use
+fn _jnt_log_parse(p, n): i64 {
+    var global = 0 - 1;
+    var at = 0;
+    while (at <= n) {
+        var end = at;
+        while (end < n && load8(p + end) != 44) { end = end + 1; }
+        var len = end - at;
+        if (len > 0) {
+            var q = p + at;
+            if (len >= 5 && memeq(q, "jantu", 5) == 1) {
+                # `jantu`, `jantu=` and `jantu=<level word>` set jantu's own targets, which emit nothing: checked,
+                # not applied. Any other text after `jantu` is another target (`jantux`, `jantu::stress`,
+                # `jantu[span]`), refused.
+                if (len > 5 && load8(q + 5) != 61) { return 0 - 1; }
+                if (len > 6 && _jnt_log_word(q + 6, len - 6, 1) < 0) { return 0 - 1; }
+            } else {
+                var gl = _jnt_log_word(q, len, 0);
+                if (gl < 0) { return 0 - 1; }
+                global = gl;
+            }
+        }
+        at = end + 1;
+    }
+    if (global >= 0) { return global; }
+    return JNT_LOG_OFF;
+}
+
+# The level jantu's subscriber applies for a JANTU_LOG value [env, env + env_len) (env 0: the variable is unset): the
+# value's when the port reads it, else WARN (Rust's `EnvFilter::new("warn")`). Changes nothing.
+#must_use
+fn _jnt_log_level_of(env, env_len): i64 {
+    if (env != 0) {
+        var lv = _jnt_log_parse(env, env_len);
+        if (lv >= 0) { return lv; }
+    }
+    return LOG_WARN;
+}
+
+# Applies a level to lib/log.cyr and sakshi. JNT_LOG_OFF sets sakshi below its FATAL level, so no event passes.
+fn _jnt_log_apply(level): i64 {
+    if (level >= JNT_LOG_OFF) {
+        log_set_level(JNT_LOG_OFF);
+        sakshi_set_level(SK_FATAL - 1);
+        return level;
+    }
+    log_init(level);
+    return level;
+}
+
+# Applies the level a JANTU_LOG value [env, env + env_len) gives (env 0: unset), WARN for a value the port refuses,
+# then emits one warning for a refused value (after the level is applied, so OFF or ERROR hides it). Returns the
+# level applied. jnt_log_try_init's body, apart from the once-only rule.
+fn _jnt_log_install(env, env_len): i64 {
+    var lv = _jnt_log_level_of(env, env_len);
+    _jnt_log_apply(lv);
+    if (env != 0 && _jnt_log_parse(env, env_len) < 0) {
+        log_warn("jantu: JANTU_LOG refused (not a list of levels or jantu=<level>): warn used");
+    }
+    return lv;
+}
+
+# Installs jantu's log level from JANTU_LOG, or WARN when the variable is unset or names what the port refuses (with
+# one warning). Ok(the level applied: LOG_TRACE … LOG_ERROR or JNT_LOG_OFF) the first time;
+# Err(JNT_ERR_ALREADY_INITIALIZED), changing nothing, once jantu's level is installed. Mirrors `logging::try_init`.
+fn jnt_log_try_init(): Result {
+    if (_jnt_log_installed == 1) { return Err(JNT_ERR_ALREADY_INITIALIZED); }
+    _jnt_log_installed = 1;
+    var env = getenv("JANTU_LOG");
+    var en = 0;
+    if (env != 0) { en = strlen(env); }
+    return Ok(_jnt_log_install(env, en));
+}
+
+# Installs jantu's log level as jnt_log_try_init does, and does nothing once it is installed: it never fails. Returns
+# 0. Mirrors `logging::init`.
+fn jnt_log_init(): i64 {
+    var t, v = jnt_log_try_init();
+    return 0;
+}

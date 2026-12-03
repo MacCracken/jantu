@@ -28,6 +28,15 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 
   Rust's `{:?}` of a str is mastishk's writer, with its Grapheme_Extend table generated as `src/ucd.cyr` from a
   committed Unicode 17.0.0 extract (`UPSTREAM(L8)`). The JSON codec lands at M1 part 3.
+- **logging** (M1 part 2, `src/logging.cyr`, shared by both tiers): `jnt_log_init` and `jnt_log_try_init` read
+  `JANTU_LOG` with rasayan's grammar and set sakshi's level once, as 1.2.0's global subscriber. A later `try_init`
+  returns `Err(JNT_ERR_ALREADY_INITIALIZED)`, a new append-only code. jantu emits no events, so a `jantu=<level>` item
+  sets nothing the host sees, as in Rust: the level is the last level word's, or OFF. A refused value warns once and
+  applies `warn`. It comes with 140 `logging` rows and `scripts/oracle/logging_xcheck.py`, which checks them against
+  Rust's filter through rasayan's measurement: the 59 read forms are identical for the host's events (port-parity.md
+  §5). `tests/logging.tcyr` has 75 assertions, among them logging.rs's test and doc test.
+- **Fuzz**: `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG` and the text writers, under
+  `--poison --bounds`.
 - **Golden rows**: `error`, 711 rows (messages, Display, Debug, a str's Debug), checked against a Python model of
   Rust's text. The corpus is 14,190 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
@@ -78,7 +87,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 ### Changed
 - **Manifest**: `bayan` and `freelist` join `[deps] stdlib`, and the lock follows. `[lib]` gains `src/ucd.cyr` and
   `src/error.cyr`, and the bundle's sidecar (`dist/jantu.deps`) names the stdlib's `unicode` and `string`.
-- **ADR 002 row 2** records `JantuError` as built.
+- **ADR 002 row 2** records `JantuError` as built, and row 13 the logging grammar.
+- **Manifest**: `result`, `sakshi` and `log` join `[deps] stdlib`, and `src/logging.cyr` joins `[lib]`.
 - **CI and the gates** check `src/fmtf.cyr` against selah's tag (`vendor_fmtf.py --check`).
 - **`CLAUDE.md`** gains the rules the probes found:
   - no subscript on an array of structs;

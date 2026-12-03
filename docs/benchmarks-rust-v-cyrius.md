@@ -37,3 +37,17 @@ into a 256-byte caller buffer through `jnt_sb_on`. Three rounds, pinned to core 
   range records at every probe. mastishk measured it at 1.03 µs and put it in its upstream draft. jantu writes such
   text only for `JantuError`'s Debug and soorat's four String fields.
 - The ASCII writers run at about 10 ns a byte: a call per byte into the never-growing builder. Neither is a hot path.
+
+## M1 part 2: logging (2026-12-02)
+
+`logging.rs` has no Rust bench. Three rounds, pinned to core 5, at a load average of about 4.
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `logging/level_of`: the level `info,jantu=debug` gives | — | 142–144 ns |
+| `logging/init`, once installed (the flag test) | — | 5–6 ns |
+
+The reader runs once, at `jnt_log_init`. In the same rounds the error rows read 321–323 ns (display), 401–403 ns
+(debug) and 4.15–4.18 µs (str_debug): 4–10% above part 1's, with the writers unchanged. That is the shared box's
+load between the two sessions, not the code.
+

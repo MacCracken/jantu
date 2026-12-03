@@ -50,6 +50,7 @@ jobs:
           python3 -I -B scripts/oracle/mpfr_ref.py --check .
           python3 -I -B scripts/vendor_crmath.py . --check
           python3 -I -B scripts/vendor_fmtf.py . --check
+          python3 -I -B scripts/oracle/logging_xcheck.py .
           python3 -I -B scripts/gen_f64.py . --self-test
           python3 -I -B scripts/gen_f64.py . --check
           cyrius distlib --check
