@@ -207,6 +207,16 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   lifecycle.rs's exponents 0.75, 0.25 and −0.25. Its 2,957 rows pass at 0 ulp, the 2,924 class-C rows among them.
   `tests/lifecycle.tcyr` holds lifecycle.rs's 6 tests and 5 doc tests (38 assertions), and its f64 twin passes.
   `tests/integration.tcyr` gains `allometric_scaling_consistency`: all six of 1.2.0's integration tests now run.
+- **circadian** (M5 part 1, `src/circadian.cyr` with `src/circadian_shared.cyr` and the generated
+  `src/circadian_data.cyr`; port-parity.md §31): ActivityPattern and CircadianClock (`new`, `activity_level` on the
+  correctly rounded `cos` with Rust's f32 TAU and PI, `drive_modifier`) with their codecs and Debug, and
+  `zeitgeber_correction`. The zeitgeber keeps 1.2.0's one-wrap fast path and its full reduction both, Rust's `%` as the
+  exact `_jnt_fmod`. No D11 change: CircadianClock's reader takes values as written. Its 4,870 rows pass at 0 ulp, the
+  3,104 class-C rows among them. `tests/circadian.tcyr` holds circadian.rs's 15 tests and 4 doc tests (90 assertions),
+  and its f64 twin passes. bhava's `alertness_from_activity` joins its call shapes, alone and fed a clock's activity
+  (232 rows appended to `bhava.tsv`), with its 2 tests and doc example in `tests/bhava.tcyr`. The fuzz harness's
+  FitnessTraits round trip now asks only for finite traits, as the other as-written readers' do (an infinite one
+  writes `null`).
 - **Reference scenarios, M4 exit part 2** (port-parity.md §30), the foraging group, as part 1's:
   - optimal diet (MacArthur & Pianka 1966; Charnov 1976): the diet narrows as the best prey grows common, an excluded
     prey stays out however common (the zero-one rule), and the diet chosen has the best rate of any ranked prefix;
@@ -253,8 +263,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,734; `landscape`, 2,241; `gametheory`,
-  3,573; `coevolution`, 4,003; `mating`, 2,487; `genetics`, 3,532; `lifecycle`, 3,002; `bhava`, 2,222. The corpus is
-  163,915 rows, all ok on four targets.
+  3,573; `coevolution`, 4,003; `mating`, 2,487; `genetics`, 3,532; `lifecycle`, 3,002; `circadian`, 4,870; `bhava`,
+  2,454. The corpus is 169,017 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

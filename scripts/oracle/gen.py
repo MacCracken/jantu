@@ -339,6 +339,7 @@ MODULE_DATA = {
     "memory": [("MemoryTrace", "new")],
     "signals": [("Signal", "new")],
     "genetics": [("BehavioralGenome", "default_genome")],
+    "circadian": [("CircadianClock", "new")],
 }
 FLOAT_LIT = re.compile(r"-?\d[\d_]*\.\d[\d_]*")
 
@@ -4990,6 +4991,232 @@ def lifecycle_rows():
     return m
 
 
+# ── circadian (M5 part 1) ──
+#
+# circadian.rs read as text: CircadianClock::new sets 24.0, 0.0 and 0.7 (generated, src/circadian_data.cyr);
+# activity_level is 1 for Cathemeral and for a period that is not finite and positive, else phase = TAU·(hour −
+# offset)/period (TAU and PI Rust's f32 constants, the nearest of 2π and π), raw cos(phase − PI) (Diurnal), its negation
+# (Nocturnal) or −cos(2·phase) (Crepuscular), cos correctly rounded (MPFR), and the result (1 − amplitude) + amplitude·
+# (raw + 1)·0.5; drive_modifier is the activity, or 1 + (1 − activity)·amplitude for the rest drive;
+# zeitgeber_correction is 0 for a period that is not finite and positive, else the light's lead over the clock wrapped
+# once into [−half, half) when it is within a period of it (the fast path), else by rem_euclid (Rust's `%`, C's exact
+# fmod, then + period when negative), times the clamped rate. Both wraps are transcribed: the reduction rounds twice
+# where the single wrap rounds once, and they differ often (probe P2). No D11 change.
+
+ACTIVITY_PATTERNS = ["Diurnal", "Nocturnal", "Crepuscular", "Cathemeral"]
+CLOCK_FIELDS = ["pattern", "period_hours", "phase_offset", "amplitude"]
+
+
+class CircadianModel:
+    """circadian.rs at one precision tier. A clock is (pattern index, period, offset, amplitude)."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def tau(self):
+        return self.R(2.0 * math.pi)
+
+    def pi(self):
+        return self.R(math.pi)
+
+    def new(self, k):
+        lits = dict(ctor_literals("circadian", "CircadianClock", "new"))
+        return (k, self.L(lits["period_hours"]), self.L(lits["phase_offset"]), self.L(lits["amplitude"]))
+
+    def activity(self, clock, hour):
+        R, L = self.R, self.L
+        k, period, offset, amp = clock
+        if k == 3:
+            return L("1.0")
+        if not (period == period and not math.isinf(period) and period > 0.0):
+            return L("1.0")
+        phase = R(R(self.tau() * R(hour - offset)) / period)
+        if k == 0:
+            raw = self.t.cos(R(phase - self.pi()))
+        elif k == 1:
+            raw = -self.t.cos(R(phase - self.pi()))
+        elif k == 2:
+            raw = -self.t.cos(R(L("2.0") * phase))
+        else:
+            return L("1.0")
+        normalized = R(R(raw + L("1.0")) * L("0.5"))
+        return R(R(L("1.0") - amp) + R(amp * normalized))
+
+    def drive(self, clock, hour, rest):
+        R, L = self.R, self.L
+        a = self.activity(clock, hour)
+        if rest:
+            return R(L("1.0") + R(R(L("1.0") - a) * clock[3]))
+        return a
+
+    def rem_euclid(self, x, m):
+        r = fmod(x, m)
+        return self.R(r + m) if r < 0.0 else r
+
+    def zeitgeber(self, current, light, period, rate):
+        R, L = self.R, self.L
+        if not (period == period and not math.isinf(period) and period > 0.0):
+            return 0.0
+        rate = rclamp(rate, 0.0, 1.0)
+        half = R(period * L("0.5"))
+        diff = R(light - current)
+        if diff >= half:
+            diff = R(diff - period)
+        elif diff < -half:
+            diff = R(diff + period)
+        if diff < -half or diff >= half:
+            diff = R(self.rem_euclid(R(diff + half), period) - half)
+        return R(diff * rate)
+
+
+def circadian_rows():
+    """circadian.rs (M5 part 1), the f32 tier: CircadianClock::new (A); activity_level and drive_modifier (C, cos) over
+    the patterns, raw clocks (periods, offsets and amplitudes at their edges: NaN, ±inf, ±0, negative, past 1) and hours
+    through the day and past it; zeitgeber_correction (B) over phases within a cycle, at and around ±half a period, a
+    period and more apart, cumulative hours, and the period's and rate's edges; the serde codecs and Debug of
+    ActivityPattern and CircadianClock (A)."""
+    m = g.Module("circadian")
+    rng = Rng(0x63697263)  # "circ"
+    cm = CircadianModel(T32)
+    tok, R, L = T32.tok, cm.R, cm.L
+    pats = enum_variants("circadian", "ActivityPattern")
+    if pats != ACTIVITY_PATTERNS:
+        raise SystemExit(f"gen: ActivityPattern's variants changed: {pats}")
+    if rs.struct_names(rs.module_src("circadian"), "CircadianClock") != CLOCK_FIELDS:
+        raise SystemExit("gen: CircadianClock's fields changed")
+
+    def ck_toks(ck):
+        k, period, offset, amp = ck
+        return [g.e("ActivityPattern", pats[k]), tok(period), tok(offset), tok(amp)]
+
+    for k in range(4):
+        m.row("circadian::CircadianClock::new", "A", [g.e("ActivityPattern", pats[k])], ck_toks(cm.new(k)))
+
+    edge_hours = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 24.0, 30.0, 48.0, 1000.0, 1e30, INF)]
+    day = [R(x / 4.0) for x in range(97)]
+    for k in range(4):
+        base = cm.new(k)
+        for hour in day + edge_hours:
+            m.row("circadian::CircadianClock::activity_level", "C", ck_toks(base) + [tok(hour)],
+                  [tok(cm.activity(base, hour))])
+    periods = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1.0, 12.42, 24.0, 30.0, 1e30, INF)]
+    offsets = [R(x) for x in (NAN, -6.0, 0.0, 3.0, 25.0)]
+    amps = [R(x) for x in (NAN, -1.0, 0.0, 0.3, 0.7, 1.0, 2.0)]
+    hours = [R(x) for x in (0.0, 3.0, 6.0, 9.5, 12.0, 18.0, 23.75, 100.0)]
+    i = 0
+    for k in range(4):
+        for period in periods:
+            for offset in offsets:
+                for amp in amps:
+                    i += 1
+                    hour = hours[i % len(hours)]
+                    ck = (k, period, offset, amp)
+                    m.row("circadian::CircadianClock::activity_level", "C", ck_toks(ck) + [tok(hour)],
+                          [tok(cm.activity(ck, hour))])
+    for _ in range(300):
+        ck = (rng.int(0, 3), R(rng.uniform(1.0, 48.0)), R(rng.uniform(-12.0, 12.0)), R(rng.unit()))
+        hour = R(rng.uniform(-24.0, 72.0))
+        m.row("circadian::CircadianClock::activity_level", "C", ck_toks(ck) + [tok(hour)], [tok(cm.activity(ck, hour))])
+
+    for k in range(4):
+        base = cm.new(k)
+        for hour in [R(x / 2.0) for x in range(49)] + edge_hours:
+            for rest in (0, 1):
+                m.row("circadian::CircadianClock::drive_modifier", "C", ck_toks(base) + [tok(hour), g.i(rest)],
+                      [tok(cm.drive(base, hour, rest))])
+    for _ in range(200):
+        ck = (rng.int(0, 3), R(rng.uniform(1.0, 48.0)), R(rng.uniform(-12.0, 12.0)), R(rng.uniform(-0.5, 1.5)))
+        hour, rest = R(rng.uniform(-24.0, 72.0)), rng.int(0, 1)
+        m.row("circadian::CircadianClock::drive_modifier", "C", ck_toks(ck) + [tok(hour), g.i(rest)],
+              [tok(cm.drive(ck, hour, rest))])
+
+    def z_row(cur, light, period, rate):
+        m.row("circadian::zeitgeber_correction", "B", [tok(cur), tok(light), tok(period), tok(rate)],
+              [tok(cm.zeitgeber(cur, light, period, rate))])
+
+    zperiods = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1.0, 24.0, 30.0, 3e38, INF)]
+    zrates = [R(x) for x in (NAN, -1.0, 0.0, 0.2, 1.0, 2.0)]
+    phases = [R(x) for x in (NAN, -INF, -30.0, -0.0, 0.0, 1.0, 2.0, 12.0, 23.0, 50.0, 1000.0, 1e30, INF)]
+    for i, period in enumerate(zperiods):
+        for j, cur in enumerate(phases):
+            for light in phases[(i + j) % 3::3]:
+                z_row(cur, light, period, zrates[(i + j) % len(zrates)])
+    for period in (R(24.0), R(30.0), R(1.0), R(7.0)):
+        half = R(period * 0.5)
+        for d in [half, -half, T32.next_down(half), T32.next_up(half), T32.next_down(-half), T32.next_up(-half),
+                  period, -period, R(period * 1.5), R(-period * 1.5), R(period * 2.5), R(period * 100.0)]:
+            for cur in (R(0.0), R(3.0), R(1000.0)):
+                z_row(cur, R(cur + d), period, R(1.0))
+    for _ in range(400):
+        period = R(rng.uniform(1.0, 48.0))
+        z_row(R(rng.uniform(0.0, period)), R(rng.uniform(0.0, period)), period, R(rng.unit()))
+    for _ in range(300):
+        z_row(R(rng.uniform(0.0, 100000.0)), R(rng.uniform(0.0, 100000.0)), R(24.0), R(rng.unit()))
+    for cur, light, period, rate in ((2.0, 0.0, 24.0, 0.2), (0.0, 2.0, 24.0, 0.2), (23.0, 1.0, 24.0, 1.0),
+                                     (0.0, 50.0, 24.0, 1.0), (50.0, 0.0, 24.0, 1.0), (1000.0, 1.0, 24.0, 1.0),
+                                     (0.0, 1.0, 0.0, 0.2)):
+        z_row(R(cur), R(light), R(period), R(rate))
+    for i in range(200):
+        z_row(R(3.0), R(i * R(0.73)), R(24.0), R(1.0))
+
+    # serde and Debug.
+    for n in pats:
+        m.row("circadian::ActivityPattern::to_json", "A", [g.e("ActivityPattern", n)], [g.s(f'"{n}"')])
+        m.row("circadian::ActivityPattern::debug", "A", [g.e("ActivityPattern", n)], [g.s(n)])
+    docs = [f'"{n}"'.encode() for n in pats] + [f'{{"{n}":null}}'.encode() for n in pats]
+    docs += [b'"diurnal"', b'"Arrhythmic"', b"0", b'{"Nocturnal":0}', b"null", b'["Crepuscular"]', b' "Cathemeral" ',
+             b'""']
+    for doc in docs:
+        try:
+            k = serde_unit(json_value(doc), pats)
+        except JsonRefused:
+            k = None
+        m.row("circadian::ActivityPattern::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else g.e("ActivityPattern", pats[k])])
+
+    def ck_doc(ck):
+        k, period, offset, amp = ck
+        return (f'{{"pattern":"{pats[k]}","period_hours":{rs.json_float(period, 32)},'
+                f'"phase_offset":{rs.json_float(offset, 32)},"amplitude":{rs.json_float(amp, 32)}}}')
+
+    seen = [cm.new(k) for k in range(4)] + [(0, NAN, INF, -0.0), (2, R(12.42), R(-3.5), F32_SUB), (1, R(1e30), 0.0, 2.0)]
+    seen += [(rng.int(0, 3), R(rng.uniform(1.0, 48.0)), R(rng.uniform(-12.0, 12.0)), R(rng.unit())) for _ in range(12)]
+    cdocs = []
+    for ck in seen:
+        m.row("circadian::CircadianClock::to_json", "A", ck_toks(ck), [g.s(ck_doc(ck))])
+        v = ("struct", "CircadianClock", [("pattern", ("unit", pats[ck[0]])), ("period_hours", ("f32", ck[1])),
+                                          ("phase_offset", ("f32", ck[2])), ("amplitude", ("f32", ck[3]))])
+        m.row("circadian::CircadianClock::debug", "A", ck_toks(ck),
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in ck[1:]):
+            cdocs.append(ck_doc(ck).encode())
+    cdocs += [b'{"amplitude":0.7,"phase_offset":0,"period_hours":24,"pattern":"Diurnal"}', b'["Nocturnal",24,0,0.7]',
+              b'["Nocturnal",24,0]', b'{"pattern":"Diurnal","period_hours":-24,"phase_offset":1e39,"amplitude":5}',
+              b'{"pattern":{"Crepuscular":null},"period_hours":24,"phase_offset":-0,"amplitude":0.7}',
+              b'{"pattern":"Lunar","period_hours":24,"phase_offset":0,"amplitude":0.7}',
+              b'{"pattern":"Diurnal","period_hours":null,"phase_offset":0,"amplitude":0.7}',
+              b'{"pattern":"Diurnal","period_hours":24,"phase_offset":0}',
+              b'{"pattern":"Diurnal","period_hours":24,"phase_offset":0,"amplitude":0.7,"x":1}', b"{}", b"null"]
+    for d in cdocs:
+        out = None
+        try:
+            nodes = serde_struct(json_value(d), CLOCK_FIELDS)
+        except JsonRefused:
+            nodes = None
+        if nodes is not None:
+            k = serde_unit(nodes[0], pats)
+            xs = [json_node_float(n, 32) for n in nodes[1:]]
+            if k is not None and None not in xs:
+                out = ck_toks((k, xs[0], xs[1], xs[2]))
+        m.row("circadian::CircadianClock::from_json", "A", [g.sb(d)], out or [g.err("Deserialize")])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -5236,7 +5463,8 @@ def holling_scenario(cm, a, h):
 # only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), then mood_from_contagion and
 # trust_from_cohesion (part 2, the latter over social's group_cohesion), then mood_from_territorial (part 6, over
 # territorial_response) and mood_from_signal (part 7); M4 adds stress_from_landscape (part 2, over perceived_risk) and
-# trait_seeds_from_genome (part 6, over the genome and crossover's offspring); each
+# trait_seeds_from_genome (part 6, over the genome and crossover's offspring); M5 adds alertness_from_activity (part 1,
+# over a clock's activity_level); each
 # part's rows appended after the earlier ones so those stay as they are; M4 and M5 add bhava's other shapes. A `bhava::flow::` row is bhava's call chain
 # through jantu: a jantu result fed to bhava's conversion, as bhava's documentation composes them.
 
@@ -5376,6 +5604,12 @@ def bh_trait_seeds_from_genome(genome):
             c(f32(expl * bh_l("0.9"))),
             c(f32(f32(bold * bh_l("0.6")) + f32(agg * bh_l("0.3")))),
             c(f32(f32(agg * bh_l("0.5")) + f32(bold * bh_l("0.3"))))]
+
+
+def bh_alertness_from_activity(a):
+    """`alertness_from_activity`: the activity clamped to [0, 1], then the smoothstep `a·a·(3 − 2·a)`."""
+    ac = rclamp(a, 0.0, 1.0)
+    return f32(f32(ac * ac) * f32(bh_l("3.0") - f32(bh_l("2.0") * ac)))
 
 
 def bh_trust_from_cohesion(c):
@@ -5598,6 +5832,20 @@ def bhava_rows():
         child = gnm.crossover(pa, pb, ms)
         m.row("bhava::flow::offspring_seeds", "B", gtoks(pa) + gtoks(pb) + [tok(x) for x in ms],
               gtoks(child) + [tok(x) for x in bh_trait_seeds_from_genome(child)])
+
+    # M5 part 1: alertness_from_activity, alone and fed a new clock's activity_level, as bhava documents (the flow rows
+    # class C: the clock's cosine).
+    acts = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0, 2.0, INF)]
+    acts += [T32.next_down(1.0), T32.next_up(0.0)] + [R(rng.unit()) for _ in range(20)]
+    for a in acts:
+        m.row("bhava::compat::alertness_from_activity", "B", [tok(a)], [tok(bh_alertness_from_activity(a))])
+    ccm = CircadianModel(T32)
+    for k in range(4):
+        clock = ccm.new(k)
+        for hour in [R(x / 2.0) for x in range(49)]:
+            act = ccm.activity(clock, hour)
+            m.row("bhava::flow::circadian_alertness", "C", [g.e("ActivityPattern", ACTIVITY_PATTERNS[k]), tok(hour)],
+                  [tok(act), tok(bh_alertness_from_activity(act))])
     return m
 
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
@@ -5609,7 +5857,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("foraging", foraging_rows), ("landscape", landscape_rows),
            ("gametheory", gametheory_rows), ("coevolution", coevolution_rows),
            ("mating", mating_rows), ("genetics", genetics_rows),
-           ("lifecycle", lifecycle_rows), ("bhava", bhava_rows)]
+           ("lifecycle", lifecycle_rows), ("circadian", circadian_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

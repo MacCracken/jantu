@@ -64,6 +64,9 @@ include "src/genetics_shared.cyr"
 include "src/genetics.cyr"
 include "src/lifecycle_shared.cyr"
 include "src/lifecycle.cyr"
+include "src/circadian_data.cyr"
+include "src/circadian_shared.cyr"
+include "src/circadian.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -1226,6 +1229,64 @@ fn bench_lifecycle(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `circadian` (rust-old/benches/benchmarks.rs `bench_circadian`), the same bodies: a diurnal
+# clock's activity_level(14.5) and drive_modifier(14.5, false); zeitgeber_correction(2, 0, 24, 0.2). A million calls
+# each, in batches of 1,000. Returns 0.
+fn bench_circadian(): i64 {
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var hour: f32 = f32_from(14.5);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("circadian/activity_level");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var a: f32 = jnt_circadian_clock_activity_level(&c, hour);
+            acc = acc + a;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var d = bench_new("circadian/drive_modifier");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(d);
+        var j = 0;
+        while (j < 1000) {
+            var m: f32 = jnt_circadian_clock_drive_modifier(&c, hour, 0);
+            acc = acc + m;
+            j = j + 1;
+        }
+        bench_batch_stop(d, 1000);
+        k = k + 1;
+    }
+    bench_report(d);
+    var cur: f32 = f32_from(2.0);
+    var light: f32 = f32_from(0.0);
+    var period: f32 = f32_from(24.0);
+    var rate: f32 = f32_from(0.2);
+    var z = bench_new("circadian/zeitgeber_correction");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(z);
+        var q = 0;
+        while (q < 1000) {
+            var zc: f32 = jnt_zeitgeber_correction(cur, light, period, rate);
+            acc = acc + zc;
+            q = q + 1;
+        }
+        bench_batch_stop(z, 1000);
+        k = k + 1;
+    }
+    bench_report(z);
+    if (acc == f32_from(-7.0)) { println("bench: unreachable"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1431,6 +1492,7 @@ fn main(): i64 {
     bench_mating();
     bench_genetics();
     bench_lifecycle();
+    bench_circadian();
     return 0;
 }
 

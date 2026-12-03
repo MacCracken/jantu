@@ -47,8 +47,29 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | The binary32 pow's fast path (probe P14: every x at jantu's exponents, 2³⁰ pairs) | done 2026-12-03 |
 | M4 exit part 1: the contest scenarios (hawk–dove, bourgeois, attrition, producer–scrounger), Kleiber, Zahavi | done 2026-12-03 |
 | M4 exit part 2: the foraging scenarios (optimal diet, the marginal value theorem, giving-up densities and the landscape of fear, Holling) | done 2026-12-03: **M4 complete** |
-| M5 part 1: circadian (ActivityPattern, CircadianClock, the activity curve on the correctly rounded `cos`, the zeitgeber's exact wrap) | next |
+| M5 part 1: circadian (ActivityPattern, CircadianClock, the activity curve on the correctly rounded `cos`, the zeitgeber's exact wrap), bhava's alertness shape | done 2026-12-03 |
+| M5 part 2: migration (its strategies, seasons, phases and navigation, the urge on the correctly rounded `sin`, the energy cost on `powf`) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M5 part 1, 2026-12-03** (port-parity.md §31):
+- **`src/circadian.cyr`** (the f32 tier), **`src/circadian_shared.cyr`** (ActivityPattern, its codec and Debug, the
+  clock's field names) and the generated **`src/circadian_data.cyr`** (`new`'s 24.0, 0.0 and 0.7): CircadianClock
+  (`new`, `activity_level` on the correctly rounded `cos` with Rust's f32 TAU and PI, `drive_modifier`) with its codec
+  and Debug, and `zeitgeber_correction` with 1.2.0's fast path and full reduction both (Rust's `%` as the exact
+  `_jnt_fmod`). No D11 change.
+- **Rows:** `circadian` has 4,870, all at 0 ulp: `activity_level` 2,416 and `drive_modifier` 688 (C),
+  `zeitgeber_correction` 1,671 (B, ±half a period and cumulative hours among them), the defaults and codecs (A).
+  bhava's `alertness_from_activity`: 232 rows appended (`bhava.tsv` 2,454, the earlier rows unchanged). The corpus is
+  169,017 rows on four targets.
+- **Tests:** `tests/circadian.tcyr`, 90 assertions: circadian.rs's fifteen tests and four doc tests, the curve's exact
+  peak and trough, the diurnal and nocturnal mirror, the zeitgeber at ±half and on cumulative hours, and the codecs;
+  its f64 twin passes. `tests/bhava.tcyr` gains bhava's two alertness tests and its doc example (92 assertions).
+- **Fuzz:** the clock's round trip asks only for finite numbers (an infinite one, as `1e39` reads, writes `null`), and
+  FitnessTraits' (M4 part 5) now asks the same, as the other as-written readers' do.
+- **Bookkeeping:** circadian has 16 of 16 items; the ledger has 315 of 363 tests ported.
+- **Bench** (load 5): `activity_level` 123–128 ns (Rust 2), `drive_modifier` 126–132 ns (Rust 5), each a correctly
+  rounded `cosf`, which has no fast path yet; `zeitgeber_correction` 18–19 ns (Rust 2).
+- **Gates:** `scripts/gates.sh` exits 0 in 503 s; coverage 405 of 408 functions (99%).
 
 **M4 exit part 2, 2026-12-03** (port-parity.md §30): port plan §6.2's foraging scenarios, as part 1's.
 - **foraging** (136 rows): optimal diet (MacArthur & Pianka; Charnov's prey model). The diet narrows from three prey
@@ -730,6 +751,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M5 part 1: `circadian` (ActivityPattern, CircadianClock with `activity_level` on the correctly rounded `cos` and
-`drive_modifier`, and `zeitgeber_correction`, whose fast path and full wrap use the exact `_jnt_fmod` for Rust's
-`rem_euclid`). Then migration and bridge, and the M5 exit.
+M5 part 2: `migration` (MigrationStrategy, Season, MigrationPhase and NavigationMethod, `migratory_urge` with its two
+peaks a year on the correctly rounded `sin`, `migration_energy_cost` on the correctly rounded `powf` at −0.3 (already
+scanned by P14), `season_from_day`). Then bridge, and the M5 exit.

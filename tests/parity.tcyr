@@ -83,6 +83,9 @@
 #   readers clamping, ADR 002 row 11);
 # - `lifecycle` rows (M4 part 7): src/lifecycle.cyr, the f32 tier: allometric_scale and the three Kleiber laws (class
 #   C, their `powf` at 0 ulp), and LifeStage's codec and Debug;
+# - `circadian` rows (M5 part 1): src/circadian.cyr, the f32 tier: CircadianClock's constructor, activity_level and
+#   drive_modifier (class C, on raw clocks; the rest drive an `i:` token), zeitgeber_correction, and the codecs and
+#   Debug of ActivityPattern and CircadianClock;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -143,6 +146,9 @@ include "src/genetics_shared.cyr"
 include "src/genetics.cyr"
 include "src/lifecycle_shared.cyr"
 include "src/lifecycle.cyr"
+include "src/circadian_data.cyr"
+include "src/circadian_shared.cyr"
+include "src/circadian.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2736,6 +2742,88 @@ fn _par_lifecycle(fp, fl): i64 {
     return 0;
 }
 
+# ── circadian rows ──────────────────────────────────────────────────────────────────
+
+# Fills *p from the inputs k … k + 3: `e:` the pattern, `g:` the period, offset and amplitude. 1, or -1.
+fn _par_clock_in(p: *JntCircadianClock, k): i64 {
+    var pt = _par_variant_in(k, _JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT);
+    if (pt < 0) { return 0 - 1; }
+    var ph: f32 = _par_in(k + 1);
+    var po: f32 = _par_in(k + 2);
+    var am: f32 = _par_in(k + 3);
+    p.pattern = pt;
+    p.period_hours = ph;
+    p.phase_offset = po;
+    p.amplitude = am;
+    return 1;
+}
+
+# Appends the clock's pattern, period, offset and amplitude. 1, or -1.
+fn _par_got_clock(p: *JntCircadianClock): i64 {
+    var pn = _jnt_name_at(_JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT, p.pattern);
+    if (pn == 0) { return 0 - 1; }
+    _par_got_e(_par_variant_tok_of("ActivityPattern.", pn));
+    var ph: f32 = p.period_hours;
+    var po: f32 = p.phase_offset;
+    var am: f32 = p.amplitude;
+    _par_got_g(load32(&ph));
+    _par_got_g(load32(&po));
+    _par_got_g(load32(&am));
+    return 1;
+}
+
+# One `circadian` row (src/circadian.cyr, src/circadian_shared.cyr and src/circadian_data.cyr).
+fn _par_circadian(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var ck: JntCircadianClock;
+    if (_par_eq(fp, fl, "circadian::CircadianClock::new") == 1) {
+        var pt = _par_variant_in(0, _JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT);
+        if (pt < 0) { return 0 - 1; }
+        jnt_circadian_clock_new(&ck, pt);
+        return _par_got_clock(&ck);
+    }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_circadian_clock_from_json(np, load64(&lw), &ck);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        return _par_got_clock(&ck);
+    }
+    if (_par_eq(fp, fl, "circadian::zeitgeber_correction") == 1) {
+        var zc: f32 = _par_in(0);
+        var zl: f32 = _par_in(1);
+        var zp: f32 = _par_in(2);
+        var zr: f32 = _par_in(3);
+        _par_got_g(jnt_zeitgeber_correction(zc, zl, zp, zr));
+        return 1;
+    }
+    var r = _par_unit_enum(fp, fl, "circadian::ActivityPattern::", "ActivityPattern.", _JNT_ACTIVITY_PATTERN_NAMES,
+      JNT_ACTIVITY_PATTERN_COUNT, &jnt_activity_pattern_to_json, &jnt_activity_pattern_debug,
+      &jnt_activity_pattern_from_json);
+    if (r != 0) { return r; }
+    if (_par_clock_in(&ck, 0) != 1) { return 0 - 1; }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::activity_level") == 1) {
+        var hour: f32 = _par_in(4);
+        _par_got_g(jnt_circadian_clock_activity_level(&ck, hour));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::drive_modifier") == 1) {
+        var dh: f32 = _par_in(4);
+        _par_got_g(jnt_circadian_clock_drive_modifier(&ck, dh, _par_in(5)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::to_json") == 1) {
+        return _par_text(sb, jnt_circadian_clock_to_json(sb, &ck));
+    }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::debug") == 1) {
+        return _par_debug_both(&jnt_circadian_clock_debug, &ck);
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2802,6 +2890,22 @@ fn _par_bhava(fp, fl): i64 {
         var cs: BhTraitSeeds;
         _bh_trait_seeds_from_genome(&child, &cs);
         return _par_got_seeds(&cs);
+    }
+    if (_par_eq(fp, fl, "bhava::compat::alertness_from_activity") == 1) {
+        var aa: f32 = _par_in(0);
+        _par_got_g(_bh_alertness_from_activity(aa));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::flow::circadian_alertness") == 1) {
+        var cp = _par_variant_in(0, _JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT);
+        if (cp < 0) { return 0 - 1; }
+        var cl: JntCircadianClock;
+        jnt_circadian_clock_new(&cl, cp);
+        var chour: f32 = _par_in(1);
+        var cact: f32 = jnt_circadian_clock_activity_level(&cl, chour);
+        _par_got_g(load32(&cact));
+        _par_got_g(_bh_alertness_from_activity(cact));
+        return 1;
     }
     if (_par_eq(fp, fl, "bhava::flow::landscape_stress") == 1) {
         var lpd: f32 = _par_in(0);
@@ -3007,6 +3111,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "mating") == 1) { return _par_mating(fp, fl); }
     if (_par_eq(mp, ml, "genetics") == 1) { return _par_genetics(fp, fl); }
     if (_par_eq(mp, ml, "lifecycle") == 1) { return _par_lifecycle(fp, fl); }
+    if (_par_eq(mp, ml, "circadian") == 1) { return _par_circadian(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -3102,6 +3207,9 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "lifecycle::estimated_lifespan_years") == 1) { return 0; }
     if (_par_eq(fp, fl, "lifecycle::heart_rate_bpm") == 1) { return 0; }
     if (_par_eq(fp, fl, "lifecycle::scenario::kleiber") == 1) { return 0; }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::activity_level") == 1) { return 0; }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::drive_modifier") == 1) { return 0; }
+    if (_par_eq(fp, fl, "bhava::flow::circadian_alertness") == 1) { return 0; }
     return 0 - 1;
 }
 

@@ -1,0 +1,499 @@
+# jantu — src/circadian.cyr: Rust 1.2.0's circadian tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# circadian.rs's fifteen #[test]s and four doc tests run here as they are written. tests/golden/circadian.tsv pins
+# every function against the model at 0 ulp, the correctly rounded cosines among them. Beside them: the defaults, the
+# curve's exact peak and trough, the mirror of the diurnal and nocturnal curves, a NaN hour and a pattern that is no
+# variant, the zeitgeber at exactly half a period, on cumulative hours, and with NaN, infinite and out-of-range
+# arguments, and the codecs and Debug. (Comments here name no precision: the f64 transform rewrites the word in
+# comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/circadian_data.cyr"
+include "src/circadian_shared.cyr"
+include "src/circadian.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C strings a then b (b may be "").
+fn holds2(sb, a, b) {
+    var na = strlen(a);
+    var nb = strlen(b);
+    if (load64(sb + 8) != na + nb) { return 0; }
+    if (memeq(load64(sb), a, na) != 1) { return 0; }
+    return memeq(load64(sb) + na, b, nb);
+}
+
+# |a - b| < EPSILON (2^-23), the Rust tests' bound.
+fn close(a: f32, b: f32): i64 {
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < eps) { return 1; }
+    return 0;
+}
+
+# The activity of a new clock of pattern k at hour. Returns the bits.
+fn act(k, hour: f32): i64 {  # f32
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, k);
+    var a: f32 = jnt_circadian_clock_activity_level(&c, hour);
+    return a;
+}
+
+# A diurnal creature peaks at noon.
+# rust src/circadian.rs: diurnal_peak_at_noon
+fn diurnal_peak_at_noon() {
+    test_group("circadian: diurnal_peak_at_noon");
+    var noon: f32 = act(JNT_ACTIVITY_PATTERN_DIURNAL, f32_from(12.0));
+    var midnight: f32 = act(JNT_ACTIVITY_PATTERN_DIURNAL, f32_from(0.0));
+    assert(noon > midnight, "diurnal should peak at noon");
+    return 0;
+}
+
+# A nocturnal creature peaks at midnight.
+# rust src/circadian.rs: nocturnal_peak_at_midnight
+fn nocturnal_peak_at_midnight() {
+    test_group("circadian: nocturnal_peak_at_midnight");
+    var noon: f32 = act(JNT_ACTIVITY_PATTERN_NOCTURNAL, f32_from(12.0));
+    var midnight: f32 = act(JNT_ACTIVITY_PATTERN_NOCTURNAL, f32_from(0.0));
+    assert(midnight > noon, "nocturnal should peak at midnight");
+    return 0;
+}
+
+# A crepuscular creature peaks at dawn and dusk.
+# rust src/circadian.rs: crepuscular_peaks_at_dawn_and_dusk
+fn crepuscular_peaks_at_dawn_and_dusk() {
+    test_group("circadian: crepuscular_peaks_at_dawn_and_dusk");
+    var dawn: f32 = act(JNT_ACTIVITY_PATTERN_CREPUSCULAR, f32_from(6.0));
+    var noon: f32 = act(JNT_ACTIVITY_PATTERN_CREPUSCULAR, f32_from(12.0));
+    var dusk: f32 = act(JNT_ACTIVITY_PATTERN_CREPUSCULAR, f32_from(18.0));
+    assert(dawn > noon, "crepuscular should peak at dawn over noon");
+    assert(dusk > noon, "crepuscular should peak at dusk over noon");
+    return 0;
+}
+
+# A cathemeral creature is always at 1.
+# rust src/circadian.rs: cathemeral_always_one
+fn cathemeral_always_one() {
+    test_group("circadian: cathemeral_always_one");
+    var hours: f32[5];
+    hours[0] = f32_from(0.0);
+    hours[1] = f32_from(6.0);
+    hours[2] = f32_from(12.0);
+    hours[3] = f32_from(18.0);
+    hours[4] = f32_from(23.0);
+    var k = 0;
+    while (k < 5) {
+        var h: f32 = hours[k];
+        var a: f32 = act(JNT_ACTIVITY_PATTERN_CATHEMERAL, h);
+        assert(close(a, f32_from(1.0)), "cathemeral should always be 1.0");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Activity stays within [1 − amplitude, 1] over the day.
+# rust src/circadian.rs: activity_within_bounds
+fn activity_within_bounds() {
+    test_group("circadian: activity_within_bounds");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var amp: f32 = c.amplitude;
+    var lo: f32 = f32_from(1.0) - amp;
+    var lo_e: f32 = lo - eps;
+    var hi_e: f32 = f32_from(1.0) + eps;
+    var hour = 0;
+    while (hour < 24) {
+        var hf: f32 = _jnt_of_int(hour);
+        var level: f32 = jnt_circadian_clock_activity_level(&c, hf);
+        assert(level >= lo_e && level <= hi_e, "activity out of bounds");
+        hour = hour + 1;
+    }
+    return 0;
+}
+
+# The rest drive is higher when inactive.
+# rust src/circadian.rs: rest_drive_inverse_of_activity
+fn rest_drive_inverse_of_activity() {
+    test_group("circadian: rest_drive_inverse_of_activity");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var active_rest: f32 = jnt_circadian_clock_drive_modifier(&c, f32_from(12.0), 1);
+    var inactive_rest: f32 = jnt_circadian_clock_drive_modifier(&c, f32_from(0.0), 1);
+    assert(inactive_rest > active_rest, "rest drive should be higher when inactive");
+    return 0;
+}
+
+# The zeitgeber pulls the clock toward the light, both ways.
+# rust src/circadian.rs: zeitgeber_entrains_toward_light
+fn zeitgeber_entrains_toward_light() {
+    test_group("circadian: zeitgeber_entrains_toward_light");
+    var day: f32 = f32_from(24.0);
+    var rate: f32 = f32_from(0.2);
+    var correction: f32 = jnt_zeitgeber_correction(f32_from(2.0), f32_from(0.0), day, rate);
+    assert(correction < f32_from(0.0), "should pull phase backward toward light");
+    var correction2: f32 = jnt_zeitgeber_correction(f32_from(0.0), f32_from(2.0), day, rate);
+    assert(correction2 > f32_from(0.0), "should pull phase forward toward light");
+    return 0;
+}
+
+# The short way around the cycle: from 23 to 1 is 2 hours forward, not 22 back.
+# rust src/circadian.rs: zeitgeber_wraps_around_cycle
+fn zeitgeber_wraps_around_cycle() {
+    test_group("circadian: zeitgeber_wraps_around_cycle");
+    var correction: f32 = jnt_zeitgeber_correction(f32_from(23.0), f32_from(1.0), f32_from(24.0), f32_from(1.0));
+    assert(correction > f32_from(0.0) && correction < f32_from(5.0), "should take short path");
+    return 0;
+}
+
+# Cumulative hours wrap in full: 50 is 2 hours ahead of 0, 1000 is 16.
+# rust src/circadian.rs: zeitgeber_wraps_unnormalized_phases
+fn zeitgeber_wraps_unnormalized_phases() {
+    test_group("circadian: zeitgeber_wraps_unnormalized_phases");
+    var day: f32 = f32_from(24.0);
+    var one: f32 = f32_from(1.0);
+    var zero: f32 = f32_from(0.0);
+    var fifty: f32 = f32_from(50.0);
+    var c: f32 = jnt_zeitgeber_correction(zero, fifty, day, one);
+    var d1: f32 = c - f32_from(2.0);
+    var a1: f32 = _jnt_abs(d1);
+    assert(a1 < f32_from(0.0001), "expected +2h");
+    var c2: f32 = jnt_zeitgeber_correction(fifty, zero, day, one);
+    var d2: f32 = c2 + f32_from(2.0);
+    var a2: f32 = _jnt_abs(d2);
+    assert(a2 < f32_from(0.0001), "expected -2h");
+    var c3: f32 = jnt_zeitgeber_correction(f32_from(1000.0), one, day, one);
+    var d3: f32 = c3 - f32_from(9.0);
+    var a3: f32 = _jnt_abs(d3);
+    assert(a3 < f32_from(0.001), "expected +9h");
+    return 0;
+}
+
+# The correction never exceeds half a period.
+# rust src/circadian.rs: zeitgeber_correction_bounded_by_half_period
+fn zeitgeber_correction_bounded_by_half_period() {
+    test_group("circadian: zeitgeber_correction_bounded_by_half_period");
+    var step: f32 = f32_from(0.73);
+    var lo: f32 = f32_from(-12.0);
+    var hi: f32 = f32_from(12.0);
+    var i = 0;
+    var ok = 1;
+    while (i < 200) {
+        var fi: f32 = _jnt_of_int(i);
+        var light: f32 = fi * step;
+        var c: f32 = jnt_zeitgeber_correction(f32_from(3.0), light, f32_from(24.0), f32_from(1.0));
+        if (c < lo || c > hi) { ok = 0; }
+        i = i + 1;
+    }
+    assert_eq(ok, 1, "(-12.0..=12.0).contains(&c)");
+    return 0;
+}
+
+# A non-finite period is harmless: no correction, a flat curve.
+# rust src/circadian.rs: non_finite_period_safe
+fn non_finite_period_safe() {
+    test_group("circadian: non_finite_period_safe");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var half: f32 = f32_from(0.5);
+    var nan: f32 = zero / zero;
+    var inf: f32 = one / zero;
+    var a: f32 = jnt_zeitgeber_correction(zero, one, nan, half);
+    assert(a == zero, "assert_eq!(zeitgeber_correction(0.0, 1.0, f32::NAN, 0.5), 0.0)");
+    var b: f32 = jnt_zeitgeber_correction(zero, one, inf, half);
+    assert(b == zero, "assert_eq!(zeitgeber_correction(0.0, 1.0, f32::INFINITY, 0.5), 0.0)");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    c.period_hours = nan;
+    var l: f32 = jnt_circadian_clock_activity_level(&c, f32_from(12.0));
+    assert(l == one, "assert_eq!(clock.activity_level(12.0), 1.0)");
+    return 0;
+}
+
+# A 30-hour planet's noon is hour 15.
+# rust src/circadian.rs: custom_period
+fn custom_period() {
+    test_group("circadian: custom_period");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    c.period_hours = f32_from(30.0);
+    var peak: f32 = jnt_circadian_clock_activity_level(&c, f32_from(15.0));
+    var trough: f32 = jnt_circadian_clock_activity_level(&c, f32_from(0.0));
+    assert(peak > trough, "peak > trough");
+    return 0;
+}
+
+# A zero period is harmless.
+# rust src/circadian.rs: zero_period_safe
+fn zero_period_safe() {
+    test_group("circadian: zero_period_safe");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var zero: f32 = f32_from(0.0);
+    c.period_hours = zero;
+    var l: f32 = jnt_circadian_clock_activity_level(&c, f32_from(12.0));
+    assert(close(l, f32_from(1.0)), "(clock.activity_level(12.0) - 1.0).abs() < f32::EPSILON");
+    var z: f32 = jnt_zeitgeber_correction(zero, f32_from(1.0), zero, f32_from(0.2));
+    var az: f32 = _jnt_abs(z);
+    assert(az < f32_from(0.00000011920928955078125), "zeitgeber_correction(0.0, 1.0, 0.0, 0.2).abs() < EPSILON");
+    return 0;
+}
+
+# Every pattern, written by serde_json and read back, is the same variant.
+# rust src/circadian.rs: serde_roundtrip_activity_pattern
+fn serde_roundtrip_activity_pattern() {
+    test_group("circadian: serde_roundtrip_activity_pattern");
+    var k = 0;
+    while (k < JNT_ACTIVITY_PATTERN_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_activity_pattern_to_json(sb, k);
+        var t, v = jnt_activity_pattern_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(p, p2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A clock, written and read back, keeps its pattern, period and amplitude.
+# rust src/circadian.rs: serde_roundtrip_circadian_clock
+fn serde_roundtrip_circadian_clock() {
+    test_group("circadian: serde_roundtrip_circadian_clock");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_NOCTURNAL);
+    var sb = sbuf(512);
+    var n = jnt_circadian_clock_to_json(sb, &c);
+    var c2: JntCircadianClock;
+    var t, v = jnt_circadian_clock_from_json(load64(sb), n, &c2);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+    assert_eq(c2.pattern, c.pattern, "assert_eq!(clock.pattern, clock2.pattern)");
+    var p1: f32 = c.period_hours;
+    var p2: f32 = c2.period_hours;
+    assert(close(p1, p2), "(clock.period_hours - clock2.period_hours).abs() < f32::EPSILON");
+    var a1: f32 = c.amplitude;
+    var a2: f32 = c2.amplitude;
+    assert(close(a1, a2), "(clock.amplitude - clock2.amplitude).abs() < f32::EPSILON");
+    return 0;
+}
+
+# ActivityPattern's doc example.
+# rust src/circadian.rs: doc ActivityPattern
+fn doc_activity_pattern() {
+    test_group("circadian: the ActivityPattern doc example");
+    var pattern = JNT_ACTIVITY_PATTERN_NOCTURNAL;
+    assert(pattern != JNT_ACTIVITY_PATTERN_DIURNAL, "assert_ne!(pattern, ActivityPattern::Diurnal)");
+    return 0;
+}
+
+# CircadianClock's doc example.
+# rust src/circadian.rs: doc CircadianClock
+fn doc_circadian_clock() {
+    test_group("circadian: the CircadianClock doc example");
+    var noon: f32 = act(JNT_ACTIVITY_PATTERN_DIURNAL, f32_from(12.0));
+    var midnight: f32 = act(JNT_ACTIVITY_PATTERN_DIURNAL, f32_from(0.0));
+    assert(noon > midnight, "noon > midnight");
+    return 0;
+}
+
+# drive_modifier's doc example.
+# rust src/circadian.rs: doc CircadianClock::drive_modifier
+fn doc_drive_modifier() {
+    test_group("circadian: the drive_modifier doc example");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var rest_at_midnight: f32 = jnt_circadian_clock_drive_modifier(&c, f32_from(0.0), 1);
+    var rest_at_noon: f32 = jnt_circadian_clock_drive_modifier(&c, f32_from(12.0), 1);
+    assert(rest_at_midnight > rest_at_noon, "rest_at_midnight > rest_at_noon");
+    return 0;
+}
+
+# zeitgeber_correction's doc example.
+# rust src/circadian.rs: doc zeitgeber_correction
+fn doc_zeitgeber_correction() {
+    test_group("circadian: the zeitgeber_correction doc example");
+    var correction: f32 = jnt_zeitgeber_correction(f32_from(2.0), f32_from(0.0), f32_from(24.0), f32_from(0.2));
+    assert(correction < f32_from(0.0), "pulls phase backward toward light");
+    return 0;
+}
+
+# The defaults, the curve's exact peak (1 at noon) and trough (1 − 0.7 at midnight), the mirror of the diurnal and
+# nocturnal curves (their sum 2 − amplitude, within a few units in the last place), the rest drive at midnight (1 +
+# 0.7·0.7), a NaN hour (NaN), an amplitude of 0 (flat at 1) and a pattern that is no variant (1).
+fn clock_surface() {
+    test_group("circadian: the clock and its curve");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_CREPUSCULAR);
+    var p: f32 = c.period_hours;
+    var o: f32 = c.phase_offset;
+    var a: f32 = c.amplitude;
+    assert(p == f32_from(24.0) && o == f32_from(0.0) && a == f32_from(0.7), "24 hours, no offset, amplitude 0.7");
+    assert_eq(c.pattern, JNT_ACTIVITY_PATTERN_CREPUSCULAR, "the pattern as given");
+    var one: f32 = f32_from(1.0);
+    var noon: f32 = act(JNT_ACTIVITY_PATTERN_DIURNAL, f32_from(12.0));
+    var midnight: f32 = act(JNT_ACTIVITY_PATTERN_DIURNAL, f32_from(0.0));
+    var trough: f32 = one - f32_from(0.7);
+    assert(noon == one && midnight == trough, "a diurnal peak of 1 at noon, 1 − amplitude at midnight");
+    var mirror = 1;
+    var tol: f32 = f32_from(0.000001);
+    var want: f32 = f32_from(1.3);
+    var q = 0;
+    while (q <= 96) {
+        var qf: f32 = _jnt_of_int(q);
+        var hour: f32 = qf / f32_from(4.0);
+        var d: f32 = act(JNT_ACTIVITY_PATTERN_DIURNAL, hour);
+        var n: f32 = act(JNT_ACTIVITY_PATTERN_NOCTURNAL, hour);
+        var sum: f32 = d + n;
+        var off: f32 = sum - want;
+        var aoff: f32 = _jnt_abs(off);
+        if (aoff > tol) { mirror = 0; }
+        q = q + 1;
+    }
+    assert_eq(mirror, 1, "diurnal and nocturnal mirror each other: their sum is 2 − amplitude");
+    var d0: JntCircadianClock;
+    jnt_circadian_clock_new(&d0, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var rest: f32 = jnt_circadian_clock_drive_modifier(&d0, f32_from(0.0), 7);
+    var rd: f32 = rest - f32_from(1.49);
+    var ard: f32 = _jnt_abs(rd);
+    assert(ard < tol, "the rest drive at midnight: 1 + 0.7 · 0.7 (any nonzero flag)");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    var nh: f32 = jnt_circadian_clock_activity_level(&d0, nan);
+    assert_eq(_jnt_is_nan(nh), 1, "a NaN hour: NaN");
+    d0.amplitude = zero;
+    var flat: f32 = jnt_circadian_clock_activity_level(&d0, f32_from(3.0));
+    assert(flat == one, "an amplitude of 0: flat at 1");
+    d0.pattern = JNT_ACTIVITY_PATTERN_COUNT;
+    var other: f32 = jnt_circadian_clock_activity_level(&d0, f32_from(3.0));
+    assert(other == one, "a pattern that is no variant: 1");
+    return 0;
+}
+
+# The zeitgeber: a lead of exactly half a period wraps to −half (the range is [−half, half)), as do ±1.5 periods;
+# cumulative hours wrap exactly (0 → 50: +2; 50 → 0: −2; 1000 → 1: +9); a NaN phase, a NaN rate or an infinite phase
+# gives NaN; a rate of 2 clamps to 1 and of −1 to 0; a negative or zero period, 0.
+fn zeitgeber_surface() {
+    test_group("circadian: the zeitgeber");
+    var day: f32 = f32_from(24.0);
+    var one: f32 = f32_from(1.0);
+    var zero: f32 = f32_from(0.0);
+    var mh: f32 = f32_from(-12.0);
+    var a: f32 = jnt_zeitgeber_correction(zero, f32_from(12.0), day, one);
+    var b: f32 = jnt_zeitgeber_correction(zero, mh, day, one);
+    var c: f32 = jnt_zeitgeber_correction(zero, f32_from(36.0), day, one);
+    var d: f32 = jnt_zeitgeber_correction(zero, f32_from(-36.0), day, one);
+    assert(a == mh && b == mh && c == mh && d == mh, "half a period wraps to −half");
+    var e1: f32 = jnt_zeitgeber_correction(zero, f32_from(50.0), day, one);
+    var e2: f32 = jnt_zeitgeber_correction(f32_from(50.0), zero, day, one);
+    var e3: f32 = jnt_zeitgeber_correction(f32_from(1000.0), one, day, one);
+    assert(e1 == f32_from(2.0) && e2 == f32_from(-2.0) && e3 == f32_from(9.0), "cumulative hours, exactly");
+    var nan: f32 = zero / zero;
+    var inf: f32 = one / zero;
+    var n1: f32 = jnt_zeitgeber_correction(nan, one, day, one);
+    var n2: f32 = jnt_zeitgeber_correction(zero, one, day, nan);
+    var n3: f32 = jnt_zeitgeber_correction(zero, inf, day, one);
+    assert(_jnt_is_nan(n1) == 1 && _jnt_is_nan(n2) == 1 && _jnt_is_nan(n3) == 1, "a NaN or infinite input: NaN");
+    var two: f32 = f32_from(2.0);
+    var r2: f32 = jnt_zeitgeber_correction(zero, two, day, two);
+    var m1: f32 = -one;
+    var rm: f32 = jnt_zeitgeber_correction(zero, two, day, m1);
+    assert(r2 == two && rm == zero, "a rate of 2 clamps to 1, of −1 to 0");
+    var pn: f32 = jnt_zeitgeber_correction(zero, one, m1, one);
+    assert(pn == zero, "a negative period: 0");
+    return 0;
+}
+
+# The codecs and Debug: the clock's document and both Debug forms, a short buffer, its reader taking values as written
+# and refusing an unknown pattern with *out untouched, -1 for a pattern that is no variant; the pattern by name.
+fn codec_surface() {
+    test_group("circadian: the codecs and Debug");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var sb = sbuf(512);
+    jnt_circadian_clock_to_json(sb, &c);
+    var doc = "{\"pattern\":\"Diurnal\",\"period_hours\":24.0,\"phase_offset\":0.0,\"amplitude\":0.7}";
+    assert_eq(holds2(sb, doc, ""), 1, "the document");
+    sb = sbuf(512);
+    jnt_circadian_clock_debug(sb, &c, 0, 0);
+    var dd = "CircadianClock { pattern: Diurnal, period_hours: 24.0, phase_offset: 0.0, amplitude: 0.7 }";
+    assert_eq(holds2(sb, dd, ""), 1, "{:?}");
+    sb = sbuf(512);
+    jnt_circadian_clock_debug(sb, &c, 1, 0);
+    var da = "CircadianClock {\n    pattern: Diurnal,\n    period_hours: 24.0,\n";
+    assert_eq(holds2(sb, da, "    phase_offset: 0.0,\n    amplitude: 0.7,\n}"), 1, "{:#?}");
+    sb = sbuf(11);
+    assert_eq(jnt_circadian_clock_to_json(sb, &c), 76, "the whole length on a short buffer");
+    assert_eq(load64(sb + 8), 11, "cut at the room");
+    assert_eq(load8(&_t_buf + 11), 170, "nothing past it");
+    var wide = "[\"Nocturnal\",-24,1e39,5]";
+    var t, v = jnt_circadian_clock_from_json(wide, strlen(wide), &c);
+    var ph: f32 = c.period_hours;
+    var am: f32 = c.amplitude;
+    assert(is_err_result(t) == 0 && ph == f32_from(-24.0) && am == f32_from(5.0), "values read as written");
+    assert_eq(c.pattern, JNT_ACTIVITY_PATTERN_NOCTURNAL, "serde's array form");
+    var bad = "{\"pattern\":\"Lunar\",\"period_hours\":24,\"phase_offset\":0,\"amplitude\":0.7}";
+    var t2, v2 = jnt_circadian_clock_from_json(bad, strlen(bad), &c);
+    assert_eq(v2, JNT_ERR_DESERIALIZE, "an unknown pattern: Deserialize");
+    assert_eq(c.pattern, JNT_ACTIVITY_PATTERN_NOCTURNAL, "and the clock untouched");
+    c.pattern = 0 - 1;
+    sb = sbuf(512);
+    assert_eq(jnt_circadian_clock_to_json(sb, &c), 0 - 1, "a pattern that is no variant: -1");
+    assert_eq(jnt_circadian_clock_debug(sb, &c, 0, 0), 0 - 1, "for Debug too");
+    assert_eq(load64(sb + 8), 0, "and nothing written");
+    var t3, v3 = jnt_activity_pattern_from_json("{\"Crepuscular\":null}", 20);
+    assert_eq(v3, JNT_ACTIVITY_PATTERN_CREPUSCULAR, "ActivityPattern's map form");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    diurnal_peak_at_noon();
+    nocturnal_peak_at_midnight();
+    crepuscular_peaks_at_dawn_and_dusk();
+    cathemeral_always_one();
+    activity_within_bounds();
+    rest_drive_inverse_of_activity();
+    zeitgeber_entrains_toward_light();
+    zeitgeber_wraps_around_cycle();
+    zeitgeber_wraps_unnormalized_phases();
+    zeitgeber_correction_bounded_by_half_period();
+    non_finite_period_safe();
+    custom_period();
+    zero_period_safe();
+    serde_roundtrip_activity_pattern();
+    serde_roundtrip_circadian_clock();
+    doc_activity_pattern();
+    doc_circadian_clock();
+    doc_drive_modifier();
+    doc_zeitgeber_correction();
+    clock_surface();
+    zeitgeber_surface();
+    codec_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

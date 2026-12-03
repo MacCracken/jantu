@@ -2,7 +2,8 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
-# memory, hierarchy positions, contagion, cohesion, territorial responses, signals, the landscape's risk and genomes are
+# memory, hierarchy positions, contagion, cohesion, territorial responses, signals, the landscape's risk, genomes and
+# circadian activity are
 # transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own
 # tests and doc examples of those conversions run on the port, as bhava wrote them, to show its calls carry over (port
 # plan §6.2, consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them
@@ -44,6 +45,9 @@ include "src/landscape.cyr"
 include "src/genetics_data.cyr"
 include "src/genetics_shared.cyr"
 include "src/genetics.cyr"
+include "src/circadian_data.cyr"
+include "src/circadian_shared.cyr"
+include "src/circadian.cyr"
 include "tests/bhava_compat.cyr"
 
 # Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
@@ -774,6 +778,49 @@ fn doc_trait_seeds_from_genome() {
     return 0;
 }
 
+# A diurnal creature is more alert at midday than at midnight.
+# bhava src/compat.rs: diurnal_midday_more_alert_than_midnight
+fn diurnal_midday_more_alert_than_midnight() {
+    test_group("bhava: diurnal_midday_more_alert_than_midnight");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var a12: f32 = jnt_circadian_clock_activity_level(&c, f32_from(12.0));
+    var a0: f32 = jnt_circadian_clock_activity_level(&c, f32_from(0.0));
+    var midday: f32 = _bh_alertness_from_activity(a12);
+    var midnight: f32 = _bh_alertness_from_activity(a0);
+    assert(midday > midnight, "midday > midnight");
+    return 0;
+}
+
+# The smoothstep keeps 0 and 1 fixed.
+# bhava src/compat.rs: alertness_smoothstep_bounds
+fn alertness_smoothstep_bounds() {
+    test_group("bhava: alertness_smoothstep_bounds");
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var lo: f32 = _bh_alertness_from_activity(f32_from(0.0));
+    var alo: f32 = _jnt_abs(lo);
+    assert(alo < eps, "(alertness_from_activity(0.0)).abs() < f32::EPSILON");
+    var hi: f32 = _bh_alertness_from_activity(f32_from(1.0));
+    var dhi: f32 = hi - f32_from(1.0);
+    var ahi: f32 = _jnt_abs(dhi);
+    assert(ahi < eps, "(alertness_from_activity(1.0) - 1.0).abs() < f32::EPSILON");
+    return 0;
+}
+
+# alertness_from_activity's doc example.
+# bhava src/compat.rs: doc alertness_from_activity
+fn doc_alertness_from_activity() {
+    test_group("bhava: the alertness_from_activity doc example");
+    var c: JntCircadianClock;
+    jnt_circadian_clock_new(&c, JNT_ACTIVITY_PATTERN_DIURNAL);
+    var a12: f32 = jnt_circadian_clock_activity_level(&c, f32_from(12.0));
+    var a0: f32 = jnt_circadian_clock_activity_level(&c, f32_from(0.0));
+    var midday: f32 = _bh_alertness_from_activity(a12);
+    var midnight: f32 = _bh_alertness_from_activity(a0);
+    assert(midday > midnight, "midday > midnight");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -829,6 +876,9 @@ fn main() {
     trait_seeds_bounded();
     serde_roundtrip_trait_seeds();
     doc_trait_seeds_from_genome();
+    diurnal_midday_more_alert_than_midnight();
+    alertness_smoothstep_bounds();
+    doc_alertness_from_activity();
     return assert_summary();
 }
 

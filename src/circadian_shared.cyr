@@ -1,0 +1,40 @@
+# circadian_shared.cyr — circadian.rs's precision-free part, shared by both tiers (ADR 005, as built): ActivityPattern,
+# with its JSON codec and Debug, and CircadianClock's field names. src/circadian.cyr (the f32 tier) and its generated
+# f64 twin both use them; scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]` defines
+# them once.
+
+# When a creature is active. Rust: `ActivityPattern`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntActivityPattern {
+    JNT_ACTIVITY_PATTERN_DIURNAL = 0;
+    JNT_ACTIVITY_PATTERN_NOCTURNAL = 1;
+    JNT_ACTIVITY_PATTERN_CREPUSCULAR = 2;
+    JNT_ACTIVITY_PATTERN_CATHEMERAL = 3;
+}
+
+# The number of ActivityPattern variants: every value is in 0 .. JNT_ACTIVITY_PATTERN_COUNT - 1.
+const JNT_ACTIVITY_PATTERN_COUNT = 4;
+
+# ActivityPattern's variants in declaration order, as serde and Debug name them.
+var _JNT_ACTIVITY_PATTERN_NAMES = "Diurnal\0Nocturnal\0Crepuscular\0Cathemeral\0";
+
+# CircadianClock's fields in declaration order, as serde and Debug name them.
+var _JNT_CIRCADIAN_CLOCK_FIELDS = "pattern\0period_hours\0phase_offset\0amplitude\0";
+
+# Appends the pattern k as serde_json writes it: its name in quotes (`"Nocturnal"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&p)`.
+fn jnt_activity_pattern_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT, k);
+}
+
+# Reads an ActivityPattern document, the n bytes at text (`"Crepuscular"`, or serde's map form
+# `{"Crepuscular":null}`): Ok(the variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY)
+# when its tree can't be had. Rust: `serde_json::from_slice::<ActivityPattern>(text)`.
+fn jnt_activity_pattern_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT);
+}
+
+# Appends the pattern k as Rust's derived Debug writes it: its name (`Nocturnal`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_activity_pattern_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT, k);
+}

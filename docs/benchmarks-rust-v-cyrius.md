@@ -497,3 +497,20 @@ pinned to core 5 (`math/expf` at 25 ns and memory's `reinforce` at 20–21 ns in
 kimiya's binary64 pow to its own correct rounding (to about 2⁻⁶³, with a degree-8 ln and Dekker's product), then the
 binary32 midpoint test. A binary32 answer needs far less: here 2⁻⁵⁰. What is left of each lifecycle law beyond the
 `powf` is its guard, a call and a multiplication.
+
+## M5 part 1: circadian (2026-12-03)
+
+1.2.0's criterion group `circadian`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned
+to core 5, at a load average of 5 (memory's `reinforce` at 21–22 ns and `math/expf` at 26–27 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `circadian/activity_level` (diurnal, 14.5) | 2 ns | 123–128 ns |
+| `circadian/drive_modifier` (diurnal, 14.5, active) | 5 ns | 126–132 ns |
+| `circadian/zeitgeber_correction` (2, 0, 24, 0.2) | 2 ns | 18–19 ns |
+
+**Findings.** `activity_level` is one correctly rounded `cosf` (109 ns by P9: kimiya's binary64 cos to its own
+correct rounding, then the binary32 midpoint test) and nine operations; `drive_modifier` is that and a call. `cosf`
+and `sinf` have no binary64 fast path yet; `expf`, `log1pf` and `powf` have one each, proven by P12, P13 and P14, and
+the same method with an exhaustive scan would serve them. `zeitgeber_correction` takes the fast path's one wrap at
+the bench's phases: a clamp and seven operations.

@@ -7,12 +7,12 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 296 ported; 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 315 ported; 32 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
 | `src/bridge.rs` | 11 | 0 | 0 | 0 | 0 | 11 (M5) |
-| `src/circadian.rs` | 15 | 4 | 0 | 0 | 0 | 19 (M5) |
+| `src/circadian.rs` | 15 | 4 | 19 | 0 | 0 | — |
 | `src/coevolution.rs` | 13 | 7 | 20 | 0 | 0 | — |
 | `src/contagion.rs` | 10 | 5 | 15 | 0 | 0 | — |
 | `src/error.rs` | 3 | 1 | 4 | 0 | 0 | — |
@@ -38,12 +38,31 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 6 | 0 | 0 | — |
-| **Total** | **258** | **105** | **296** | **0** | **0** | |
+| **Total** | **258** | **105** | **315** | **0** | **0** | |
 
 ## Where each is ported
 
 | Rust test | Cyrius test |
 |---|---|
+| `src/circadian.rs` `activity_within_bounds` | `tests/circadian.tcyr` `activity_within_bounds` |
+| `src/circadian.rs` `cathemeral_always_one` | `tests/circadian.tcyr` `cathemeral_always_one` |
+| `src/circadian.rs` `crepuscular_peaks_at_dawn_and_dusk` | `tests/circadian.tcyr` `crepuscular_peaks_at_dawn_and_dusk` |
+| `src/circadian.rs` `custom_period` | `tests/circadian.tcyr` `custom_period` |
+| `src/circadian.rs` `diurnal_peak_at_noon` | `tests/circadian.tcyr` `diurnal_peak_at_noon` |
+| `src/circadian.rs` `doc ActivityPattern` | `tests/circadian.tcyr` `doc_activity_pattern` |
+| `src/circadian.rs` `doc CircadianClock` | `tests/circadian.tcyr` `doc_circadian_clock` |
+| `src/circadian.rs` `doc CircadianClock::drive_modifier` | `tests/circadian.tcyr` `doc_drive_modifier` |
+| `src/circadian.rs` `doc zeitgeber_correction` | `tests/circadian.tcyr` `doc_zeitgeber_correction` |
+| `src/circadian.rs` `nocturnal_peak_at_midnight` | `tests/circadian.tcyr` `nocturnal_peak_at_midnight` |
+| `src/circadian.rs` `non_finite_period_safe` | `tests/circadian.tcyr` `non_finite_period_safe` |
+| `src/circadian.rs` `rest_drive_inverse_of_activity` | `tests/circadian.tcyr` `rest_drive_inverse_of_activity` |
+| `src/circadian.rs` `serde_roundtrip_activity_pattern` | `tests/circadian.tcyr` `serde_roundtrip_activity_pattern` |
+| `src/circadian.rs` `serde_roundtrip_circadian_clock` | `tests/circadian.tcyr` `serde_roundtrip_circadian_clock` |
+| `src/circadian.rs` `zeitgeber_correction_bounded_by_half_period` | `tests/circadian.tcyr` `zeitgeber_correction_bounded_by_half_period` |
+| `src/circadian.rs` `zeitgeber_entrains_toward_light` | `tests/circadian.tcyr` `zeitgeber_entrains_toward_light` |
+| `src/circadian.rs` `zeitgeber_wraps_around_cycle` | `tests/circadian.tcyr` `zeitgeber_wraps_around_cycle` |
+| `src/circadian.rs` `zeitgeber_wraps_unnormalized_phases` | `tests/circadian.tcyr` `zeitgeber_wraps_unnormalized_phases` |
+| `src/circadian.rs` `zero_period_safe` | `tests/circadian.tcyr` `zero_period_safe` |
 | `src/coevolution.rs` `doc ArmsRaceTrait` | `tests/coevolution.tcyr` `doc_arms_race_trait` |
 | `src/coevolution.rs` `doc EcologicalRole` | `tests/coevolution.tcyr` `doc_ecological_role` |
 | `src/coevolution.rs` `doc TraitMatchup` | `tests/coevolution.tcyr` `doc_trait_matchup` |

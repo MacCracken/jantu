@@ -86,4 +86,7 @@ modules = [
     "src/genetics.cyr",
     "src/lifecycle_shared.cyr",
     "src/lifecycle.cyr",
+    "src/circadian_data.cyr",
+    "src/circadian_shared.cyr",
+    "src/circadian.cyr",
 ]

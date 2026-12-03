@@ -2,14 +2,15 @@
 #
 # bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation, memory,
 # hierarchy positions, contagion pressure, group cohesion, territorial responses and signals into its mood model, the
-# landscape's perceived risk into its stress, and a behavioral genome into personality trait seeds. Port plan §2 item
+# landscape's perceived risk into its stress, a behavioral genome into personality trait seeds, and a circadian clock's
+# activity into alertness. Port plan §2 item
 # 10 and §6.2 pin those call shapes, as rasayan pinned sharira's: these are bhava's functions over jantu's Cyrius API,
 # in bhava's operation order, for tests/parity.tcyr (the `bhava` rows, whose model is gen.py's bhava section) and
 # tests/bhava.tcyr (bhava's own tests and doc examples of them). A Rust tuple return is two functions here.
 # mood_from_threat_response reads only the enum, which the survival rows pin. M3 part 1 adds dominance_from_rank, part
 # 2 mood_from_contagion and trust_from_cohesion, part 6 mood_from_territorial, part 7 mood_from_signal; M4 part 2 adds
 # stress_from_landscape, part 6 trait_seeds_from_genome (with TraitSeeds' serde codec, which bhava's round-trip test
-# takes); M5 adds bhava's other shapes. The including file includes jantu's modules first.
+# takes); M5 part 1 adds alertness_from_activity. The including file includes jantu's modules first.
 
 # bhava's Emotion variants, in declaration order (src/mood/types.rs).
 var _BH_EMOTION_NAMES = "Joy\0Arousal\0Dominance\0Trust\0Interest\0Frustration\0";
@@ -386,4 +387,15 @@ fn _bh_trait_seeds_to_json(sb, p: *BhTraitSeeds): i64 {
 # Reads seeds as bhava's serde derive reads them: Ok(0) with *out filled, or Err with *out untouched.
 fn _bh_trait_seeds_from_json(text, n, out: *BhTraitSeeds): Result {
     return _jnt_fields_from_json(text, n, out, 7, _BH_TRAIT_SEEDS_FIELDS);
+}
+
+# bhava's `alertness_from_activity`: the activity clamped to [0, 1], then the smoothstep a·a·(3 − 2·a), which keeps 0
+# and 1 fixed and softens the extremes. Returns the bits.
+fn _bh_alertness_from_activity(activity_level: f32): i64 {  # f32
+    var a: f32 = _jnt_clamp(activity_level, f32_from(0.0), f32_from(1.0));
+    var aa: f32 = a * a;
+    var two_a: f32 = f32_from(2.0) * a;
+    var rest: f32 = f32_from(3.0) - two_a;
+    var r: f32 = aa * rest;
+    return r;
 }

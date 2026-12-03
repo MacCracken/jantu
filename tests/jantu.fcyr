@@ -7,8 +7,8 @@
 # the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle), with a round trip on
-# what they take. The soorat builders' float inputs join at M6.
+# territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), with a
+# round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -65,6 +65,9 @@ include "src/genetics_shared.cyr"
 include "src/genetics.cyr"
 include "src/lifecycle_shared.cyr"
 include "src/lifecycle.cyr"
+include "src/circadian_data.cyr"
+include "src/circadian_shared.cyr"
+include "src/circadian.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -369,6 +372,7 @@ fn fuzz_modules(data, len) {
     fuzz_mating(data, len);
     fuzz_genetics(data, len);
     fuzz_lifecycle(data, len);
+    fuzz_circadian(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -983,10 +987,10 @@ fn fuzz_coevolution(data, len) {
     return 0;
 }
 
-# The input as a MatingSystem, a CourtshipPhase and FitnessTraits (traits read round-trip; a refusal leaves *out
-# untouched); then on its first 24 bytes, read as five traits and a ratio, with its next 8 bytes as the competition:
-# the attractiveness and the acceptance (each in [0, 1] or NaN), the display cost (in [0, 1] or NaN), the selection
-# pressure (at least 1, or NaN).
+# The input as a MatingSystem, a CourtshipPhase and FitnessTraits (traits read with finite numbers round-trip bit for
+# bit; a refusal leaves *out untouched); then on its first 24 bytes, read as five traits and a ratio, with its next 8
+# bytes as the competition: the attractiveness and the acceptance (each in [0, 1] or NaN), the display cost (in [0, 1]
+# or NaN), the selection pressure (at least 1, or NaN).
 fn fuzz_mating(data, len) {
     var ts, vs = jnt_mating_system_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_MATING_SYSTEM_COUNT)) { _fz_bad = _fz_bad + 1; }
@@ -1012,7 +1016,16 @@ fn fuzz_mating(data, len) {
         var w = jnt_fitness_traits_to_json(sb, &ft);
         var f2: JntFitnessTraits;
         var t2, v2 = jnt_fitness_traits_from_json(_fz_json_out, w, &f2);
-        if (is_err_result(t2) == 1 || memeq(&ft, &f2, sizeof(JntFitnessTraits)) == 0) { _fz_bad = _fz_bad + 1; }
+        var same = 0;
+        if (is_err_result(t2) == 0 && memeq(&ft, &f2, sizeof(JntFitnessTraits)) == 1) { same = 1; }
+        var finite = 1;
+        var fk = 0;
+        while (fk < 5) {
+            var fx: f32 = load32(&ft + 4 * fk) & 0xFFFFFFFF;
+            if (_jnt_is_finite(fx) == 0) { finite = 0; }
+            fk = fk + 1;
+        }
+        if (finite == 1 && same == 0) { _fz_bad = _fz_bad + 1; }
         var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
         var wd = jnt_fitness_traits_debug(sbd, &ft, fz_below(2), fz_below(3));
         if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
@@ -1134,6 +1147,78 @@ fn fuzz_lifecycle(data, len) {
     return 0;
 }
 
+# The input as an ActivityPattern and a CircadianClock (a clock read with finite numbers round-trips bit for bit: an
+# infinite one, as `1e39` reads, writes `null`, which serde refuses too; a refusal leaves *out untouched); then
+# on its first 16 bytes, a clock's period, offset and amplitude and an hour (with an amplitude in [0, 1] the activity
+# is within [1 − amplitude, 1], up to rounding, or NaN), and the zeitgeber on the same words (with a finite lead, a
+# finite positive period and a rate in [0, 1], the correction is within half a period, or within the period itself
+# where halving it rounds: a subnormal period).
+fn fuzz_circadian(data, len) {
+    var tp, vp = jnt_activity_pattern_from_json(data, len);
+    if (is_err_result(tp) == 0 && (vp < 0 || vp >= JNT_ACTIVITY_PATTERN_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var ck: JntCircadianClock;
+    jnt_circadian_clock_new(&ck, JNT_ACTIVITY_PATTERN_NOCTURNAL);
+    var t, v = jnt_circadian_clock_from_json(data, len, &ck);
+    if (is_err_result(t) == 1) {
+        var p0: f32 = ck.period_hours;
+        if (v != JNT_ERR_DESERIALIZE || ck.pattern != JNT_ACTIVITY_PATTERN_NOCTURNAL || p0 != f32_from(24.0)) {
+            _fz_bad = _fz_bad + 1;
+        }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (ck.pattern < 0 || ck.pattern >= JNT_ACTIVITY_PATTERN_COUNT) { _fz_bad = _fz_bad + 1; }
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_circadian_clock_to_json(sb, &ck);
+        var c2: JntCircadianClock;
+        var t2, v2 = jnt_circadian_clock_from_json(_fz_json_out, w, &c2);
+        var same = 0;
+        if (is_err_result(t2) == 0 && memeq(&ck, &c2, sizeof(JntCircadianClock)) == 1) { same = 1; }
+        var cp: f32 = ck.period_hours;
+        var co: f32 = ck.phase_offset;
+        var ca: f32 = ck.amplitude;
+        var finite = 0;
+        if (_jnt_is_finite(cp) == 1 && _jnt_is_finite(co) == 1 && _jnt_is_finite(ca) == 1) { finite = 1; }
+        if (finite == 1 && same == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_circadian_clock_debug(sbd, &ck, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var d: f32 = load32(data + 12) & 0xFFFFFFFF;
+        var zero: f32 = f32_from(0.0);
+        var one: f32 = f32_from(1.0);
+        var tol: f32 = f32_from(0.0000003);
+        var raw: JntCircadianClock;
+        raw.pattern = load8(data) & 3;
+        raw.period_hours = a;
+        raw.phase_offset = b;
+        raw.amplitude = c;
+        var act: f32 = jnt_circadian_clock_activity_level(&raw, d);
+        var bad = 0;
+        if (c >= zero && c <= one && _jnt_is_nan(act) == 0) {
+            var floor: f32 = one - c;
+            var lo: f32 = floor - tol;
+            var hi: f32 = one + tol;
+            if (act < lo || act > hi) { bad = 1; }
+        }
+        var z: f32 = jnt_zeitgeber_correction(a, b, c, d);
+        var lead: f32 = b - a;
+        if (_jnt_is_finite(lead) == 1 && _jnt_is_finite(c) == 1 && c > zero && d >= zero && d <= one) {
+            var half: f32 = c * f32_from(0.5);
+            var twice: f32 = half + half;
+            var bound: f32 = c;
+            if (twice == c) { bound = half; }
+            var az: f32 = _jnt_abs(z);
+            if (az > bound) { bad = 1; }
+        }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -1142,7 +1227,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 71;
+    var nseeds = 73;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -1215,6 +1300,8 @@ fn main() {
     store64(seeds + 544, "{\"aggression\":{\"genotype\":0.5,\"heritability\":0.4},\"boldness\":[0.5,0.35]}");
     store64(seeds + 552, "[[1.5,-0.5],[0.5,0.35],{\"genotype\":-0,\"heritability\":1e39},[0.5,0.45],[2,0.3]]");
     store64(seeds + 560, "{\"Deceased\":null}");
+    store64(seeds + 568, "{\"pattern\":\"Diurnal\",\"period_hours\":24.0,\"phase_offset\":0.0,\"amplitude\":0.7}");
+    store64(seeds + 576, "[{\"Crepuscular\":null},-24,1e39,0.5]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

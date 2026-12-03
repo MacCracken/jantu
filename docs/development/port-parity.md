@@ -1620,3 +1620,61 @@ Every row passed on the first run on the four targets. The suites gain `diet_sce
 - **Scenarios:** 910 rows over the two parts of the exit.
 
 The corpus is 163,915 rows.
+
+## 31. circadian (M5 part 1, 2026-12-03)
+
+`src/circadian.cyr`, the f32 tier, with `src/circadian_shared.cyr` (ActivityPattern, its codec and Debug, and
+CircadianClock's field names) and the generated `src/circadian_data.cyr` (`new`'s 24.0, 0.0 and 0.7). Its f64 twin and
+suite are generated, and the suite passes.
+
+**Transcribed in circadian.rs's operation order.**
+- **`activity_level`** returns 1 for a cathemeral clock, for a period that is not finite and positive, and for a
+  pattern that is no variant (1.2.0's `_` arm). Otherwise it takes phase = TAU·(hour − offset)/period and raw =
+  cos(phase − PI) (diurnal), its negation (nocturnal) or −cos(2·phase) (crepuscular), with the cosine correctly
+  rounded. It returns (1 − amplitude) + amplitude·(raw + 1)·0.5.
+  - TAU and PI are Rust's `core::f32::consts` (in the f64 tier, `core::f64::consts`): the tier's nearest 2π and π,
+    written as `f32_from` of their binary64 decimals. Narrowing gives 0x40C90FDB and 0x40490FDB, Rust's binary32
+    constants, and the f64 transform turns the same text into Rust's binary64 ones.
+- **`drive_modifier`** is the activity, or 1 + (1 − activity)·amplitude for the rest drive (Rust's bool, any nonzero
+  value).
+- **`zeitgeber_correction`** is 0 for a period that is not finite and positive. Otherwise it takes the light's lead
+  over the clock and wraps it once into [−half, half) when it is within a period of that range (the fast path). Past
+  that, it applies 1.2.0's full reduction rem_euclid(lead + half, period) − half: Rust's f32 `%` is C's fmod, here the
+  exact `_jnt_fmod` (UPSTREAM(L2)), and r + period follows when r is negative. The result is times the clamped rate.
+  - Both wraps are transcribed. The reduction rounds twice where the wrap rounds once, so they disagree often:
+    probe P2 found 5.9% of the fast path's cases in its mixed sample, and 23.6% of uniform in-range phase pairs
+    differ in binary32 (17.7% in binary64).
+
+No D11 change: CircadianClock is not among ADR 002 row 11's types, and its reader takes values as written. An
+infinite value (`1e39` reads as +inf, as in serde_json) therefore writes `null`, which no reader takes back: such a
+clock does not round-trip, in Rust either.
+
+| Rows (`tests/golden/circadian.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `CircadianClock::new`, each pattern | A | 4 |
+| `activity_level`: each pattern's new clock over the day in quarter hours and at 12 edges (NaN, ±inf, −1, ±0, the smallest subnormal, 24, 30, 48, 1000, 10³⁰); raw clocks (12 periods × 5 offsets × 7 amplitudes at their edges); 300 drawn | C | 2,416 |
+| `drive_modifier`: each pattern over the day in half hours and the edges, rest and active; 200 drawn | C | 688 |
+| `zeitgeber_correction`: 11 periods × 13 phases × a third of 13 (NaN, ±inf, cumulative hours to 10³⁰) at six rates; leads of exactly ±half a period and an ulp either side, ±1, ±1.5, 2.5 and 100 periods at four periods; 400 in-range pairs and 300 cumulative ones; the tests' | B | 1,671 |
+| ActivityPattern's and CircadianClock's codecs and Debug (the reader's 29 documents: field order, the array form and a short one, values as written, a negative period, `1e39`, an unknown pattern, a null or missing field, an unknown field) | A | 4 + 16 + 4, 19 + 19 + 29 |
+
+Every row passes at 0 ulp on the four targets.
+
+**bhava's circadian shape.** bhava's `alertness_from_activity` (in `tests/bhava_compat.cyr`) is the smoothstep a·a·(3 −
+2·a) of the clamped activity. It gets 36 rows alone and 196 `bhava::flow::circadian_alertness` rows (class C), each a
+new clock's activity at every half hour, fed to it. They are appended to `bhava.tsv` (2,454; the earlier rows
+unchanged). `tests/bhava.tcyr` runs bhava's two tests and its doc example.
+
+**Tests.** `tests/circadian.tcyr` has 90 assertions:
+- circadian.rs's fifteen tests and four doc tests as written;
+- the clock and its curve: the defaults; the curve's exact peak (1 at noon) and trough (1 − 0.7 at midnight); the
+  diurnal and nocturnal curves summing to 2 − amplitude within 10⁻⁶ all day; the rest drive at midnight (1.49); a NaN
+  hour; an amplitude of 0; a pattern that is no variant;
+- the zeitgeber: a lead of exactly ±half or ±1.5 periods wraps to −half; cumulative hours wrap exactly (+2, −2, +9);
+  NaN and infinite inputs give NaN; the rate clamps; a negative period gives 0;
+- the codecs.
+
+The fuzz harness reads every input as an ActivityPattern and a CircadianClock. A clock read with finite numbers
+round-trips bit for bit, and a refusal leaves it untouched. On the input's bits, the activity with an amplitude in
+[0, 1] stays within [1 − amplitude, 1] up to rounding. The zeitgeber's correction with a finite lead, a positive
+period and a rate in [0, 1] stays within half a period, or within the period where halving it rounds (a subnormal
+period).
