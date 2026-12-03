@@ -719,7 +719,8 @@ Confirm each at 6.7.18 before drafting, and link the existing issue or proposal 
   type writes its Debug by hand (D13). jantu adds its case: 53 derives in two tiers, and the f64 Debug form the
   vendored printer lacked.
 - **Struct-copy and inlining costs** (I/2026-11-02-memcpy-memset-byte-loops…, I/2026-11-11-inline-refuses-small-numeric-helpers):
-  add P9's numbers as an addendum.
+  add P9's numbers as an addendum. M4 added the hot paths' (2026-12-03): 6.7.18 refuses `#inline` on all four clamp
+  helpers; the clamps written in place halve `trait_pressure` and `crossover` (`docs/benchmarks-rust-v-cyrius.md`).
 - Anything P0–P11 find.
 
 `scripts/upstream_ledger.py --check` (pramana's) lists every `UPSTREAM(Ln)` stand-in and fails when a ledger row and the

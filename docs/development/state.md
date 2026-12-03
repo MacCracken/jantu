@@ -46,6 +46,14 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 7: lifecycle (LifeStage, Kleiber scaling on the correctly rounded `powf`), the last integration test | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
 
+**`#inline` and the clamp helpers, 2026-12-03** (`docs/benchmarks-rust-v-cyrius.md`), after part 6: cyrius 6.7.18
+refuses `#inline` on `_jnt_max` and `_jnt_min` (an `if`), `_jnt_clamp` (three parameters) and `_jnt_clamp01` (over 32
+tokens), each with a warning. A branch-free max and min that `#inline` takes gives the same bits (every suite and all
+160,048 rows pass) but no net gain in interleaved pinned rounds (`war_of_attrition_duration` 18 → 15 ns,
+`producer_payoff` 30–31 → 33–34 ns), so it is not kept. Clamps written in place give the same bits and halve
+`trait_pressure` (25 → 14–15 ns) and `crossover` (146 → 64 ns); that waits on the cyrius issue, whose jantu addendum
+now carries these numbers. `src/` is unchanged.
+
 **M4 part 6, 2026-12-03** (port-parity.md §27, ADR 002 row 11 as built):
 - **`src/genetics.cyr`** (the f32 tier), **`src/genetics_shared.cyr`** (the field names) and the generated
   **`src/genetics_data.cyr`** (default_genome's ten literals, each nested `HeritableTrait::new(g, h)` expanded by

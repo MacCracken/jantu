@@ -411,3 +411,55 @@ slice read and five operations: fifteen calls to `_jnt_clamp` among twenty-five.
 values and makes five `phenotype` calls (two clamps each) and a last clamp. Rust inlines all of them. This is the
 question part 4 recorded for `src/mathx.cyr`'s `_jnt_clamp`, `_jnt_max` and `_jnt_min` (not `#inline`), now the
 largest share of these two rows; it is to be measured over every module's benches at once.
+
+## `#inline` and the clamp helpers (2026-12-03, between M4's parts)
+
+Parts 4 to 6 found most of several rows' cost in calls to `src/mathx.cyr`'s NaN-semantic helpers (`_jnt_clamp`,
+`_jnt_max`, `_jnt_min`, `_jnt_clamp01` and their `_jnt64_` twins), which Rust inlines. This measured what `#inline`
+can do for them at the pin (cyrius 6.7.18). Nothing was kept: `src/` is unchanged.
+
+**What `#inline` takes.** A probe of the four as written, each marked `#inline`, compiles with four refusals, each a
+warning (so the suites would no longer be warning-free):
+
+| Helper | 6.7.18's refusal |
+|---|---|
+| `_jnt_max`, `_jnt_min` | `body has control flow or a var declaration` |
+| `_jnt_clamp` | `fn takes more than 2 parameters` |
+| `_jnt_clamp01` | `body exceeds 32 tokens` |
+
+This is the open cyrius issue `2026-11-11-inline-refuses-small-numeric-helpers` (jantu's addendum is in
+`docs/development/issues/`). max and min have two parameters, so they can take a branch-free form that `#inline`
+accepts: `b ^ ((a ^ b) & (0 - ((b != b) | (a > b))))`, a selected on the bit patterns when b is NaN or a > b. It
+gives the same bits as the `if` form on every pair of 10 special binary32 values and 12 special binary64 values (NaN
+payloads, ±0, ±inf, subnormals, the largest finite), and every suite, the parity corpus included, passed with it.
+
+**max and min inlined: no net gain.** Three rounds of each variant, interleaved (the committed `src/mathx.cyr`, then
+the branch-free one, three times), pinned to core 5 at a load average of 4–6. Rows that moved beyond the spread:
+
+| Row | Calls | `#inline` branch-free |
+|---|---|---|
+| `gametheory/war_of_attrition_duration` (calls min) | 18 ns | 15 ns |
+| `instinct/drive_level_new` (clamp01, so max and min) | 12 ns | 10 ns |
+| `genetics/crossover` | 145–149 ns | 142–144 ns |
+| `gametheory/producer_payoff` (calls max) | 30–31 ns | 33–34 ns |
+| `contagion/aggregate_pressure_20` | 107–109 ns | 111–112 ns |
+| `genetics/genome_fitness` | 116–117 ns | 118 ns |
+| `landscape/group_dilution` (calls neither) | 20–21 ns | 26–27 ns |
+
+Every other row stayed within its spread. max and min are 21 of 118 call sites; the gains are a few nanoseconds where
+they are called, matched by losses elsewhere (some, like `group_dilution`'s, from code placement alone). Not kept.
+
+**What inlining the clamps would buy.** A probe copy of two library functions with every clamp (and max, and in
+crossover `inherit_trait` and `HeritableTrait::new`) written in place as Rust's two `if`s, against the library's
+calls, in one binary, two rounds each; the same bits on the bench inputs:
+
+| Row | Calls (the library) | Written in place |
+|---|---|---|
+| `coevolution/trait_pressure` (0.5, 0.8, 0.7) | 25 ns | 14–15 ns |
+| `genetics/crossover` (default, default, [0.01; 5]) | 145–147 ns | 64–65 ns |
+
+**Findings.** The saving is in `_jnt_clamp` (97 of 118 sites) and in the small functions built on it, none of which
+6.7.18's `#inline` takes: three parameters, a pointer parameter, an `if` or a local each refuses. Writing them out by
+hand at each site would duplicate Rust's clamp rule a hundred times, which the port keeps in one helper; it is not
+done. jantu's addendum to the cyrius issue now carries these numbers. When `#inline` accepts a three-parameter body
+with two `if`s, marking `_jnt_clamp` (and `_jnt_clamp01`) is the change to measure again.
