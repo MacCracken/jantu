@@ -700,7 +700,19 @@ Confirm each at 6.7.18 before drafting, and link the existing issue or proposal 
   Grapheme_Extend char, and `lib/unicode` has the general category but not that property. `src/ucd.cyr` holds the 49
   ranges outside Mn and Me, generated from a committed extract of Unicode 17.0.0's DerivedCoreProperties.txt
   (`UPSTREAM(L8)`). jantu joins mastishk's draft as a second user.
-- **`vec` keeps its outgrown buffer and aborts** (rasayan's addendum), which bears on D8's soorat buffers.
+- **L9: the f64 parse cuts an exponent past six digits** (M1 part 3; cyrius
+  I/2026-11-17-f64-parse-drops-exponent-digits-past-six). `"0."`, 999,700 zeros and `"1e1000000"` is exactly 1e299 and
+  reads as 0.0. The pre-pass rewrites such a number with a small exponent (pramana's `_pmn_json_big_exp`, its L16, as
+  `_jnt_json_big_exp`). jantu has nothing to add to the issue.
+- **L10: no decimal → binary32 parse, and bayan keeps no number's text** (M1 part 3; cyrius
+  I/2026-11-12-no-f32-decimal-parse, bayan I/2026-11-12-json-tree-number-keeps-no-source-text). The f32 reader narrows
+  bayan's binary64 and, where that is exactly a binary32 midpoint, compares the number's text with it exactly, finding
+  the text by the number's place in the document (pravash's `_pv_jr_f32`, its L15). jantu adds itself as a second user
+  with its numbers (`docs/development/issues/`).
+- **L11: `vec` keeps its outgrown buffer and aborts** (rasayan's addendum, cyrius
+  I/2026-11-11-vec-keeps-outgrown-buffer-and-aborts). `vec_push_a` ends the process when a vec would double past
+  `VEC_CAP_MAX`, so `_jnt_json_open` refuses a document whose arrays could (pramana's guard, its L13, with its 2.0.1
+  fix). soorat's buffers are freelist-owned (D8) and never meet it.
 - **Struct-copy and inlining costs** (I/2026-11-02-memcpy-memset-byte-loops…, I/2026-11-11-inline-refuses-small-numeric-helpers):
   add P9's numbers as an addendum.
 - Anything P0–P11 find.
@@ -751,7 +763,7 @@ code disagree.
 | Milestone | Status | Golden rows | Rust tests ported | Bench twins | Notes |
 |---|---|---|---|---|---|
 | M0 Prep + scaffold + tooling + probes | part 1 done 2026-12-02 (steps 0–3: freeze checks, `cyrius port`, repairs, ADRs 001–005, manifest; `cyrius audit` clean). Part 2 done 2026-12-02 in bites 2a–2c (steps 4–7): the math check (p0, 108 lines byte-identical to mastishk's); `golden.py` with the `g:` token, `mpfr_ref.py` at 24 and 53 bits, `rustsrc.py`, `gen.py`, digests; `src/mathx.cyr` (both tiers); `vendor_crmath.py` (kimiya's exp/pow/sin/cos and the accurate-path internals, pramana's log1p) and `src/crf32.cyr` (binary32 by narrowing with the midpoint tie-break; f64 wrappers); `src/constants.cyr`; the harness with binary32 ulps; `gen_f64.py` (self-test, `--check`); `[lib]` and `dist/jantu.cyr`; CI's reference steps. Part 3 done 2026-12-02 in bites 3a–3e (steps 8–10): `scripts/gates.sh`; `cr_verify.py`; the probes P0–P11 (`scripts/probes/run.sh`, port-parity.md §4); P3's exhaustive midpoint scan (`f32_midpoints.tsv`, the golden `midpoints` module); P6's tables in ADR 005; `src/fmtf.cyr` (`vendor_fmtf.py`); 11 upstream drafts (`docs/development/issues/`) | constants 17, math 13,430 (A 6,690 · B 442 · C 6,298, both tiers), midpoints 32 (C): **13,479 ok** on x86_64 ELF, `--bounds`, PE and aarch64, one summary line on all four | — | — | crates.io reverse dependencies: bhava, kiran. No float literal double-rounds (D9). P2: the zeitgeber's fast path is load-bearing (5.9%). P7: four bayan gaps, read through pramana's pre-pass (L7). P10: bare metal takes the math core and the pure functions |
-| M1 Foundation | part 1 done 2026-12-02: `src/error.cyr` (the codes, `JntError` with its Display and Debug, a str's Debug), `src/ucd.cyr` (L8), `tests/error.tcyr`, `tests/math.tcyr`, `surface_parity.py`, `rust_test_ledger.py` (doc tests included), the error benches and the benchmark record. Part 2 done 2026-12-02: `src/logging.cyr` (`JANTU_LOG`, init once, `JNT_ERR_ALREADY_INITIALIZED`), `logging_xcheck.py`, `tests/logging.tcyr`, the fuzz harness. Part 3 (JSON) next | error 711, logging 140 (A): **14,330 ok** on x86_64 ELF, `--bounds`, PE and aarch64 | 8 of 9 (6 unit, 2 doc); `serde_roundtrip_jantu_error` at part 3 | — (no Rust bench; 5 Cyrius-only rows) | `JantuError` ports as a value with its text (ADR 002 row 2). `jantu=<level>` sets nothing the host sees, as in Rust (row 13); the 59 read forms match Rust's filter |
+| M1 Foundation | part 1 done 2026-12-02: `src/error.cyr` (the codes, `JntError` with its Display and Debug, a str's Debug), `src/ucd.cyr` (L8), `tests/error.tcyr`, `tests/math.tcyr`, `surface_parity.py`, `rust_test_ledger.py` (doc tests included), the error benches and the benchmark record. Part 2 done 2026-12-02: `src/logging.cyr` (`JANTU_LOG`, init once, `JNT_ERR_ALREADY_INITIALIZED`), `logging_xcheck.py`, `tests/logging.tcyr`, the fuzz harness. Part 3 done 2026-12-02: `src/json.cyr` (writers into caller buffers; the pre-pass, the document, serde's readers; the exact f32 read), `src/fmtf.cyr` in `[lib]`, `JantuError`'s codec, `json_xcheck.py`, `tests/json.tcyr`, the readers fuzzed, `gen_f64.py`'s shared names. Part 4 (Debug) next | error 1,101, logging 140, json 42,177 (A): **56,897 ok** on x86_64 ELF, `--bounds`, PE and aarch64 | 9 of 9 (7 unit, 2 doc) | — (no Rust bench; 12 Cyrius-only rows) | `JantuError` ports as a value with its text (ADR 002 row 2). `jantu=<level>` sets nothing the host sees, as in Rust (row 13); the 59 read forms match Rust's filter. The JSON models agree with 31,972 rows serde_json wrote and decided (port-parity §6); an f32 reads as the binary32 nearest its text, midpoints included (L10) |
 | M2 Drives and state | — | — | 0 of 79 (55 unit, 24 doc) | 0 of 13 | |
 | M3 Social and group | — | — | 0 of 89 (60 unit, 29 doc) | 0 of 14 | |
 | M4 Ecology and life history | — | — | 0 of 113 (74 unit, 39 doc) | 0 of 20 | |

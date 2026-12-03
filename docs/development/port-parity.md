@@ -399,3 +399,67 @@ The cross-check above confirms all 59.
 and `jnt_log_try_init` returns `Err(JNT_ERR_ALREADY_INITIALIZED)`. `tests/logging.tcyr` (75 assertions) holds
 logging.rs's test and doc test, every read and refused form by name, the level sakshi gets, and the refusal's one
 warning through sakshi's emit hook. The fuzz harness runs 50,000 values through the reader.
+
+## 6. JSON: serde_json's text, and serde's derive on read (M1 part 3, 2026-12-02)
+
+`src/json.cyr` holds the helpers every codec is built from, for both tiers, and `JantuError`'s codec (ADR 004, as
+built). `tests/golden/json.tsv` pins each helper against gen.py's model of serde_json 1.0.154; JantuError's codec rows
+are in `error.tsv`. All rows are class A, and all are ok on the four targets.
+
+| Rows | Count | What |
+|---|---|---|
+| `json::f32::to_json` | 10,212 | serde_json's text of binary32 values: the spec's 509 literals, specials and NaN payloads, the layout's edges (positional for decimal exponents −6 … 12), every binade's first value with its neighbours, the binary32 nearest every power of ten with its neighbours, integers about 2²⁴, seeded draws; both signs |
+| `json::f64::to_json` | 15,046 | The same choice in binary64, every binade included, and binary32 values widened |
+| `json::f32::from_json` | 9,071 | The texts 1.x writes for those values in both layouts; 157 binary32 midpoints, each as its shortest binary64 digits, exactly, just above, just below and past 800 digits, both signs; integers beside a midpoint and past 2⁶³ and 2⁶⁴; the range edges; malformed numbers |
+| `json::f64::from_json` | 7,453 | The same, in binary64 |
+| `json::u32` / `u64::from_json`, `u64::to_json`, `bool` | 98, 98, 9, 14 | The integer and bool forms serde_json takes and refuses |
+| `json::String::to_json` / `from_json` | 75, 101 | serde_json's escapes, U+2028, DEL, every C0 control, ill-formed UTF-8 (written as `from_utf8_lossy`); escapes, surrogate pairs, NUL, and refused strings |
+| `error::JantuError::to_json` / `from_json` | 180, 210 | Each variant over the text rows' payloads; read back, and refused shapes |
+
+**The reference for a float read** is the value nearest the number's decimal text, at the tier's precision (MPFR's
+correctly rounded conversion). bayan's tree holds the nearest binary64. In the f32 tier, narrowing that is the nearest
+binary32 except when the binary64 is exactly a binary32 midpoint: then the text decides, compared exactly with the
+midpoint (pravash's stand-in, `UPSTREAM(L10)`). 1.x's serde_json without `float_roundtrip` parses to binary64 and
+narrows, which misreads such a text; no text a 1.x writer produces is one (P7's 24,812). An integer converts once, as
+`as f32` does: an exact integer rounding, not through binary64, which would round twice past 2⁵³.
+
+**Against serde_json itself** (`scripts/oracle/json_xcheck.py`, in the gates and CI). No Rust runs, so the models are
+checked against what three sibling ports recorded from serde_json 1.0.154 and serde 1.0.229 when they still ran Rust:
+
+| Recorded by | Rows | Differences |
+|---|---|---|
+| selah 1.0.1 (tag): `f32::to_json`, `f64::to_json` | 5,418 + 6,612 | 0 |
+| rasayan 2.0.1: `to_string` of f64, String, u32, usize, `[f64; 5]`; `from_slice` of the same; `MembranePermeability` (an all-f64 struct) through jantu's struct model; Rust's Display of 9,262 f64s | 19,922 | 0, and 5 mapped |
+| pravash: its unit enums read (`"Name"`, `{"Name":null}`, refused shapes) through jantu's unit-variant model | 20 | 0 |
+
+The 5 mapped rows are bayan's gaps in a member serde's derive skips unread, where serde_json reads the document and
+bayan refuses it: a lone surrogate escape (1), a repeated key (1), nesting past 128 containers (3). Each is a filed
+bayan issue (§4.4); none appears in a document serde_json writes.
+
+**What the port does with 1.x's shapes** (§4.4's table, as read):
+
+| Document | serde_json 1.0.154 | The port |
+|---|---|---|
+| `[9223372036854775808]`, `[18446744073709551615]` (u64) | reads them | reads them: the pre-pass gives bayan the word (`UPSTREAM(L7)`) |
+| a raw control byte in a string | refuses | refuses (the pre-pass) |
+| `[1e400]`, `1.7976931348623159e308` | refuses ("number out of range") | refuses |
+| `[-0]` | −0.0 (a float; a u64 refuses) | the same |
+| `1e39` read as an f32 | +∞ (`as f32`) | +∞ |
+| `0.`, 999,700 zeros, `1e1000000` (exactly 1e299) | reads it | reads it (`UPSTREAM(L9)`: the stdlib's parse cuts an exponent past six digits) |
+| bytes that are not UTF-8 in an unread string | reads it (`from_slice`) | reads it; a read string or any struct key refuses |
+| a repeated key, a lone surrogate escape, nesting past 128, in an unread member | reads it | refuses (bayan; mapped above) |
+
+**Memory** (D8). A read holds memory only during its call. bayan's tree goes into a 4 KiB arena inside the document's
+own storage, on the caller's stack, which holds a `JantuError` or a struct of a few dozen fields. A larger tree goes
+into a freelist block of 24 times the rewritten text, doubling to 128 times, released at close; the rewritten text is a
+freelist block too. `tests/json.tcyr` reads a 2,000-number document and a `JantuError` 5,000 times each: the big tree
+takes a freelist block, the small one stays inline, and the global heap does not move. The document-size guard
+(`UPSTREAM(L11)`) refuses, with `JNT_ERR_OUT_OF_MEMORY`, a document whose arrays could outgrow `VEC_CAP_MAX`, where
+`vec_push_a` would end the process.
+
+**Writers** append to the caller's buffer (`jnt_sb_on`), never grow it, and return the whole length: a float goes
+through a 32-byte scratch builder on the stack, so fmtf's printer never meets a builder that could grow.
+`tests/json.tcyr` (139 assertions) checks each writer on a buffer too small, the pre-pass's rewrites, the struct and
+variant readers on §4.4's document shapes, a midpoint found by its place among numbers in a document full of strings
+with digits and escaped quotes, and the million-digit mantissa. The fuzz harness reads 50,000 inputs as documents:
+every number read writes back to text that reads to the same bits, and every `JantuError` read round-trips.

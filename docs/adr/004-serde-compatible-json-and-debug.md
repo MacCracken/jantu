@@ -44,6 +44,28 @@ the stdlib has no shortest printer.
   - If Cyrius's derive gains validation hooks, exact f32 text and fixes for its open bugs, the codecs can move to it,
     with these golden rows as the check.
 
+## As built (M1 part 3, 2026-12-02)
+
+`src/json.cyr` (shared by both tiers; port-parity.md §6):
+- **Writers** append serde_json's text to the caller's buffer (`jnt_sb_on`), never grow it, and return the whole
+  length, as the error writers do. Nothing allocates.
+- **Readers** take the document through pramana's pre-pass (`UPSTREAM(L7)`, with its long-exponent rewrite,
+  `UPSTREAM(L9)`) into bayan's tree. The tree lives in a 4 KiB arena inside the caller's document storage, or for a
+  larger one in a freelist block released at close: a read holds memory only during its call (D8).
+- **Point 3, made exact.** The f32 reader gives the binary32 nearest the text in every case, not only for the texts
+  1.x writes. Where bayan's binary64 is exactly a binary32 midpoint, the text decides, compared exactly with it
+  (pravash's stand-in, `UPSTREAM(L10)`). An integer converts once, by integer rounding, as `as f32` does. A text past
+  binary64's range is refused; one past binary32's reads as ±∞, as 1.x's `as f32` gives it.
+- **JantuError's codec.** `jnt_error_to_json(sb, p)` writes `{"<Variant>":"<text>"}` and returns its length, or −1,
+  writing nothing, for a code JantuError has no variant for (`JNT_ERR_NONE`, the Cyrius-only codes). 1.x has no
+  document for those, as pramana's codec refuses them. `jnt_error_from_json(text, n, out, buf, cap)` decodes the text
+  into the caller's buffer and returns `Ok(its length)`. `Err(JNT_ERR_BUFFER_TOO_SMALL)` when it doesn't fit (cap = n
+  always does), `Err(JNT_ERR_DESERIALIZE)` for any shape serde refuses, and `Err(JNT_ERR_OUT_OF_MEMORY)` when the
+  tree can't be had.
+- **Where bayan refuses what serde_json reads**, in a member serde skips unread (a repeated key, a lone surrogate
+  escape, nesting past 128 containers), the document is refused. These are bayan issues, mapped in json_xcheck.py's
+  report; none occurs in a document serde_json writes.
+
 ## Alternatives considered
 
 - **`#derive(Serialize)`.** Rejected: no validation hook, f32 written widened, and open High-severity decoder bugs.

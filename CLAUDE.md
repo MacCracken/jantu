@@ -176,7 +176,10 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
     silently;
   - names are `jnt_` / `Jnt` / float `JNT_`; enum members, error codes and integer constants are shared `JNT_*`;
   - the transform also rewrites `f32` and `jnt_` inside comments and strings, so a comment that must stay true in
-    both tiers names no precision (P11).
+    both tiers names no precision (P11);
+  - a shared file's helper (`src/json.cyr`, `src/mathx.cyr`, `src/error.cyr`) keeps one name in both tiers unless it
+    depends on the precision: then it is a `_jnt_` / `_jnt64_` pair with the same base (`_jnt_jw_num` /
+    `_jnt64_jw_num`), and `gen_f64.py` renames a call to the twin.
 - **f32 hygiene.** An f32 left operand reads its right operand's low 32 bits: `x * 0.5` is 0 and only warns. Write
   `x * f32_from(0.5)` or use a typed f32. Never `const K: f32` (refused); use a typed global `var`.
 
@@ -234,6 +237,8 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
 - Never `alloc_reset`.
 - No struct of 8 bytes or less as a `Result` payload. No closures in `src/`, since a captured float is untyped.
 - Struct fields cannot be arrays. Use consecutive fields with an index helper.
+- A field's address cannot be taken (`&p.f` is refused). A reader that fills a field takes a typed local's address
+  (`var x: f32 = …; _jnt_jr_num(doc, v, &x); p.f = x;`).
 - An array of structs cannot be subscripted (`p[i].f` is refused). Step a typed pointer (`var e: *T = p + i;`, which
   advances `i · sizeof(T)`), or address a local `var a: T[N]` as `&a + i * sizeof(T)` (P4).
 - Structs pack with no padding: `{ f32; i64 }` is 12 bytes with the i64 at offset 4. Put 8-byte fields first.

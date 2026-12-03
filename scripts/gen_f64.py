@@ -19,7 +19,10 @@ rewrites it mechanically:
 | `_jnt_<helper>(`, `jnt_<fn>(`, `Jnt<Type>`     | `_jnt64_<helper>(`, `jnt64_<fn>(`, `Jnt64<Type>` |
 | a float constant `JNT_<NAME>` (src/constants.cyr) | `JNT64_<NAME>`                        |
 
-Enum members, error codes and integer constants are precision-free and stay `JNT_*`. A module that steps outside the
+Enum members, error codes and integer constants are precision-free and stay `JNT_*`. So are the shared files' helpers
+that have no `_jnt64_` / `jnt64_` twin there (`jnt_sb_on`, `jnt_error_name`, src/json.cyr's `_jnt_jw_key` and
+`_jnt_jr_struct`): they serve both tiers under one name, so a tier module's call of one keeps it. A shared helper with
+a twin (`_jnt_clamp` / `_jnt64_clamp`, `_jnt_jw_num` / `_jnt64_jw_num`) is renamed to the twin. A module that steps outside the
 conventions (bit operations on floats, `f32_to`, `load32` / `store32`, the vendored `_jnt_km_` / `_jnt_pmn_`
 internals, an f64 literal next to an f32) is refused with the line, so the transform never guesses; a function the
 rules cannot express goes in EXCEPTIONS with a hand-written f64 twin. src/f64/ is never edited by hand.
@@ -61,6 +64,25 @@ def float_constants(root):
         return set(re.findall(r"^var JNT_(\w+): f32 =", f.read(), re.M))
 
 
+def twin(name):
+    """The f64 tier's name for an f32-tier or shared `_jnt_` / `jnt_` name."""
+    if name.startswith("_jnt_"):
+        return "_jnt64_" + name[len("_jnt_"):]
+    return "jnt64_" + name[len("jnt_"):]
+
+
+def shared_names(root):
+    """The precision-free names of the SHARED files: every `_jnt_` / `jnt_` fn or global defined there whose f64 twin
+    is not. A tier module's use of one keeps its name in the f64 tier."""
+    names = set()
+    for name in SHARED:
+        path = os.path.join(root, "src", f"{name}.cyr")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                names |= set(re.findall(r"^(?:fn|var)\s+(_?jnt(?:64)?_\w+)", f.read(), re.M))
+    return {n for n in names if not n.startswith(("_jnt64_", "jnt64_")) and twin(n) not in names}
+
+
 def violations(text):
     """[(line number, what)] of every convention break in an f32-tier module (comments ignored)."""
     out = []
@@ -72,8 +94,13 @@ def violations(text):
     return out
 
 
-def transform(text, consts):
-    """The f64 twin of one f32-tier module's text (see the module docstring's table)."""
+def transform(text, consts, keep=frozenset()):
+    """The f64 twin of one f32-tier module's text (see the module docstring's table); the names in keep (shared_names)
+    stay as they are."""
+
+    def rename(m):
+        return m.group(0) if m.group(0) in keep else twin(m.group(0))
+
     out = []
     for line in text.split("\n"):
         code, sep, comment = line.partition("#")
@@ -82,13 +109,12 @@ def transform(text, consts):
             sep, comment = "", ""
         code = re.sub(r"\bf32_from\((-?\d[\d_]*\.\d[\d_]*)\)", r"\1", code)
         code = re.sub(r"\b_jnt_cr_(\w+?)f\(", r"_jnt64_cr_\1(", code)
-        code = re.sub(r"\b_jnt_", "_jnt64_", code)
-        code = re.sub(r"\bjnt_", "jnt64_", code)
+        code = re.sub(r"\b_?jnt_\w+", rename, code)
         code = re.sub(r"\bJnt([A-Z])", r"Jnt64\1", code)
         code = re.sub(r"\bJNT_(\w+)", lambda m: f"JNT64_{m.group(1)}" if m.group(1) in consts else m.group(0), code)
         code = re.sub(r"\bf32\b", "f64", code)
         comment = re.sub(r"\bf32\b", "f64", comment)
-        comment = re.sub(r"\bjnt_", "jnt64_", comment)
+        comment = re.sub(r"\bjnt_\w+", rename, comment)
         out.append((code + sep + comment).rstrip() if sep else code.rstrip())
     return "\n".join(out)
 
@@ -102,13 +128,14 @@ def tier_modules(root):
 def generate(root):
     """({path: text} of every generated file, [violations])."""
     consts = float_constants(root)
+    keep = shared_names(root)
     files, bad = {}, []
     for name in tier_modules(root):
         with open(os.path.join(root, "src", f"{name}.cyr"), encoding="utf-8") as f:
             text = f.read()
         for n, what in violations(text):
             bad.append(f"src/{name}.cyr:{n}: {what}")
-        files[os.path.join("src", "f64", f"{name}.cyr")] = HEADER.format(name=name) + transform(text, consts)
+        files[os.path.join("src", "f64", f"{name}.cyr")] = HEADER.format(name=name) + transform(text, consts, keep)
     return files, bad
 
 
@@ -136,6 +163,14 @@ fn jnt_stress_state_recover(p: *JntStressState, dt: f32) {
     var h: f32 = JNT_KIN_RELATEDNESS_HALF_SIBLING;
     var t = JNT_THREAT_RESPONSE_FIGHT;
     return 0;
+}
+
+# A codec line: `jnt_sb_on` and `_jnt_jw_key` serve both tiers; `_jnt_jw_num` has an f64 twin.
+fn jnt_stress_state_to_json(sb, p: *JntStressState): i64 {
+    var w = _jnt_jw_key(sb, "acute", 1);
+    var a: f32 = p.acute;
+    w = w + _jnt_jw_num(sb, a);
+    return w + strlen(jnt_error_name(JNT_ERR_NONE));
 }"""
 
 SAMPLE_F64 = """# stress.cyr — a sample f64-tier module.
@@ -162,11 +197,19 @@ fn jnt64_stress_state_recover(p: *Jnt64StressState, dt: f64) {
     var h: f64 = JNT64_KIN_RELATEDNESS_HALF_SIBLING;
     var t = JNT_THREAT_RESPONSE_FIGHT;
     return 0;
+}
+
+# A codec line: `jnt_sb_on` and `_jnt_jw_key` serve both tiers; `_jnt_jw_num` has an f64 twin.
+fn jnt64_stress_state_to_json(sb, p: *Jnt64StressState): i64 {
+    var w = _jnt_jw_key(sb, "acute", 1);
+    var a: f64 = p.acute;
+    w = w + _jnt64_jw_num(sb, a);
+    return w + strlen(jnt_error_name(JNT_ERR_NONE));
 }"""
 
 
 def self_test():
-    got = transform(SAMPLE_F32, {"KIN_RELATEDNESS_HALF_SIBLING"})
+    got = transform(SAMPLE_F32, {"KIN_RELATEDNESS_HALF_SIBLING"}, {"jnt_sb_on", "_jnt_jw_key", "jnt_error_name"})
     # The sample's first comment line names its tier; everything else must match exactly.
     if got != SAMPLE_F64:
         for n, (a, b) in enumerate(zip(got.split("\n"), SAMPLE_F64.split("\n")), 1):
@@ -179,6 +222,13 @@ def self_test():
     if not violations("fn f(x: f32): i64 { var b = load32(&x); return b & 0x7FFFFFFF; }"):
         print("gen_f64 --self-test: a bit operation on a float was not refused")
         return 1
+    keep = shared_names(ROOT)
+    if os.path.exists(os.path.join(ROOT, "src", "json.cyr")):
+        wrong = [n for n in ("_jnt_jw_key", "_jnt_jr_struct", "jnt_sb_on", "jnt_error_name") if n not in keep]
+        wrong += [n for n in ("_jnt_jw_num", "_jnt_jr_num", "_jnt_clamp", "_jnt_of_u64") if n in keep]
+        if wrong:
+            print(f"gen_f64 --self-test: the shared names are misread: {wrong}")
+            return 1
     print("gen_f64 --self-test: ok")
     return 0
 
@@ -197,7 +247,8 @@ def main():
             return 1
         name = os.path.splitext(os.path.basename(src))[0]
         with open(dst, "w", encoding="utf-8") as f:
-            f.write(HEADER.format(name=name).replace(f"src/{name}.cyr", src) + transform(text, float_constants(ROOT)))
+            f.write(HEADER.format(name=name).replace(f"src/{name}.cyr", src)
+                    + transform(text, float_constants(ROOT), shared_names(ROOT)))
         print(f"gen_f64: wrote {dst}")
         return 0
     files, bad = generate(ROOT)

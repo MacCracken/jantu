@@ -38,5 +38,7 @@ modules = [
     "src/mathx.cyr",
     "src/ucd.cyr",
     "src/error.cyr",
+    "src/fmtf.cyr",
+    "src/json.cyr",
     "src/logging.cyr",
 ]

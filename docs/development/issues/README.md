@@ -36,6 +36,12 @@ New issues:
 |---|---|---|---|
 | [unicode Grapheme_Extend](2026-12-02-unicode-has-no-grapheme-extend.addendum.md) | cyrius `docs/development/issues/2026-12-02-unicode-has-no-grapheme-extend.md` (mastishk's draft, to be filed first) | a second user of the property, through `JantuError`'s Debug and soorat's String fields; the category lookup at ~0.9 µs a char | L8 |
 
+## Drafted at M1 part 3 (2026-12-02), not yet filed
+
+| Draft | Target | What it adds | Ledger |
+|---|---|---|---|
+| [no f32 decimal parse](2026-11-12-no-f32-decimal-parse.addendum.md) | cyrius `docs/development/issues/2026-11-12-no-f32-decimal-parse.md` (and bayan's companion, `2026-11-12-json-tree-number-keeps-no-source-text.md`) | a second user, after pravash: every f32 field of 1.x's 53 serde types; 9,071 read rows against MPFR, 1,570 of them on and beside 157 binary32 midpoints; the midpoint step's cost | L10 |
+
 ## Checked and not drafted
 
 - **An array of structs cannot be subscripted** (`a[i].f`, P4). This is by design: the compiler's error names the
@@ -46,4 +52,7 @@ New issues:
 - **bayan's unicode tables warn, in an x86_64 kernel build, that their initializers run after the program** (P10).
   This is cyrius's archived kernel-global-init issue. jantu's readers are not kernel-bound.
 - **`vec` keeps its outgrown buffer and aborts** (rasayan's addendum). soorat's grids use the freelist (D8), and P5
-  shows 10⁴ build-and-drop cycles with no growth, so jantu has nothing to add.
+  shows 10⁴ build-and-drop cycles with no growth. The JSON readers carry pramana's document-size guard against the
+  abort (ledger L11, M1 part 3), which adds nothing new to the issue.
+- **The f64 parse cuts an exponent past six digits** (cyrius `2026-11-17-f64-parse-drops-exponent-digits-past-six`,
+  pramana's). The JSON pre-pass carries pramana's rewrite (ledger L9, M1 part 3); jantu has no new case to add.

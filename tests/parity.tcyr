@@ -26,7 +26,9 @@
 # - `error` rows (M1 part 1): src/error.cyr's message of each code (by Rust variant name), JantuError's Display and
 #   Debug text (`{:?}` and `{:#?}`) and a str's Debug text, class A;
 # - `logging` rows (M1 part 2): the level src/logging.cyr gives the host's events from JANTU_LOG (unset, read or
-#   refused), class A; a form the port refuses takes `warn` (ADR 002 row 13).
+#   refused), class A; a form the port refuses takes `warn` (ADR 002 row 13);
+# - `json` rows (M1 part 3): src/json.cyr's writers (serde_json's text of f32, f64, String, u64 and bool) and readers
+#   (each document's value, or Err(Deserialize)), and in `error`, JantuError's codec both ways, class A.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -36,6 +38,8 @@ include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
 include "src/logging.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -110,7 +114,33 @@ fn _par_error_code(p, n): i64 {
     return 0 - 1;
 }
 
-# One `error` row (src/error.cyr).
+# The `e:` token text `JantuError.<Variant>` of an error code, in fresh memory.
+fn _par_variant_tok(code): i64 {
+    var name = jnt_error_name(code);
+    var n = strlen(name);
+    var out = alloc(n + 12);
+    memcpy(out, "JantuError.", 11);
+    memcpy(out + 11, name, n);
+    store8(out + 11 + n, 0);
+    return out;
+}
+
+# One `error::JantuError::from_json` row: the document [p, p + n) read back, its variant and text, or the error.
+fn _par_error_from_json(p, n): i64 {
+    var tb = alloc(n + 1);
+    var out: JntError;
+    var t, v = jnt_error_from_json(p, n, &out, tb, n);
+    if (is_err_result(t) == 1) {
+        _par_got_err(v);
+        return 1;
+    }
+    if (v != out.len || out.text != tb) { return 0 - 1; }
+    _par_got_e(_par_variant_tok(out.code));
+    _par_got_text(out.text, out.len);
+    return 1;
+}
+
+# One `error` row (src/error.cyr; its JSON codec in src/json.cyr).
 fn _par_error(fp, fl): i64 {
     var lw[8];
     var hdr[24];
@@ -121,6 +151,7 @@ fn _par_error(fp, fl): i64 {
     if (_par_eq(fp, fl, "error::str::debug") == 1) {
         return _par_text(sb, _jnt_debug_str(sb, np, load64(&lw)));
     }
+    if (_par_eq(fp, fl, "error::JantuError::from_json") == 1) { return _par_error_from_json(np, load64(&lw)); }
     var code = _par_error_code(np, load64(&lw));
     if (code < 0) { return 0 - 1; }
     if (_par_eq(fp, fl, "error::JantuError::message") == 1) {
@@ -135,7 +166,80 @@ fn _par_error(fp, fl): i64 {
     if (_par_eq(fp, fl, "error::JantuError::display") == 1) { return _par_text(sb, jnt_error_display(sb, &e)); }
     if (_par_eq(fp, fl, "error::JantuError::debug") == 1) { return _par_text(sb, jnt_error_debug(sb, &e, 0)); }
     if (_par_eq(fp, fl, "error::JantuError::debug_alt") == 1) { return _par_text(sb, jnt_error_debug(sb, &e, 1)); }
+    if (_par_eq(fp, fl, "error::JantuError::to_json") == 1) { return _par_text(sb, jnt_error_to_json(sb, &e)); }
     return 0;
+}
+
+# ── json rows ───────────────────────────────────────────────────────────────────────
+
+# One reader row: opens the document in input 0 and reads its root with the reader the row names, appending the value
+# or the error. 0 when the row names no reader.
+fn _par_json_read(fp, fl): i64 {
+    var lw[8];
+    var dp = _par_in_bytes(0, &lw);
+    if (dp == 0) { return 0 - 1; }
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, dp, load64(&lw));
+    var root = _jnt_json_root(&doc);
+    var ok = 0;
+    var known = 1;
+    if (_par_eq(fp, fl, "json::f32::from_json") == 1) {
+        var x: f32 = f32_from(0.0);
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_num(&doc, root, &x); }
+        if (ok == 1) { _par_got_g(load32(&x)); }
+    } elif (_par_eq(fp, fl, "json::f64::from_json") == 1) {
+        var y: f64 = 0.0;
+        if (e == JNT_ERR_NONE) { ok = _jnt64_jr_num(&doc, root, &y); }
+        if (ok == 1) { _par_got_f(y); }
+    } elif (_par_eq(fp, fl, "json::u32::from_json") == 1 || _par_eq(fp, fl, "json::u64::from_json") == 1) {
+        var max = 0 - 1;
+        if (_par_eq(fp, fl, "json::u32::from_json") == 1) { max = 4294967295; }
+        var w[8];
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_uint(root, max, &w); }
+        if (ok == 1) { _par_got_i(load64(&w)); }
+    } elif (_par_eq(fp, fl, "json::bool::from_json") == 1) {
+        var bw[8];
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_bool(root, &bw); }
+        if (ok == 1) { _par_got_i(load64(&bw)); }
+    } elif (_par_eq(fp, fl, "json::String::from_json") == 1) {
+        var sp[8];
+        var sn[8];
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_str(root, &sp, &sn); }
+        if (ok == 1) { _par_got_text(load64(&sp), load64(&sn)); }
+    } else {
+        known = 0;
+    }
+    _jnt_json_close(&doc);
+    if (known == 0) { return 0; }
+    if (ok == 0) {
+        if (e == JNT_ERR_NONE) { e = JNT_ERR_DESERIALIZE; }
+        _par_got_err(e);
+    }
+    return 1;
+}
+
+# One `json` row (src/json.cyr): a writer's text, or a reader's value.
+fn _par_json(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "json::f32::to_json") == 1) {
+        var x: f32 = _par_in(0);
+        return _par_text(sb, _jnt_jw_num(sb, x));
+    }
+    if (_par_eq(fp, fl, "json::f64::to_json") == 1) {
+        var y: f64 = _par_in(0);
+        return _par_text(sb, _jnt64_jw_num(sb, y));
+    }
+    if (_par_eq(fp, fl, "json::u64::to_json") == 1) { return _par_text(sb, _jnt_jw_u64(sb, _par_in(0))); }
+    if (_par_eq(fp, fl, "json::bool::to_json") == 1) { return _par_text(sb, _jnt_jw_bool(sb, _par_in(0))); }
+    if (_par_eq(fp, fl, "json::String::to_json") == 1) {
+        var lw[8];
+        var p = _par_in_bytes(0, &lw);
+        if (p == 0) { return 0 - 1; }
+        return _par_text(sb, _jnt_jw_str(sb, p, load64(&lw)));
+    }
+    return _par_json_read(fp, fl);
 }
 
 # ── math rows ───────────────────────────────────────────────────────────────────────
@@ -241,6 +345,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "midpoints") == 1) { return _par_math32(fp, fl); }
     if (_par_eq(mp, ml, "error") == 1) { return _par_error(fp, fl); }
     if (_par_eq(mp, ml, "logging") == 1) { return _par_logging(fp, fl); }
+    if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }

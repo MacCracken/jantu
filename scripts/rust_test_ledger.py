@@ -43,7 +43,6 @@ MILESTONE = {
 }
 # Due tests a later part of their milestone ports, with that part (a stale entry is an error).
 LATER = {
-    ("src/error.rs", "serde_roundtrip_jantu_error"): "M1 part 3 (JantuError's JSON codec, src/json.cyr)",
 }
 TEST_FILES = ["tests/integration.rs"]
 MODULE_RE = re.compile(r"\b(" + "|".join(m.replace("/", "::") for m in MILESTONE) + r")::")

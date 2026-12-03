@@ -35,10 +35,27 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   applies `warn`. It comes with 140 `logging` rows and `scripts/oracle/logging_xcheck.py`, which checks them against
   Rust's filter through rasayan's measurement: the 59 read forms are identical for the host's events (port-parity.md
   §5). `tests/logging.tcyr` has 75 assertions, among them logging.rs's test and doc test.
-- **Fuzz**: `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG` and the text writers, under
-  `--poison --bounds`.
-- **Golden rows**: `error`, 711 rows (messages, Display, Debug, a str's Debug), checked against a Python model of
-  Rust's text. The corpus is 14,190 rows, all ok on four targets.
+- **json** (M1 part 3, `src/json.cyr`, shared by both tiers; ADR 004 as built, port-parity.md §6): the helpers every
+  type's codec is built from.
+  - **Writers** of serde_json's text (floats through `src/fmtf.cyr`, Strings, unsigned integers, bools, keys, unit
+    variants, arrays) append to the caller's buffer and return the whole length. They never allocate.
+  - **Readers** apply serde's derive rules to bayan's tree: structs in map and sequence form, unit and newtype
+    variants, Strings, unsigned integers, bools and fixed arrays. pramana's pre-pass closes bayan's gaps
+    (`UPSTREAM(L7)`, `UPSTREAM(L9)`). The tree lives in a 4 KiB arena in the caller's storage, or a freelist block
+    released at close, so a read keeps nothing.
+  - **An f32 reads as the binary32 nearest its text**, midpoints included (pravash's stand-in, `UPSTREAM(L10)`), and
+    an integer converts once, as `as f32` does.
+  - **`JantuError`'s codec**: `jnt_error_to_json` writes 1.x's externally tagged document, and `jnt_error_from_json`
+    reads one, decoding the text into the caller's buffer (`JNT_ERR_BUFFER_TOO_SMALL` when it doesn't fit).
+
+  It comes with 42,177 `json` rows and 390 codec rows in `error`. `scripts/oracle/json_xcheck.py` checks the models
+  against 31,972 rows serde_json wrote and decided for selah, rasayan and pravash: 0 differences, and 5 rows mapped to
+  bayan's known gaps in unread members. `tests/json.tcyr` has 139 assertions, and `tests/error.tcyr` gains error.rs's
+  `serde_roundtrip_jantu_error`.
+- **Fuzz**: `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG`, the text writers, the JSON readers and
+  `JantuError`'s codec, under `--poison --bounds`. Every number read writes back to text that reads to the same bits.
+- **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
+  Python model of Rust's text; `logging`, 140; `json`, 42,177. The corpus is 56,897 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.
@@ -78,7 +95,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **`scripts/oracle/cr_verify.py`** (after mastishk's): the vendored binary64 primitives against MPFR on three targets,
   with a tamper self-test.
 - **`src/fmtf.cyr`**: selah 1.0.1's shortest-digit printer (serde_json's f32 and f64 text, Rust's Display and Debug),
-  vendored by `scripts/vendor_fmtf.py` with `--check`. `[lib]` takes it with the JSON codecs at M1.
+  vendored by `scripts/vendor_fmtf.py` with `--check`. It joined `[lib]` with `src/json.cyr` at M1 part 3.
 - **Upstream drafts** (`docs/development/issues/`): addenda to nine open issues in ganita, cyrius and bayan, and two
   new cyrius requests (a WASM target; `f32` as a generic type argument).
 - **ADR 005** gains P6's stall and rate tables in both tiers. They also list the slow processes the plan's model had
@@ -96,7 +113,13 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   - `>>` is zero-fill and `>>>` arithmetic;
   - the f64 transform rewrites comments too.
 - **ADR 002 row 15** says what a bare-metal consumer can use (P10).
-- **The port plan** gains ledger row L7: bayan's tree gaps, read through pramana's pre-pass.
+- **The port plan** gains ledger row L7: bayan's tree gaps, read through pramana's pre-pass; and at M1 part 3 rows L9
+  (the f64 parse's long exponents), L10 (no binary32 decimal parse) and L11 (`vec`'s abort past `VEC_CAP_MAX`).
+- **Manifest** (M1 part 3): `src/fmtf.cyr` and `src/json.cyr` join `[lib]`; the bundle's sidecar names `vec`.
+- **`scripts/gen_f64.py`**: a shared file's helper with no `_jnt64_` twin (`_jnt_jw_key`, `jnt_sb_on`) keeps its name
+  in the f64 tier, and one with a twin (`_jnt_jw_num`) is renamed to it.
+- **`scripts/surface_parity.py` and `scripts/rust_test_ledger.py`** drop their M1 part 3 LATER entries: error has all
+  11 items, and 9 of 363 Rust tests are ported.
 
 ### Fixed
 - **`rustsrc.decimal_to`** took MPFR's success flag for its ternary value, so a decimal text could double-round on its

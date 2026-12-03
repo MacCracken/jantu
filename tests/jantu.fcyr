@@ -3,11 +3,19 @@
 # `cyrius fuzz --poison --bounds` runs it (port plan §7: every reader of untrusted input) over 50,000 seeded inputs: a
 # quarter random bytes, the rest mutations of seeds (mastishk's harness, rasayan's before it: xorshift64*, byte edits,
 # insertions, deletions, truncations, case flips). M1 part 2: JANTU_LOG, which comes from the environment, and the
-# text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). The
-# JSON readers join at M1 part 3, and the soorat builders' float inputs at M6.
+# text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
+# part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
+# a document. The soorat builders' float inputs join at M6.
 
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
 include "src/logging.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
@@ -136,12 +144,120 @@ fn fuzz_text(data, len) {
     return 0;
 }
 
+var _fz_json_read = 0;
+var _fz_json_num = 0;
+var _fz_json_hdr[24];
+var _fz_json_out = 0;                    # 8,192 bytes, from main
+var _fz_json_text = 0;                   # 1,100 bytes, from main
+var _fz_json_tb = 0;                     # 1,100 bytes, from main
+var _fz_names = "instinct_type\0drive\0priority\0";
+var _fz_kinds = "Fear\0Hunger\0Thirst\0Aggression\0";
+
+# JantuError's codec on one input: a document it reads writes back to a document that reads to the same error, and
+# what it refuses touches nothing.
+fn fuzz_error_json(data, len) {
+    var e: JntError;
+    jnt_error_new(&e, JNT_ERR_NONE, 0, 0);
+    var t, v = jnt_error_from_json(data, len, &e, _fz_json_text, len);
+    if (is_err_result(t) == 1) {
+        if (v != JNT_ERR_DESERIALIZE || e.code != JNT_ERR_NONE) { _fz_bad = _fz_bad + 1; }
+        return 0;
+    }
+    _fz_json_read = _fz_json_read + 1;
+    if (v != e.len || v > len || e.code < JNT_ERR_INVALID_BEHAVIOR || e.code > JNT_ERR_COMPUTATION_ERROR) {
+        _fz_bad = _fz_bad + 1;
+        return 0;
+    }
+    var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+    var w = jnt_error_to_json(sb, &e);
+    if (w != load64(sb + 8)) {
+        _fz_bad = _fz_bad + 1;
+        return 0;
+    }
+    var back: JntError;
+    var t2, v2 = jnt_error_from_json(_fz_json_out, w, &back, _fz_json_tb, 1100);
+    if (is_err_result(t2) == 1 || jnt_error_eq(&e, &back) == 0) { _fz_bad = _fz_bad + 1; }
+    return 0;
+}
+
+# The document and the readers on one input: every reader answers on whatever tree it is given, and a number read as
+# an f32 (an f64) writes back to text that reads to the same bits.
+fn fuzz_json(data, len) {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, data, len);
+    if (e != JNT_ERR_NONE) {
+        if (e != JNT_ERR_DESERIALIZE) { _fz_bad = _fz_bad + 1; }
+        _jnt_json_close(&doc);
+        return 0;
+    }
+    var root = _jnt_json_root(&doc);
+    var slots[24];
+    var w[8];
+    var sp[8];
+    var sn[8];
+    # The readers' verdicts on one tree are exclusive: at most one of string, uint, bool and the struct's or a unit
+    # variant's forms can take a root (a unit variant's map form is an object a 3-field struct refuses).
+    var kinds = _jnt_jr_str(root, &sp, &sn) + _jnt_jr_uint(root, 4294967295, &w) + _jnt_jr_bool(root, &w);
+    kinds = kinds + _jnt_jr_struct(root, _fz_names, 3, &slots);
+    if (kinds > 1) { _fz_bad = _fz_bad + 1; }
+    if (_jnt_jr_unit(root, _fz_kinds, 4, &w) == 1 && load64(&w) > 3) { _fz_bad = _fz_bad + 1; }
+    var n = _jnt_jr_len(root);
+    if (n > len) { _fz_bad = _fz_bad + 1; }
+    var x: f32 = f32_from(0.0);
+    var y: f64 = 0.0;
+    var ok32 = _jnt_jr_num(&doc, root, &x);
+    var ok64 = _jnt64_jr_num(&doc, root, &y);
+    if (ok32 != ok64) { _fz_bad = _fz_bad + 1; }
+    if (n > 0) {
+        # The array reader takes the array exactly when every element reads as a number.
+        var arr: f32[4];
+        var all = 1;
+        var k = 0;
+        while (k < n) {
+            var z: f32 = f32_from(0.0);
+            if (_jnt_jr_num(&doc, bayan_json_v_arr_get(root, k), &z) == 0) { all = 0; }
+            k = k + 1;
+        }
+        if (n <= 4 && _jnt_jr_nums(&doc, root, &arr, n) != all) { _fz_bad = _fz_bad + 1; }
+    }
+    _jnt_json_close(&doc);
+    if (ok32 == 1) {
+        _fz_json_num = _fz_json_num + 1;
+        var bx = load32(&x) & 0x7FFFFFFF;
+        if (bx < 0x7F800000) {
+            var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+            var wn = _jnt_jw_num(sb, x);
+            var d2[_JNT_JSON_DOC];
+            var x2: f32 = f32_from(1.0);
+            if (_jnt_json_open(&d2, _fz_json_out, wn) != JNT_ERR_NONE) { _fz_bad = _fz_bad + 1; }
+            if (_jnt_jr_num(&d2, _jnt_json_root(&d2), &x2) == 0 || load32(&x2) != load32(&x)) { _fz_bad = _fz_bad + 1; }
+            _jnt_json_close(&d2);
+        }
+        var by = load64(&y) & 0x7FFFFFFFFFFFFFFF;
+        if (by < 0x7FF0000000000000) {
+            var sb2 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+            var wn2 = _jnt64_jw_num(sb2, y);
+            var d3[_JNT_JSON_DOC];
+            var y2: f64 = 1.0;
+            if (_jnt_json_open(&d3, _fz_json_out, wn2) != JNT_ERR_NONE) { _fz_bad = _fz_bad + 1; }
+            if (_jnt64_jr_num(&d3, _jnt_json_root(&d3), &y2) == 0 || load64(&y2) != load64(&y)) {
+                _fz_bad = _fz_bad + 1;
+            }
+            _jnt_json_close(&d3);
+        }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
     var cap = 1024;
     var buf = alloc(cap + 1);
-    var nseeds = 16;
+    _fz_json_out = alloc(8192);
+    _fz_json_text = alloc(1100);
+    _fz_json_tb = alloc(1100);
+    var nseeds = 32;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -159,6 +275,22 @@ fn main() {
     store64(seeds + 104, "unknown instinct");
     store64(seeds + 112, "\xF3\xA0\x80\xA1\xF0\x9D\x85\xA5");
     store64(seeds + 120, "Foraging");
+    store64(seeds + 128, "{\"InvalidDrive\":\"negative hunger\"}");
+    store64(seeds + 136, "{\"ComputationError\":\"a\\u0000\\ud83d\\ude00 \\\"q\\\" \xc3\xa9\"}");
+    store64(seeds + 144, " { \"InvalidBehavior\" : \"\\n\\t\\u001f\" } ");
+    store64(seeds + 152, "{\"instinct_type\":\"Fear\",\"drive\":0.5,\"priority\":0.75}");
+    store64(seeds + 160, "[\"Hunger\",1e39,-1E-45]");
+    store64(seeds + 168, "1.0000000596046448");
+    store64(seeds + 176, "-3.4028235677973366e38");
+    store64(seeds + 184, "1152921573326323713");
+    store64(seeds + 192, "[18446744073709551615,-0,9223372036854775808,1e400]");
+    store64(seeds + 200, "{\"Thirst\":null}");
+    store64(seeds + 208, "1.40129846432481707092372958328991613128026194187651577175706828388979108268586e-45");
+    store64(seeds + 216, "[[[{\"a\":[1,2,{\"b\":\"-1\\\"2\"}]}]],7.006492321624085e-46]");
+    store64(seeds + 224, "1e-1000000");
+    store64(seeds + 232, "\"\\ud800\"");
+    store64(seeds + 240, "{\"x\":1,\"x\":2}");
+    store64(seeds + 248, "16777217.000000000000000000000000001");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -174,6 +306,8 @@ fn main() {
         }
         fuzz_main(buf, n);
         fuzz_text(buf, n);
+        fuzz_json(buf, n);
+        fuzz_error_json(buf, n);
         i = i + 1;
     }
     if (_fz_bad != 0) {
@@ -185,6 +319,10 @@ fn main() {
     fmt_int(_fz_read);
     print(", Debug texts cut at their buffer: ", 35);
     fmt_int(_fz_cut);
+    print(", numbers read: ", 16);
+    fmt_int(_fz_json_num);
+    print(", JantuErrors read: ", 20);
+    fmt_int(_fz_json_read);
     println(")");
     return 0;
 }

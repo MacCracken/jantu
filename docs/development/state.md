@@ -20,9 +20,36 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M0 part 3: steps 8–10 (three-target baselines, probes P0–P11, upstream drafts) | done 2026-12-02 |
 | M1 part 1: error, its rows and tests, math.rs's tests, surface parity, the Rust-test ledger | done 2026-12-02 |
 | M1 part 2: logging, `JANTU_LOG`, fuzz | done 2026-12-02 |
-| M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | next |
-| M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | — |
+| M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | done 2026-12-02 |
+| M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | next |
 | M2–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M1 part 3, 2026-12-02** (port-parity.md §6, ADR 004 as built):
+- **`src/json.cyr`** (shared by both tiers), with `src/fmtf.cyr` now in `[lib]`:
+  - **writers** of serde_json's text (floats, Strings, unsigned integers, bools, keys, unit variants, arrays) into the
+    caller's buffer, returning the whole length; nothing allocates;
+  - **readers**: pramana's pre-pass (`UPSTREAM(L7)`, with the long-exponent rewrite, L9) into bayan's tree, held in a
+    4 KiB arena inside the caller's document storage or a freelist block released at close; serde's rules for
+    structs (map and sequence forms), unit and newtype variants, Strings, unsigned integers, bools, fixed arrays;
+  - **an exact f32 read**: the binary32 nearest the text, midpoints included (pravash's stand-in, `UPSTREAM(L10)`);
+    an integer converts once;
+  - `JantuError`'s codec: `jnt_error_to_json` (−1 for a code with no variant) and `jnt_error_from_json` (the text
+    into the caller's buffer).
+- **Rows:** `json` has 42,177 and `error` gains 390 (the codec both ways). The corpus is 56,897 rows, all ok on four
+  targets.
+- **Against serde_json:** `scripts/oracle/json_xcheck.py` (gates and CI) runs the models over 31,972 rows serde_json
+  wrote and decided for selah, rasayan and pravash: 0 differences, and 5 rows mapped to bayan's known gaps in unread
+  members.
+- **Tests:** `tests/json.tcyr` (139 assertions: writers on a short buffer, the pre-pass, 1.x's document shapes, a
+  midpoint found by its place, a million-digit mantissa, the size guard, a 10,000-read soak with the global heap
+  unmoved); `tests/error.tcyr` gains `serde_roundtrip_jantu_error` and the codec's surface (109 assertions).
+- **Fuzz:** the readers join the harness: of 50,000 inputs, 3,947 numbers read and re-read through their text, and
+  1,171 `JantuError`s round-trip.
+- **`gen_f64.py`:** a shared file's helper with no `_jnt64_` twin keeps its name in the f64 tier (`_jnt_jw_key`,
+  `jnt_sb_on`); one with a twin is renamed to it. Self-tested.
+- **Bookkeeping:** error has 11 of 11 items; the ledger has 9 of 363 tests ported, none pending at a later part;
+  coverage 11 of 11 public functions.
+- **Benches:** seven JSON rows in `tests/jantu.bcyr` (the benchmark record's M1 part 3).
 
 **M1 part 2, 2026-12-02:**
 - **`src/logging.cyr`** (shared by both tiers):
@@ -167,22 +194,24 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
 - **Cyrius port:**
   - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
-  - `src/error.cyr`, with its generated `src/ucd.cyr`, and `src/logging.cyr`;
-  - the vendored float printer, `src/fmtf.cyr`, not yet in `[lib]`;
+  - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr` and `src/json.cyr`;
+  - the vendored float printer, `src/fmtf.cyr`;
   - the smoke stubs.
 
   There is no f32-tier module yet.
 
 ## Tests
 
-The parity corpus: 14,330 rows (constants 17, math 13,430, midpoints 32, error 711, logging 140), all ok on x86_64
-ELF, `--bounds`, PE and aarch64.
-- **Suites:** `tests/error.tcyr` has 80 assertions, `tests/logging.tcyr` 75, `tests/math.tcyr` 17 and the smoke
-  suite 2.
-- **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers).
+The parity corpus: 56,897 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177), all
+ok on x86_64 ELF, `--bounds`, PE and aarch64.
+- **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/logging.tcyr` 75,
+  `tests/math.tcyr` 17 and the smoke suite 2.
+- **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers and `JantuError`'s codec).
+- **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter) and `json_xcheck.py` (31,972 rows serde_json
+  recorded).
 - **Probes:** gated in `scripts/gates.sh`.
-- **Rust test ledger** (`rust-test-ledger.md`): 8 of 363 ported (252 unit, 6 integration, 105 doc), with 1 due at M1
-  part 3. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
+- **Rust test ledger** (`rust-test-ledger.md`): 9 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
+  later part of M1. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
 
 ## Dependencies
 
@@ -197,10 +226,8 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M1 part 3: `src/json.cyr`, the codecs' base. It covers:
-- readers on bayan's tree, through pramana's pre-pass as `_jnt_json_lift` (`UPSTREAM(L7)`);
-- writers of serde_json's text, with `src/fmtf.cyr` joining `[lib]`;
-- `JantuError`'s codec (`jnt_error_to_json` / `_from_json`) and the serde round-trip test;
-- its rows, a cross-check against recorded serde_json output, and the readers in the fuzz harness.
-
-Then part 4: Debug's primitives.
+M1 part 4: Debug's primitives, the last of M1. An f32's and an f64's `{:?}` text (`src/fmtf.cyr`'s Debug forms; an
+f64 Debug form for the f64 tier, which fmtf lacks), the derived `{:#?}` layout for structs, tuples and enums
+(`debug_struct`, `debug_tuple`, the PadAdapter's indentation), and their golden rows against the model, with Rust's
+Display of 9,262 f64s already checked by `json_xcheck.py`. Then M2 (instinct, survival, stress, habituation,
+memory), whose types use the JSON helpers and the Debug writers.

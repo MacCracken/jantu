@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 8 ported, 1 at a later part of their milestone; 80 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 9 ported; 80 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -15,7 +15,7 @@
 | `src/circadian.rs` | 15 | 4 | 0 | 0 | 0 | 19 (M5) |
 | `src/coevolution.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M4) |
 | `src/contagion.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M3) |
-| `src/error.rs` | 3 | 1 | 3 | 0 | 1 | — |
+| `src/error.rs` | 3 | 1 | 4 | 0 | 0 | — |
 | `src/foraging.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M4) |
 | `src/gametheory.rs` | 13 | 6 | 0 | 0 | 0 | 19 (M4) |
 | `src/genetics.rs` | 11 | 5 | 0 | 0 | 0 | 16 (M4) |
@@ -38,13 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
 | `tests/integration.rs` | 6 | 0 | 0 | 0 | 0 | 1 (M2), 4 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **8** | **0** | **1** | |
-
-## Due at a later part of their milestone
-
-| Rust test | Ported at |
-|---|---|
-| `src/error.rs` `serde_roundtrip_jantu_error` | M1 part 3 (JantuError's JSON codec, src/json.cyr) |
+| **Total** | **258** | **105** | **9** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -53,6 +47,7 @@
 | `src/error.rs` `doc JantuError` | `tests/error.tcyr` `doc_jantu_error` |
 | `src/error.rs` `error_display` | `tests/error.tcyr` `error_display` |
 | `src/error.rs` `implements_core_error` | `tests/error.tcyr` `implements_core_error` |
+| `src/error.rs` `serde_roundtrip_jantu_error` | `tests/error.tcyr` `serde_roundtrip_jantu_error` |
 | `src/logging.rs` `doc try_init` | `tests/logging.tcyr` `doc_try_init` |
 | `src/logging.rs` `repeated_init_does_not_panic` | `tests/logging.tcyr` `repeated_init_does_not_panic` |
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |

@@ -1,13 +1,21 @@
 # jantu — src/error.cyr: Rust 1.2.0's error tests, ported, and the Cyrius surface
 # Stdlib auto-included via cyrius.cyml
 #
-# error.rs's `error_display` and `implements_core_error` and JantuError's doc test run here as they are written; its
-# `serde_roundtrip_jantu_error` ports with the JSON codec at M1 part 3. tests/golden/error.tsv holds their cases among
-# its 711 rows. Beside them: every code's name and message (ADR 002 row 2), the record's equality, the exact Display
-# and Debug texts, the writers' contract on a buffer too small, and Rust's `{:?}` of a str.
+# error.rs's three tests (`error_display`, `serde_roundtrip_jantu_error`, `implements_core_error`) and JantuError's doc
+# test run here as they are written; tests/golden/error.tsv holds their cases among its rows. Beside them: every code's
+# name and message (ADR 002 row 2), the record's equality, the exact Display and Debug texts, the writers' contract on
+# a buffer too small, Rust's `{:?}` of a str, and the JSON codec's Cyrius surface (the caller's text buffer, the codes
+# 1.x has no variant for).
 
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
 
 var _tx_hdr[24];
 var _tx_buf[512];
@@ -64,6 +72,63 @@ fn doc_jantu_error() {
     var sb = _tx();
     jnt_error_display(sb, &e);
     assert_eq(_tx_has(sb, "negative hunger"), 1, "err.to_string().contains(\"negative hunger\")");
+    return 0;
+}
+
+# Rust's `serde_roundtrip_jantu_error`: each variant, written by serde_json and read back, is the same error.
+# rust src/error.rs: serde_roundtrip_jantu_error
+fn serde_roundtrip_jantu_error() {
+    test_group("error: serde_roundtrip_jantu_error");
+    var texts = "a\0b\0c\0d\0";
+    var code = JNT_ERR_INVALID_BEHAVIOR;
+    while (code <= JNT_ERR_COMPUTATION_ERROR) {
+        var e: JntError;
+        jnt_error_new(&e, code, texts + 2 * (code - 1), 1);
+        var sb = _tx();
+        var n = jnt_error_to_json(sb, &e);
+        assert_eq(n, load64(sb + 8), "serde_json::to_string(&e)");
+        var back: JntError;
+        var tb[8];
+        var t, v = jnt_error_from_json(load64(sb), n, &back, &tb, 8);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(jnt_error_eq(&e, &back), 1, "assert_eq!(e, e2)");
+        code = code + 1;
+    }
+    return 0;
+}
+
+# The codec's Cyrius surface: the document is 1.x's, the text lands in the caller's buffer, and the codes 1.x has no
+# variant for have no document.
+fn error_json() {
+    test_group("error: the JSON codec's surface");
+    var e: JntError;
+    _err(&e, JNT_ERR_INVALID_DRIVE, "negative hunger");
+    var sb = _tx();
+    jnt_error_to_json(sb, &e);
+    assert_eq(_tx_is(sb, "{\"InvalidDrive\":\"negative hunger\"}"), 1, "externally tagged, as 1.x writes it");
+    var doc = "{\"InvalidSocialState\":\"alpha \\u00e9\"}";
+    var out: JntError;
+    _err(&out, JNT_ERR_NONE, "untouched");
+    var tb[16];
+    var t, v = jnt_error_from_json(doc, strlen(doc), &out, &tb, 6);
+    assert_eq(is_err_result(t), 1, "a text longer than the buffer");
+    assert_eq(v, JNT_ERR_BUFFER_TOO_SMALL, "BufferTooSmall");
+    assert_eq(out.code, JNT_ERR_NONE, "and *out untouched");
+    var t2, v2 = jnt_error_from_json(doc, strlen(doc), &out, &tb, 16);
+    assert_eq(is_err_result(t2), 0, "with room: read");
+    assert_eq(v2, 8, "the text's length");
+    assert_eq(out.code, JNT_ERR_INVALID_SOCIAL_STATE, "the variant");
+    assert_eq(out.text, &tb, "the text in the caller's buffer");
+    assert_eq(memeq(out.text, "alpha \xc3\xa9", 8), 1, "decoded");
+    var t3, v3 = jnt_error_from_json("{\"InvalidDrive\":\"\"}", 19, &out, 0, 0);
+    assert_eq(is_err_result(t3), 0, "an empty text needs no buffer");
+    assert_eq(out.len, 0, "empty");
+    var t4, v4 = jnt_error_from_json("{\"OutOfMemory\":\"x\"}", 20, &out, &tb, 16);
+    assert_eq(v4, JNT_ERR_DESERIALIZE, "a Cyrius-only code is no JantuError variant");
+    var t5, v5 = jnt_error_from_json(0, 0, &out, &tb, 16);
+    assert_eq(v5, JNT_ERR_DESERIALIZE, "no document");
+    _err(&e, JNT_ERR_ALREADY_INITIALIZED, "x");
+    assert_eq(jnt_error_to_json(_tx(), &e), 0 - 1, "a code with no variant writes nothing: -1");
     return 0;
 }
 
@@ -230,6 +295,8 @@ fn debug_str() {
 fn main() {
     alloc_init();
     error_display();
+    serde_roundtrip_jantu_error();
+    error_json();
     doc_jantu_error();
     implements_core_error();
     error_codes();

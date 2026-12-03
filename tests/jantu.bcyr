@@ -9,8 +9,15 @@
 # Each of the 56 Rust criterion benches gets a twin here as its module lands (port plan §9). M1's modules have no Rust
 # bench; their benches measure the Cyrius forms on their own (docs/benchmarks-rust-v-cyrius.md, M1).
 
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
 include "src/logging.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
@@ -18,6 +25,37 @@ fn bench_noop(): i64 { return 0; }
 
 var _bh_hdr[24];
 var _bh_buf[256];
+var _bh_doc[_JNT_JSON_DOC];
+var _bh_fields = "instinct_type\0drive\0priority\0";
+var _bh_kinds = "Fear\0Hunger\0Thirst\0Aggression\0";
+
+# One f32 read: open the document, read its root as an f32, close it. Returns the bits.
+fn bench_read_f32(doc, len): i64 {
+    var x: f32 = f32_from(0.0);
+    if (_jnt_json_open(&_bh_doc, doc, len) == JNT_ERR_NONE) {
+        if (_jnt_jr_num(&_bh_doc, _jnt_json_root(&_bh_doc), &x) == 0) { x = f32_from(-1.0); }
+    }
+    _jnt_json_close(&_bh_doc);
+    return load32(&x);
+}
+
+# An Instinct-shaped document read as 1.x's derive reads it: a struct of a unit variant and two f32s. Returns 1.
+fn bench_read_struct(doc, len): i64 {
+    var ok = 0;
+    if (_jnt_json_open(&_bh_doc, doc, len) == JNT_ERR_NONE) {
+        var slots[24];
+        var k[8];
+        var d: f32 = f32_from(0.0);
+        var p: f32 = f32_from(0.0);
+        if (_jnt_jr_struct(_jnt_json_root(&_bh_doc), _bh_fields, 3, &slots) == 1) {
+            ok = _jnt_jr_unit(load64(&slots), _bh_kinds, 4, &k);
+            ok = ok & _jnt_jr_num(&_bh_doc, load64(&slots + 8), &d);
+            ok = ok & _jnt_jr_num(&_bh_doc, load64(&slots + 16), &p);
+        }
+    }
+    _jnt_json_close(&_bh_doc);
+    return ok;
+}
 
 # Runs the benches.
 fn main(): i64 {
@@ -71,18 +109,98 @@ fn main(): i64 {
     b = bench_new("logging/level_of (\"info,jantu=debug\")");
     bench_batch_start(b);
     i = 0;
+    var lv = 0;
     while (i < n) {
-        _jnt_log_level_of("info,jantu=debug", 16);
+        lv = lv + _jnt_log_level_of("info,jantu=debug", 16);
         i = i + 1;
     }
     bench_batch_stop(b, n);
     bench_report(b);
+    if (lv != n * LOG_INFO) { println("bench: logging/level_of read the wrong level"); }
     jnt_log_init();
     b = bench_new("logging/init (installed)");
     bench_batch_start(b);
     i = 0;
     while (i < n) {
         jnt_log_init();
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+
+    # json: serde_json's text of an f32 (0.1, then one of 9 digits), into a caller's buffer; an f32 read from a
+    # one-number document (open, pre-pass, bayan's tree in the inline arena, read, close), off and on a binary32
+    # midpoint (the text compared exactly); an Instinct-shaped document; JantuError's codec both ways.
+    var x1: f32 = f32_from(0.1);
+    b = bench_new("json/f32 write (0.1)");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb4 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        _jnt_jw_num(sb4, x1);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var x9: f32 = f32_from(0.123456789);
+    b = bench_new("json/f32 write (0.12345679)");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb5 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        _jnt_jw_num(sb5, x9);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    b = bench_new("json/f32 read (\"0.1\")");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        bench_read_f32("0.1", 3);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    b = bench_new("json/f32 read, a midpoint (\"1.0000000596046448\")");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        bench_read_f32("1.0000000596046448", 18);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var inst = "{\"instinct_type\":\"Fear\",\"drive\":0.5,\"priority\":0.75}";
+    var il = strlen(inst);
+    b = bench_new("json/struct read (an Instinct, 3 fields)");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        bench_read_struct(inst, il);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    b = bench_new("json/JantuError to_json");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var sb6 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
+        jnt_error_to_json(sb6, &e);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var edoc = "{\"InvalidDrive\":\"negative hunger\"}";
+    var el = strlen(edoc);
+    var back: JntError;
+    var tb[64];
+    b = bench_new("json/JantuError from_json");
+    bench_batch_start(b);
+    i = 0;
+    while (i < n) {
+        var t, v = jnt_error_from_json(edoc, el, &back, &tb, 64);
         i = i + 1;
     }
     bench_batch_stop(b, n);

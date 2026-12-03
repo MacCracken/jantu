@@ -71,8 +71,6 @@ MAPPED = {
 # Items of a PORTED module that a later part of its milestone delivers, with that part: counted and listed, never
 # silently passed. An entry whose name is defined is stale, and so is one naming no Rust item.
 LATER = {
-    "error::JantuError: Serialize": "M1 part 3 (src/json.cyr)",
-    "error::JantuError: Deserialize": "M1 part 3 (src/json.cyr)",
 }
 # Public scalar constants: the Rust types src/constants.cyr carries (an integer as `const`, an f32 as a typed `var`).
 SCALAR = ("f32", "f64", "u32", "u64", "usize")
