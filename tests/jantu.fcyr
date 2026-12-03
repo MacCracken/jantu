@@ -6,8 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
-# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack), with a
-# round trip on what they take. The soorat builders' float inputs join at M6.
+# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm),
+# with a round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -42,6 +42,8 @@ include "src/kin_shared.cyr"
 include "src/kin.cyr"
 include "src/pack_shared.cyr"
 include "src/pack.cyr"
+include "src/swarm_shared.cyr"
+include "src/swarm.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -336,6 +338,7 @@ fn fuzz_modules(data, len) {
     fuzz_contagion(data, len);
     fuzz_kin(data, len);
     fuzz_pack(data, len);
+    fuzz_swarm(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -657,6 +660,60 @@ fn fuzz_pack(data, len) {
     return 0;
 }
 
+# The input as a SwarmBehavior, a PheromoneType and a Pheromone (a deposit read round-trips bit for bit when its
+# numbers are finite; a refusal leaves *out untouched); then path choice over its bytes as pheromones (a NaN path gives
+# NaN, or 0 when the total is not above 0) and the quorum on its first 20 bytes (0 or 1 for any counts and threshold).
+fn fuzz_swarm(data, len) {
+    var tb, vb = jnt_swarm_behavior_from_json(data, len);
+    if (is_err_result(tb) == 0 && (vb < 0 || vb >= JNT_SWARM_BEHAVIOR_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var tk, vk = jnt_pheromone_type_from_json(data, len);
+    if (is_err_result(tk) == 0 && (vk < 0 || vk >= JNT_PHEROMONE_TYPE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var p: JntPheromone;
+    p.pheromone_type = JNT_PHEROMONE_TYPE_HOME;
+    p.position_x = f32_from(1.0);
+    p.position_y = f32_from(2.0);
+    p.position_z = f32_from(3.0);
+    p.strength = f32_from(0.5);
+    var t, v = jnt_pheromone_from_json(data, len, &p);
+    if (is_err_result(t) == 1) {
+        var s0: f32 = p.strength;
+        if (v != JNT_ERR_DESERIALIZE || p.pheromone_type != JNT_PHEROMONE_TYPE_HOME || s0 != f32_from(0.5)) {
+            _fz_bad = _fz_bad + 1;
+        }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_pheromone_to_json(sb, &p);
+        var p2: JntPheromone;
+        var t2, v2 = jnt_pheromone_from_json(_fz_json_out, w, &p2);
+        var x: f32 = p.position_x;
+        var y: f32 = p.position_y;
+        var z: f32 = p.position_z;
+        var s: f32 = p.strength;
+        var finite = 0;
+        if (_jnt_is_finite(x) == 1 && _jnt_is_finite(y) == 1 && _jnt_is_finite(z) == 1 && _jnt_is_finite(s) == 1) {
+            finite = 1;
+        }
+        var same = 0;
+        if (is_err_result(t2) == 0 && memeq(&p, &p2, sizeof(JntPheromone)) == 1) { same = 1; }
+        if (finite == 1 && same == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_pheromone_debug(sbd, &p, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 4) {
+        var x0: f32 = load32(data) & 0xFFFFFFFF;
+        var pr: f32 = jnt_path_selection_probability(x0, data + 4, (len - 4) / 4);
+        if (_jnt_is_nan(x0) == 1 && _jnt_is_nan(pr) == 0 && pr != f32_from(0.0)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 20) {
+        var th: f32 = load32(data + 16) & 0xFFFFFFFF;
+        var q = jnt_quorum_reached(load64(data), load64(data + 8), th);
+        if (q != 0 && q != 1) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -665,7 +722,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 55;
+    var nseeds = 57;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -722,6 +779,8 @@ fn main() {
     store64(seeds + 416, "{\"Excitement\":null}");
     store64(seeds + 424, " null ");
     store64(seeds + 432, "{\"Encircling\":null}");
+    store64(seeds + 440, "{\"position\":[1.0,2.0,3.0],\"strength\":0.75,\"pheromone_type\":\"Food\"}");
+    store64(seeds + 448, "[[1e39,-0,2],0.5,\"Trail\"]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

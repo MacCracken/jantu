@@ -8796,3 +8796,237 @@ fn jnt_food_share(rank: f32, pack_size): i64 {  # f32
     var r: f32 = weight / total_weight;
     return r;
 }
+
+# --- swarm_shared.cyr ---
+
+# swarm_shared.cyr — swarm.rs's precision-free part, shared by both tiers (ADR 005, as built): SwarmBehavior and
+# PheromoneType, with their JSON codecs and Debug, and Pheromone's field names. src/swarm.cyr (the f32 tier) and its
+# generated f64 twin both use them; scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]`
+# defines them once.
+
+# A swarm behavior. Rust: `SwarmBehavior`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntSwarmBehavior {
+    JNT_SWARM_BEHAVIOR_FORAGING = 0;
+    JNT_SWARM_BEHAVIOR_NESTING = 1;
+    JNT_SWARM_BEHAVIOR_SWARMING = 2;
+    JNT_SWARM_BEHAVIOR_DEFENSE = 3;
+    JNT_SWARM_BEHAVIOR_RECRUITMENT = 4;
+}
+
+# The number of SwarmBehavior variants: every value is in 0 .. JNT_SWARM_BEHAVIOR_COUNT - 1.
+const JNT_SWARM_BEHAVIOR_COUNT = 5;
+
+# SwarmBehavior's variants in declaration order, as serde and Debug name them.
+var _JNT_SWARM_BEHAVIOR_NAMES = "Foraging\0Nesting\0Swarming\0Defense\0Recruitment\0";
+
+# The chemical signal a swarm member deposits. Rust: `PheromoneType`. Append-only: the Cyrius form of
+# #[non_exhaustive].
+enum JntPheromoneType {
+    JNT_PHEROMONE_TYPE_FOOD = 0;
+    JNT_PHEROMONE_TYPE_ALARM = 1;
+    JNT_PHEROMONE_TYPE_TRAIL = 2;
+    JNT_PHEROMONE_TYPE_HOME = 3;
+}
+
+# The number of PheromoneType variants: every value is in 0 .. JNT_PHEROMONE_TYPE_COUNT - 1.
+const JNT_PHEROMONE_TYPE_COUNT = 4;
+
+# PheromoneType's variants in declaration order, as serde and Debug name them.
+var _JNT_PHEROMONE_TYPE_NAMES = "Food\0Alarm\0Trail\0Home\0";
+
+# Pheromone's fields in declaration order, as serde and Debug name them.
+var _JNT_PHEROMONE_FIELDS = "position\0strength\0pheromone_type\0";
+
+# Appends the swarm behavior k as serde_json writes it: its name in quotes (`"Foraging"`). Returns its length; -1,
+# writing nothing, for a value that is no variant. Rust: `serde_json::to_string(&b)`.
+fn jnt_swarm_behavior_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_SWARM_BEHAVIOR_NAMES, JNT_SWARM_BEHAVIOR_COUNT, k);
+}
+
+# Reads a SwarmBehavior document, the n bytes at text (`"Defense"`, or serde's map form `{"Defense":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<SwarmBehavior>(text)`.
+fn jnt_swarm_behavior_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_SWARM_BEHAVIOR_NAMES, JNT_SWARM_BEHAVIOR_COUNT);
+}
+
+# Appends the swarm behavior k as Rust's derived Debug writes it: its name (`Foraging`, in both forms). Returns its
+# length; -1, writing nothing, for a value that is no variant.
+fn jnt_swarm_behavior_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_SWARM_BEHAVIOR_NAMES, JNT_SWARM_BEHAVIOR_COUNT, k);
+}
+
+# Appends the pheromone type k as serde_json writes it: its name in quotes (`"Trail"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&t)`.
+fn jnt_pheromone_type_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_PHEROMONE_TYPE_NAMES, JNT_PHEROMONE_TYPE_COUNT, k);
+}
+
+# Reads a PheromoneType document, the n bytes at text (`"Alarm"`, or serde's map form `{"Alarm":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<PheromoneType>(text)`.
+fn jnt_pheromone_type_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_PHEROMONE_TYPE_NAMES, JNT_PHEROMONE_TYPE_COUNT);
+}
+
+# Appends the pheromone type k as Rust's derived Debug writes it: its name (`Trail`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_pheromone_type_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_PHEROMONE_TYPE_NAMES, JNT_PHEROMONE_TYPE_COUNT, k);
+}
+
+# --- swarm.cyr ---
+
+# swarm.cyr — swarm intelligence: pheromone trails, path choice and quorum sensing (Rust 1.2.0's `swarm.rs`), the f32
+# tier. scripts/gen_f64.py writes its f64 twin, src/f64/swarm.cyr; SwarmBehavior, PheromoneType and Pheromone's field
+# names are shared (src/swarm_shared.cyr).
+#
+# Each function is transcribed in swarm.rs's operation order. path_selection_probability sums the pheromones left to
+# right from the −0.0 seed of Rust's float `Sum` (P1), over a `&[f32]` read through _jnt_at. quorum_reached's two
+# counts, u32s in 1.2.0, are i64s saturated into u32's range (ADR 002 row 7), each converted once (`as f32`).
+# Pheromone's `[f32; 3]` position is three consecutive fields, position_x, position_y and position_z (struct fields
+# cannot be arrays; the sibling ports' form), written and read as serde's three-number array. No change from 1.2.0.
+# The model is scripts/oracle/gen.py's, and tests/golden/swarm.tsv pins it.
+
+# A pheromone deposit (ant colony optimization): its signal type (a JNT_PHEROMONE_TYPE_* value), its world-space
+# position and its strength (0 evaporated, 1 fresh). Rust: `Pheromone`, its 8-byte field first (Cyrius packs with no
+# padding); serde and Debug keep 1.2.0's field order.
+struct JntPheromone { pheromone_type: i64; position_x: f32; position_y: f32; position_z: f32; strength: f32; }
+
+# ── Pheromone ──
+
+# Evaporates the deposit: its strength times 1 − rate, the rate clamped to [0, 1] by Rust's clamp (a NaN passes
+# through). Returns 0. Rust: `Pheromone::evaporate`.
+fn jnt_pheromone_evaporate(p: *JntPheromone, rate: f32): i64 {
+    var r: f32 = _jnt_clamp(rate, f32_from(0.0), f32_from(1.0));
+    var keep: f32 = f32_from(1.0) - r;
+    var s: f32 = p.strength * keep;
+    p.strength = s;
+    return 0;
+}
+
+# 1 when the deposit can still be detected (strength above 0.01), else 0. Rust: `Pheromone::is_detectable`.
+#must_use
+fn jnt_pheromone_is_detectable(p: *JntPheromone): i64 {
+    if (p.strength > f32_from(0.01)) { return 1; }
+    return 0;
+}
+
+# Appends the deposit as serde_json writes it: `{"position":[1.0,2.0,3.0],"strength":0.75,"pheromone_type":"Food"}`
+# (a non-finite number as `null`). Returns its length; -1, writing nothing, when its type is no variant. Rust:
+# `serde_json::to_string(&p)`.
+fn jnt_pheromone_to_json(sb, p: *JntPheromone): i64 {
+    if (p.pheromone_type < 0 || p.pheromone_type >= JNT_PHEROMONE_TYPE_COUNT) { return 0 - 1; }
+    var pos: f32[3];
+    var x: f32 = p.position_x;
+    var y: f32 = p.position_y;
+    var z: f32 = p.position_z;
+    pos[0] = x;
+    pos[1] = y;
+    pos[2] = z;
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "position", 1);
+    w = w + _jnt_jw_nums(sb, &pos, 3);
+    w = w + _jnt_jw_key(sb, "strength", 0);
+    var s: f32 = p.strength;
+    w = w + _jnt_jw_num(sb, s);
+    w = w + _jnt_jw_key(sb, "pheromone_type", 0);
+    w = w + jnt_pheromone_type_to_json(sb, p.pheromone_type);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a deposit from the node v of the open document doc by serde's derive rules: its position an array of exactly
+# three numbers, its strength a number, its type a PheromoneType; values are read as written. 1 with *out set, or 0
+# with *out untouched. Every field is read before any is stored.
+#must_use
+fn _jnt_pheromone_read(doc, v, out: *JntPheromone): i64 {
+    var slots[24];
+    if (_jnt_jr_struct(v, _JNT_PHEROMONE_FIELDS, 3, &slots) == 0) { return 0; }
+    var pos: f32[3];
+    if (_jnt_jr_nums(doc, load64(&slots), &pos, 3) == 0) { return 0; }
+    var s: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 8), &s) == 0) { return 0; }
+    var k[8];
+    if (_jnt_jr_unit(load64(&slots + 16), _JNT_PHEROMONE_TYPE_NAMES, JNT_PHEROMONE_TYPE_COUNT, &k) == 0) { return 0; }
+    var x: f32 = pos[0];
+    var y: f32 = pos[1];
+    var z: f32 = pos[2];
+    out.pheromone_type = load64(&k);
+    out.position_x = x;
+    out.position_y = y;
+    out.position_z = z;
+    out.strength = s;
+    return 1;
+}
+
+# Reads a Pheromone document, the n bytes at text, as serde's derive reads one (an object of its three fields, in any
+# order, unknown fields skipped, or an array of three): Ok(0) with *out filled; Err(JNT_ERR_DESERIALIZE) for a document
+# serde refuses (a position of other than three numbers among them), Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be
+# had, *out untouched. Rust: `serde_json::from_slice::<Pheromone>(text)`.
+fn jnt_pheromone_from_json(text, n, out: *JntPheromone): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE && _jnt_pheromone_read(&doc, _jnt_json_root(&doc), out) == 0) { e = JNT_ERR_DESERIALIZE; }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the deposit as Rust's derived Debug writes it at depth: `Pheromone { position: [1.0, 2.0, 3.0], strength:
+# 0.75, pheromone_type: Food }`, or with alt 1 one field a line, the position's numbers a level deeper. Returns its
+# length; -1, writing nothing, when its type is no variant.
+fn jnt_pheromone_debug(sb, p: *JntPheromone, alt, depth): i64 {
+    if (p.pheromone_type < 0 || p.pheromone_type >= JNT_PHEROMONE_TYPE_COUNT) { return 0 - 1; }
+    var pos: f32[3];
+    var x: f32 = p.position_x;
+    var y: f32 = p.position_y;
+    var z: f32 = p.position_z;
+    pos[0] = x;
+    pos[1] = y;
+    pos[2] = z;
+    var w = _jnt_dbg_text(sb, "Pheromone");
+    w = w + _jnt_dbg_field(sb, alt, depth, "position", 1);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, &pos, 3);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "strength", 0);
+    var s: f32 = p.strength;
+    w = w + _jnt_dbg_num(sb, s);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "pheromone_type", 0);
+    w = w + jnt_pheromone_type_debug(sb, p.pheromone_type);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 3);
+}
+
+# ── path choice and quorum ──
+
+# Ant colony path choice: the path's pheromone over the total of the n pheromones at all_pheromones (a `&[f32]`, read
+# through _jnt_at, summed left to right from −0.0), or 0 when that total is ≤ 0 (a NaN total passes the test and gives
+# NaN). Returns the bits. Rust: `path_selection_probability`.
+#must_use
+fn jnt_path_selection_probability(path_pheromone: f32, all_pheromones, n): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var total: f32 = -zero;
+    var k = 0;
+    while (k < n) {
+        var a: f32 = _jnt_at(all_pheromones, k);
+        total = total + a;
+        k = k + 1;
+    }
+    if (total <= zero) { return zero; }
+    var r: f32 = path_pheromone / total;
+    return r;
+}
+
+# Quorum sensing: 1 when votes out of total reach the threshold (votes / total ≥ threshold, each count converted once),
+# else 0; 0 for no voters. Counts outside u32's range saturate into it. Rust: `quorum_reached`.
+#must_use
+fn jnt_quorum_reached(votes, total, threshold: f32): i64 {
+    var t = _jnt_sat_u32(total);
+    if (t == 0) { return 0; }
+    var v: f32 = _jnt_of_int(_jnt_sat_u32(votes));
+    var all: f32 = _jnt_of_int(t);
+    var share: f32 = v / all;
+    if (share >= threshold) { return 1; }
+    return 0;
+}

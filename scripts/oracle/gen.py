@@ -3143,6 +3143,212 @@ def pack_rows():
     return m
 
 
+# ── swarm (M3 part 5) ──
+#
+# swarm.rs read as text: `evaporate` is `strength *= 1 − rate.clamp(0, 1)` (one product, rounded); `is_detectable` is
+# `strength > 0.01`; path_selection_probability sums the pheromones left to right from the −0.0 seed of Rust's float
+# `Sum` (P1), returns 0 for a total ≤ 0 (a NaN total passes that test) and else the path's share; quorum_reached is
+# false for no voters and else `votes as f32 / total as f32 >= threshold`, both counts u32s held in an i64, saturated
+# into u32's range (ADR 002 row 7). Pheromone's `[f32; 3]` position is a JSON array of exactly three numbers and a Debug
+# list. No D11 change.
+
+SWARM_BEHAVIORS = ["Foraging", "Nesting", "Swarming", "Defense", "Recruitment"]
+PHEROMONE_TYPES = ["Food", "Alarm", "Trail", "Home"]
+PH_FIELDS = ["position", "strength", "pheromone_type"]
+
+
+class SwarmModel:
+    """swarm.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def evaporate(self, s, rate):
+        return self.R(s * self.R(self.L("1.0") - rclamp(rate, 0.0, 1.0)))
+
+    def detectable(self, s):
+        return 1 if s > self.L("0.01") else 0
+
+    def path(self, x, ps):
+        total = -0.0
+        for a in ps:
+            total = self.R(total + a)
+        if total <= 0.0:
+            return 0.0
+        return self.R(x / total)
+
+    def quorum(self, v, t, th):
+        v, t = sat_u32(v), sat_u32(t)
+        if t == 0:
+            return 0
+        return 1 if self.R(self.R(float(v)) / self.R(float(t))) >= th else 0
+
+
+def swarm_rows():
+    """swarm.rs (M3 part 5), the f32 tier: Pheromone's evaporate (B) over strengths and rates at their edges, and in
+    sessions of repeated evaporation (T, frames of 20 steps, down to the subnormals and 0); is_detectable (A) at 0.01
+    and its neighbours; path_selection_probability (B) over empty, single, tied, cancelling, absorbing, NaN and ±inf
+    slices and draws; quorum_reached (B) over vote and voter counts to u32's maximum and past it (saturated) and
+    thresholds at their edges, with near ties at the rounded share; the serde codecs and Debug of SwarmBehavior,
+    PheromoneType and Pheromone (A)."""
+    m = g.Module("swarm")
+    rng = Rng(0x7377726D)  # "swrm"
+    sm = SwarmModel(T32)
+    tok, R, L = T32.tok, sm.R, sm.L
+    behaviors = enum_variants("swarm", "SwarmBehavior")
+    ptypes = enum_variants("swarm", "PheromoneType")
+    if behaviors != SWARM_BEHAVIORS or ptypes != PHEROMONE_TYPES:
+        raise SystemExit(f"gen: swarm's enums changed: {behaviors} {ptypes}")
+    if rs.struct_names(rs.module_src("swarm"), "Pheromone") != PH_FIELDS:
+        raise SystemExit("gen: Pheromone's fields changed")
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    def ph_toks(ph):
+        x, y, z, st, k = ph
+        return [tok(x), tok(y), tok(z), tok(st), g.e("PheromoneType", ptypes[k])]
+
+    strengths = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 0.7, 1.0, 2.0, INF)] + nb(L("0.01"))
+    rates = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.05, 0.3, 0.5, 0.95, 1.0, 2.0, INF)]
+    for i, st in enumerate(strengths):
+        for rate in rates:
+            ph = (R(float(i)), 0.0, -1.0, st, i % 4)
+            m.row("swarm::Pheromone::evaporate", "B", ph_toks(ph) + [tok(rate)],
+                  ph_toks(ph[:3] + (sm.evaporate(st, rate), ph[4])))
+    for _ in range(150):
+        st, rate = R(rng.uniform(0.0, 1.5)), R(rng.unit())
+        ph = (R(rng.uniform(-50.0, 50.0)), R(rng.uniform(-50.0, 50.0)), R(rng.uniform(-50.0, 50.0)), st, rng.int(0, 3))
+        m.row("swarm::Pheromone::evaporate", "B", ph_toks(ph) + [tok(rate)],
+              ph_toks(ph[:3] + (sm.evaporate(st, rate), ph[4])))
+    for st in strengths + [R(rng.unit()) for _ in range(10)]:
+        ph = (1.0, 2.0, 3.0, st, 2)
+        m.row("swarm::Pheromone::is_detectable", "A", ph_toks(ph), [g.i(sm.detectable(st))])
+
+    # Sessions: a deposit evaporating step by step, frames of 20 steps (T).
+    sess = [(1.0, [L("0.3")] * 20), (1.0, [L("0.05")] * 400), (1.0, [L("0.5")] * 200), (0.75, [L("0.95")] * 60),
+            (1.0, [L("0.001")] * 200)]
+    for _ in range(12):
+        sess.append((R(rng.uniform(0.0, 1.0)), [R(rng.uniform(0.0, 0.6)) for _ in range(100)]))
+    sess.append((1.0, [NAN, L("0.3"), -1.0, 2.0, INF, -INF, L("0.3")] + [L("0.2")] * 13))
+    for k, (st, ops) in enumerate(sess):
+        ph = (R(float(k)), R(0.5), R(-2.0), R(st), k % 4)
+        for at in range(0, len(ops), 20):
+            ins = ph_toks(ph)
+            s2 = ph[3]
+            for rate in ops[at:at + 20]:
+                ins.append(tok(R(rate)))
+                s2 = sm.evaporate(s2, R(rate))
+            ph = ph[:3] + (s2, ph[4])
+            m.row("swarm::Pheromone::session", "T", ins, ph_toks(ph))
+
+    # path_selection_probability: input 0 is the path's pheromone, the rest the slice.
+    slices = [[], [0.0], [-0.0], [1.0], [3.0, 7.0], [1.0, 2.0, 3.0, 4.0, 5.0], [1.0, 2.0, 5.0, 2.0], [2.0, 2.0],
+              [-1.0, 1.0], [-1.0, 0.5], [-0.0, -0.0], [NAN, 1.0], [1.0, NAN], [INF, 1.0], [INF, -INF], [-INF],
+              [F32_SUB], [16777216.0, 1.0, 1.0], [1.0, 1.0, 16777216.0], [1e30, 1.0, -1e30], [1e30, -1e30, 1.0],
+              [3e38, 3e38], [0.1] * 10, [0.1] * 100]
+    for n in (2, 3, 5, 8, 20, 100, 1000):
+        slices.append([rng.uniform(0.0, 10.0) for _ in range(n)])
+    paths = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1.0, 3.0, 5.0, 10.0, 1e30, INF)]
+    for k, sl in enumerate(slices):
+        sl = [R(x) for x in sl]
+        for x in (paths if len(sl) <= 100 else paths[k % 2::2]):
+            m.row("swarm::path_selection_probability", "B", [tok(x)] + [tok(a) for a in sl], [tok(sm.path(x, sl))])
+    for _ in range(100):
+        sl = [R(rng.uniform(0.0, 10.0)) for _ in range(rng.int(1, 8))]
+        x = sl[rng.int(0, len(sl) - 1)]
+        m.row("swarm::path_selection_probability", "B", [tok(x)] + [tok(a) for a in sl], [tok(sm.path(x, sl))])
+
+    votes = [0, 1, 3, 4, 6, 7, 10, 1 << 24, (1 << 24) + 1, U32_MAX, -1, U32_MAX + 1]
+    totals = [0, 1, 3, 10, (1 << 24) + 1, U32_MAX, -1, 1 << 40]
+    ths = [R(x) for x in (NAN, -INF, -1.0, 0.0, F32_SUB, 0.3, 0.5, 0.6, 1.0, 1.5, INF)]
+
+    def quorum_row(v, t, th):
+        m.row("swarm::quorum_reached", "B", [g.i(v), g.i(t), tok(th)], [g.i(sm.quorum(v, t, th))])
+
+    for v in votes:
+        for t in totals:
+            for th in ths:
+                quorum_row(v, t, th)
+    for _ in range(150):
+        t = rng.int(1, 1000)
+        v = rng.int(0, t)
+        for th in nb(R(R(float(v)) / R(float(t)))):
+            quorum_row(v, t, th)
+    for v, t, th in ((7, 10, 0.6), (4, 10, 0.6), (0, 0, 0.5), (3, 10, 0.5), (6, 10, 0.5), (6, 10, 0.6)):
+        quorum_row(v, t, R(th))
+
+    # serde and Debug.
+    for name, values in (("SwarmBehavior", behaviors), ("PheromoneType", ptypes)):
+        for n in values:
+            m.row(f"swarm::{name}::to_json", "A", [g.e(name, n)], [g.s(f'"{n}"')])
+            m.row(f"swarm::{name}::debug", "A", [g.e(name, n)], [g.s(n)])
+        docs = [f'"{n}"'.encode() for n in values] + [f'{{"{n}":null}}'.encode() for n in values]
+        docs += [f'"{values[0].lower()}"'.encode(), b"0", f'{{"{values[1]}":0}}'.encode(), b"null",
+                 f'["{values[2]}"]'.encode(), f' "{values[-1]}" '.encode(), b'"Unknown"', b'""']
+        for doc in docs:
+            try:
+                k = serde_unit(json_value(doc), values)
+            except JsonRefused:
+                k = None
+            m.row(f"swarm::{name}::from_json", "A", [g.sb(doc)],
+                  [g.err("Deserialize") if k is None else g.e(name, values[k])])
+
+    def ph_doc(ph):
+        x, y, z, st, k = ph
+        pos = ",".join(rs.json_float(a, 32) for a in (x, y, z))
+        return f'{{"position":[{pos}],"strength":{rs.json_float(st, 32)},"pheromone_type":"{ptypes[k]}"}}'
+
+    def ph_value(ph):
+        x, y, z, st, k = ph
+        return ("struct", "Pheromone", [("position", ("list", [("f32", a) for a in (x, y, z)])),
+                                        ("strength", ("f32", st)), ("pheromone_type", ("unit", ptypes[k]))])
+
+    seen = [(1.0, 2.0, 3.0, 0.75, 0), (0.0, 0.0, 0.0, 1.0, 2), (-0.0, NAN, INF, -1.0, 1), (0.1, 1e-7, 3e38, F32_SUB, 3)]
+    seen += [(rng.uniform(-100.0, 100.0), rng.uniform(-100.0, 100.0), rng.uniform(-100.0, 100.0), rng.unit(),
+              rng.int(0, 3)) for _ in range(16)]
+    seen = [(R(x), R(y), R(z), R(st), k) for x, y, z, st, k in seen]
+    docs = []
+    for ph in seen:
+        doc = ph_doc(ph)
+        m.row("swarm::Pheromone::to_json", "A", ph_toks(ph), [g.s(doc)])
+        v = ph_value(ph)
+        m.row("swarm::Pheromone::debug", "A", ph_toks(ph), [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(a == a and not math.isinf(a) for a in ph[:4]):
+            docs.append(doc.encode())
+    docs += [b'{"pheromone_type":"Home","strength":0.5,"position":[1,2,3]}', b'[[1,2,3],0.25,"Alarm"]',
+             b'{"position":[1,2],"strength":0.5,"pheromone_type":"Food"}',
+             b'{"position":[1,2,3,4],"strength":0.5,"pheromone_type":"Food"}',
+             b'{"position":{"x":1},"strength":0.5,"pheromone_type":"Food"}',
+             b'{"position":[1,2,3],"strength":0.5,"pheromone_type":"food"}',
+             b'{"position":[1,2,3],"strength":null,"pheromone_type":"Food"}',
+             b'{"position":[1,null,3],"strength":0.5,"pheromone_type":"Food"}',
+             b'{"position":[1,2,3],"strength":5,"pheromone_type":{"Trail":null}}',
+             b'{"position":[1e39,-1e39,0],"strength":-2.5,"pheromone_type":"Trail"}',
+             b'{"position":[1,2,3],"strength":1e400,"pheromone_type":"Trail"}',
+             b'{"position":[1,2,3],"strength":0.5}', b'{"position":[1,2,3],"strength":0.5,"pheromone_type":"Food","x":1}',
+             b"{}", b"null", b'"Food"', b' { "position" : [ 0.5 , -0.5 , 0 ] , "strength" : 1 , "pheromone_type" : "Home" } ']
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), PH_FIELDS)
+        except JsonRefused:
+            nodes = None
+        out = None
+        if nodes is not None:
+            pos = nodes[0]
+            xs = [json_node_float(a, 32) for a in pos] if isinstance(pos, list) and len(pos) == 3 else None
+            st = json_node_float(nodes[1], 32)
+            k = serde_unit(nodes[2], ptypes)
+            if xs is not None and None not in xs and st is not None and k is not None:
+                out = ph_toks((xs[0], xs[1], xs[2], st, k))
+        m.row("swarm::Pheromone::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
+    return m
+
+
 # ── bhava's call shapes (the M2 exit) ──
 #
 # bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
@@ -3385,7 +3591,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
            ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
-           ("kin", kin_rows), ("pack", pack_rows), ("bhava", bhava_rows)]
+           ("kin", kin_rows), ("pack", pack_rows), ("swarm", swarm_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

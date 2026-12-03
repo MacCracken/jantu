@@ -32,8 +32,32 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 part 2: contagion (EmotionalState, Susceptibility, `aggregate_pressure`), bhava's contagion and cohesion shapes | done 2026-12-03 |
 | M3 part 3: kin (Relatedness, Hamilton's rule, inclusive fitness, alarm calls) | done 2026-12-03 |
 | M3 part 4: pack (HuntPhase, hunt success, `food_share`) | done 2026-12-03 |
-| M3 part 5: swarm (SwarmBehavior, Pheromone, path selection, quorum) | next |
+| M3 part 5: swarm (SwarmBehavior, Pheromone, path selection, quorum) | done 2026-12-03 |
+| M3 part 6: territory (TerritoryMark with its u64 owner id, `territorial_response`), bhava's territory shape | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 part 5, 2026-12-03** (port-parity.md §18):
+- **`src/swarm.cyr`** (the f32 tier) and **`src/swarm_shared.cyr`** (SwarmBehavior and PheromoneType, their codecs
+  and Debug, Pheromone's field names): Pheromone's `evaporate` and `is_detectable`, `path_selection_probability` (the
+  sum from Rust's −0.0 seed over a `&[f32]`, 0 for a total ≤ 0) and `quorum_reached` (both counts saturated into
+  u32's range), in swarm.rs's order. No D11 change.
+- **Pheromone's position:** `[f32; 3]` is three fields, `position_x`, `position_y` and `position_z`, as garjan and
+  bijli flatten theirs (struct fields cannot be arrays); the codec copies them through a local `f32[3]` into
+  `src/json.cyr`'s and `src/debug.cyr`'s array helpers, so the document is serde's three-number array and Debug the
+  nested list.
+- **Rows:** `swarm` has 2,567, all at 0 ulp: `quorum_reached` 1,512 (B, near ties at the rounded share),
+  `path_selection_probability` 466 (B), `evaporate` 332 (B) and 105 session frames (T, down to the subnormals), the
+  codecs and Debug of the three types. The corpus is 134,056 rows on four targets.
+- **Tests:** `tests/swarm.tcyr`, 70 assertions: swarm.rs's seven tests and five doc tests, evaporation's clamp and its
+  decay below detection, path choice's edges and a sum whose order shows in either tier, the quorum's rounded share and
+  saturated counts, and the codecs (a position of two or four numbers refused); its f64 twin passes.
+  `tests/integration.tcyr` gains `swarm_decision_making`. The fuzz harness reads every input as the three types and
+  runs path choice and the quorum on its bits.
+- **Bookkeeping:** swarm has 25 of 25 items; the ledger has 154 of 363 tests ported.
+- **Bench** (load 5): `path_selection_probability` 19–21 ns (Rust 3), `quorum_reached` 17–19 ns (Rust 1).
+- **Gates:** `scripts/gates.sh` exits 0 in 386 s; coverage 231 of 234 functions (98%). The first run's PE corpus was
+  cut off by wine after the `json` module at a load of 7, with nothing failed; the PE corpus alone and then the full
+  gates passed on the rerun.
 
 **M3 part 4, 2026-12-03** (port-parity.md §17):
 - **`src/pack.cyr`** (the f32 tier) and **`src/pack_shared.cyr`** (HuntPhase, its codec and Debug):
@@ -449,6 +473,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M3 part 5: `swarm` (SwarmBehavior, Pheromone with `evaporate` and `is_detectable`, PheromoneType,
-`path_selection_probability` over a `&[f32]` with its sum, `quorum_reached` over two u32s). Then territory and signals, each with bhava's shapes over its types where bhava has one (territory, signals),
+M3 part 6: `territory` (TerritoryMark, its `[f32; 3]` position and u64 owner id, `decay`, `is_active`,
+`territorial_response`), with bhava's `mood_from_territorial` over its response. Then signals, each with bhava's shapes over its types where bhava has one (territory, signals),
 and the M3 exit: the reference scenarios (Hamilton's rule, emotional contagion after Hatfield, quorum sensing).

@@ -64,4 +64,6 @@ modules = [
     "src/kin.cyr",
     "src/pack_shared.cyr",
     "src/pack.cyr",
+    "src/swarm_shared.cyr",
+    "src/swarm.cyr",
 ]

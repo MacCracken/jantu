@@ -52,6 +52,9 @@
 #   size an `i:` token, saturated into u32's range), and Relatedness's codec and Debug (src/kin_shared.cyr);
 # - `pack` rows (M3 part 4): src/pack.cyr, the f32 tier: hunt_success_probability (class C, its `expf` at 0 ulp) and
 #   food_share (the pack size an `i:` token, saturated into u32's range), and HuntPhase's codec and Debug;
+# - `swarm` rows (M3 part 5): src/swarm.cyr, the f32 tier: Pheromone's evaporation one step at a time and in sessions
+#   (class T), its detectability, path_selection_probability (a slice built here), quorum_reached (the counts `i:`
+#   tokens, saturated into u32's range), and the codecs and Debug of SwarmBehavior, PheromoneType and Pheromone;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -90,6 +93,8 @@ include "src/kin_shared.cyr"
 include "src/kin.cyr"
 include "src/pack_shared.cyr"
 include "src/pack.cyr"
+include "src/swarm_shared.cyr"
+include "src/swarm.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -1498,6 +1503,101 @@ fn _par_pack(fp, fl): i64 {
       &jnt_hunt_phase_to_json, &jnt_hunt_phase_debug, &jnt_hunt_phase_from_json);
 }
 
+# ── swarm rows ──────────────────────────────────────────────────────────────────────
+
+# Fills *p from the inputs k … k + 4: the position's three `g:` values, the strength, and `e:` its type. 1, or -1.
+fn _par_ph_in(p: *JntPheromone, k): i64 {
+    var t = _par_variant_in(k + 4, _JNT_PHEROMONE_TYPE_NAMES, JNT_PHEROMONE_TYPE_COUNT);
+    if (t < 0) { return 0 - 1; }
+    var x: f32 = _par_in(k);
+    var y: f32 = _par_in(k + 1);
+    var z: f32 = _par_in(k + 2);
+    var s: f32 = _par_in(k + 3);
+    p.position_x = x;
+    p.position_y = y;
+    p.position_z = z;
+    p.strength = s;
+    p.pheromone_type = t;
+    return 1;
+}
+
+# Appends the deposit's position, strength and type. 1, or -1.
+fn _par_got_ph(p: *JntPheromone): i64 {
+    var x: f32 = p.position_x;
+    var y: f32 = p.position_y;
+    var z: f32 = p.position_z;
+    var s: f32 = p.strength;
+    _par_got_g(load32(&x));
+    _par_got_g(load32(&y));
+    _par_got_g(load32(&z));
+    _par_got_g(load32(&s));
+    var name = _jnt_name_at(_JNT_PHEROMONE_TYPE_NAMES, JNT_PHEROMONE_TYPE_COUNT, p.pheromone_type);
+    if (name == 0) { return 0 - 1; }
+    _par_got_e(_par_variant_tok_of("PheromoneType.", name));
+    return 1;
+}
+
+# One `swarm` row (src/swarm.cyr and src/swarm_shared.cyr).
+fn _par_swarm(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var ph: JntPheromone;
+    if (_par_eq(fp, fl, "swarm::path_selection_probability") == 1) {
+        if (_par_in_n < 1 || _par_in_n - 1 > _PAR_SLICE_CAP) { return 0 - 1; }
+        var ps: f32[_PAR_SLICE_CAP];
+        var i = 1;
+        while (i < _par_in_n) {
+            store32(&ps + 4 * (i - 1), _par_in(i));
+            i = i + 1;
+        }
+        var x: f32 = _par_in(0);
+        _par_got_g(jnt_path_selection_probability(x, &ps, _par_in_n - 1));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "swarm::quorum_reached") == 1) {
+        var th: f32 = _par_in(2);
+        _par_got_i(jnt_quorum_reached(_par_in(0), _par_in(1), th));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "swarm::Pheromone::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_pheromone_from_json(np, load64(&lw), &ph);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        return _par_got_ph(&ph);
+    }
+    var r = _par_unit_enum(fp, fl, "swarm::SwarmBehavior::", "SwarmBehavior.", _JNT_SWARM_BEHAVIOR_NAMES,
+      JNT_SWARM_BEHAVIOR_COUNT, &jnt_swarm_behavior_to_json, &jnt_swarm_behavior_debug, &jnt_swarm_behavior_from_json);
+    if (r != 0) { return r; }
+    r = _par_unit_enum(fp, fl, "swarm::PheromoneType::", "PheromoneType.", _JNT_PHEROMONE_TYPE_NAMES,
+      JNT_PHEROMONE_TYPE_COUNT, &jnt_pheromone_type_to_json, &jnt_pheromone_type_debug, &jnt_pheromone_type_from_json);
+    if (r != 0) { return r; }
+    if (_par_ph_in(&ph, 0) != 1) { return 0 - 1; }
+    if (_par_eq(fp, fl, "swarm::Pheromone::evaporate") == 1) {
+        var rate: f32 = _par_in(5);
+        jnt_pheromone_evaporate(&ph, rate);
+        return _par_got_ph(&ph);
+    }
+    if (_par_eq(fp, fl, "swarm::Pheromone::session") == 1) {
+        var at = 5;
+        while (at < _par_in_n) {
+            var step: f32 = _par_in(at);
+            jnt_pheromone_evaporate(&ph, step);
+            at = at + 1;
+        }
+        return _par_got_ph(&ph);
+    }
+    if (_par_eq(fp, fl, "swarm::Pheromone::is_detectable") == 1) {
+        _par_got_i(jnt_pheromone_is_detectable(&ph));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "swarm::Pheromone::to_json") == 1) { return _par_text(sb, jnt_pheromone_to_json(sb, &ph)); }
+    if (_par_eq(fp, fl, "swarm::Pheromone::debug") == 1) { return _par_debug_both(&jnt_pheromone_debug, &ph); }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -1699,6 +1799,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "contagion") == 1) { return _par_contagion(fp, fl); }
     if (_par_eq(mp, ml, "kin") == 1) { return _par_kin(fp, fl); }
     if (_par_eq(mp, ml, "pack") == 1) { return _par_pack(fp, fl); }
+    if (_par_eq(mp, ml, "swarm") == 1) { return _par_swarm(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

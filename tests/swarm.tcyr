@@ -1,0 +1,389 @@
+# jantu — src/swarm.cyr: Rust 1.2.0's swarm tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# swarm.rs's seven #[test]s and five doc tests run here as they are written. tests/golden/swarm.tsv pins every
+# function against the model at 0 ulp, the evaporation sessions included. Beside them: evaporation's rate clamp and its
+# multiplicative decay below detection, the detection threshold, path choice over an empty slice, a non-positive or NaN
+# total and a sum whose order shows in either tier, the quorum's rounded share and saturated counts, and the codecs and
+# Debug (Pheromone's three-number position). (Comments here name no precision: the f64 transform rewrites the word in
+# comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/swarm_shared.cyr"
+include "src/swarm.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C strings a then b (b may be "").
+fn holds2(sb, a, b) {
+    var na = strlen(a);
+    var nb = strlen(b);
+    if (load64(sb + 8) != na + nb) { return 0; }
+    if (memeq(load64(sb), a, na) != 1) { return 0; }
+    return memeq(load64(sb) + na, b, nb);
+}
+
+# |a - b| < tol.
+fn within(a: f32, b: f32, tol: f32): i64 {
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < tol) { return 1; }
+    return 0;
+}
+
+# EPSILON (2^-23), the Rust tests' bound.
+fn eps(): i64 {  # f32
+    var e: f32 = f32_from(0.00000011920928955078125);
+    return e;
+}
+
+# Fills *p with a deposit at (x, y, z) of the given strength and type. Returns 0.
+fn deposit(p: *JntPheromone, x: f32, y: f32, z: f32, strength: f32, kind): i64 {
+    p.position_x = x;
+    p.position_y = y;
+    p.position_z = z;
+    p.strength = strength;
+    p.pheromone_type = kind;
+    return 0;
+}
+
+# path_selection_probability over the slice (a, b).
+fn path2(x: f32, a: f32, b: f32): i64 {  # f32
+    var ps: f32[2];
+    _jnt_put(&ps, 0, a);
+    _jnt_put(&ps, 1, b);
+    var r: f32 = jnt_path_selection_probability(x, &ps, 2);
+    return r;
+}
+
+# path_selection_probability over the slice (a, b, c).
+fn path3(x: f32, a: f32, b: f32, c: f32): i64 {  # f32
+    var ps: f32[3];
+    _jnt_put(&ps, 0, a);
+    _jnt_put(&ps, 1, b);
+    _jnt_put(&ps, 2, c);
+    var r: f32 = jnt_path_selection_probability(x, &ps, 3);
+    return r;
+}
+
+# Every swarm behavior, written by serde_json and read back, is the same variant.
+# rust src/swarm.rs: serde_roundtrip_swarm_behavior
+fn serde_roundtrip_swarm_behavior() {
+    test_group("swarm: serde_roundtrip_swarm_behavior");
+    var k = 0;
+    while (k < JNT_SWARM_BEHAVIOR_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_swarm_behavior_to_json(sb, k);
+        var t, v = jnt_swarm_behavior_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(b, b2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A deposit, written and read back, keeps its strength, position and type.
+# rust src/swarm.rs: serde_roundtrip_pheromone
+fn serde_roundtrip_pheromone() {
+    test_group("swarm: serde_roundtrip_pheromone");
+    var p: JntPheromone;
+    deposit(&p, f32_from(1.0), f32_from(2.0), f32_from(3.0), f32_from(0.75), JNT_PHEROMONE_TYPE_FOOD);
+    var sb = sbuf(512);
+    var n = jnt_pheromone_to_json(sb, &p);
+    var p2: JntPheromone;
+    var t, v = jnt_pheromone_from_json(load64(sb), n, &p2);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+    var s: f32 = p.strength;
+    var s2: f32 = p2.strength;
+    var ep: f32 = eps();
+    assert(within(s, s2, ep), "(p.strength - p2.strength).abs() < f32::EPSILON");
+    var x2: f32 = p2.position_x;
+    var y2: f32 = p2.position_y;
+    var z2: f32 = p2.position_z;
+    assert(x2 == f32_from(1.0) && y2 == f32_from(2.0) && z2 == f32_from(3.0), "assert_eq!(p.position, p2.position)");
+    assert_eq(p2.pheromone_type, p.pheromone_type, "assert_eq!(p.pheromone_type, p2.pheromone_type)");
+    return 0;
+}
+
+# Every pheromone type, written and read back, is the same variant.
+# rust src/swarm.rs: serde_roundtrip_pheromone_type
+fn serde_roundtrip_pheromone_type() {
+    test_group("swarm: serde_roundtrip_pheromone_type");
+    var k = 0;
+    while (k < JNT_PHEROMONE_TYPE_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_pheromone_type_to_json(sb, k);
+        var t, v = jnt_pheromone_type_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(pt, pt2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# 30% evaporates: 1 · (1 − 0.3) = 0.7.
+# rust src/swarm.rs: pheromone_evaporates
+fn pheromone_evaporates() {
+    test_group("swarm: pheromone_evaporates");
+    var p: JntPheromone;
+    var z: f32 = f32_from(0.0);
+    deposit(&p, z, z, z, f32_from(1.0), JNT_PHEROMONE_TYPE_TRAIL);
+    jnt_pheromone_evaporate(&p, f32_from(0.3));
+    var s: f32 = p.strength;
+    var ep: f32 = eps();
+    assert(within(s, f32_from(0.7), ep), "(p.strength - 0.7).abs() < f32::EPSILON");
+    return 0;
+}
+
+# A path's choice is its share of the pheromone.
+# rust src/swarm.rs: path_selection_proportional
+fn path_selection_proportional() {
+    test_group("swarm: path_selection_proportional");
+    var prob: f32 = path2(f32_from(3.0), f32_from(3.0), f32_from(7.0));
+    assert(within(prob, f32_from(0.3), f32_from(0.01)), "(prob - 0.3).abs() < 0.01");
+    return 0;
+}
+
+# 7 of 10 reach a 0.6 quorum; 4 of 10 do not.
+# rust src/swarm.rs: quorum_reached_majority
+fn quorum_reached_majority() {
+    test_group("swarm: quorum_reached_majority");
+    assert_eq(jnt_quorum_reached(7, 10, f32_from(0.6)), 1, "quorum_reached(7, 10, 0.6)");
+    assert_eq(jnt_quorum_reached(4, 10, f32_from(0.6)), 0, "!quorum_reached(4, 10, 0.6)");
+    return 0;
+}
+
+# No voters: no quorum.
+# rust src/swarm.rs: quorum_empty_group
+fn quorum_empty_group() {
+    test_group("swarm: quorum_empty_group");
+    assert_eq(jnt_quorum_reached(0, 0, f32_from(0.5)), 0, "!quorum_reached(0, 0, 0.5)");
+    return 0;
+}
+
+# SwarmBehavior's doc example.
+# rust src/swarm.rs: doc SwarmBehavior
+fn doc_swarm_behavior() {
+    test_group("swarm: the SwarmBehavior doc example");
+    var behavior = JNT_SWARM_BEHAVIOR_FORAGING;
+    assert(behavior != JNT_SWARM_BEHAVIOR_DEFENSE, "assert_ne!(behavior, SwarmBehavior::Defense)");
+    return 0;
+}
+
+# Pheromone's doc example: two evaporations of 0.3 multiply, 0.7 then 0.49.
+# rust src/swarm.rs: doc Pheromone
+fn doc_pheromone() {
+    test_group("swarm: the Pheromone doc example");
+    var p: JntPheromone;
+    var z: f32 = f32_from(0.0);
+    deposit(&p, z, z, z, f32_from(1.0), JNT_PHEROMONE_TYPE_TRAIL);
+    jnt_pheromone_evaporate(&p, f32_from(0.3));
+    var s: f32 = p.strength;
+    var ep: f32 = eps();
+    assert(within(s, f32_from(0.7), ep), "1.0 * (1.0 - 0.3) = 0.7");
+    jnt_pheromone_evaporate(&p, f32_from(0.3));
+    var s2: f32 = p.strength;
+    assert(within(s2, f32_from(0.49), f32_from(0.01)), "0.7 * 0.7 = 0.49, multiplicative decay");
+    return 0;
+}
+
+# PheromoneType's doc example.
+# rust src/swarm.rs: doc PheromoneType
+fn doc_pheromone_type() {
+    test_group("swarm: the PheromoneType doc example");
+    var kind = JNT_PHEROMONE_TYPE_FOOD;
+    assert(kind != JNT_PHEROMONE_TYPE_ALARM, "assert_ne!(kind, PheromoneType::Alarm)");
+    return 0;
+}
+
+# path_selection_probability's doc example.
+# rust src/swarm.rs: doc path_selection_probability
+fn doc_path_selection_probability() {
+    test_group("swarm: the path_selection_probability doc example");
+    var prob: f32 = path2(f32_from(3.0), f32_from(3.0), f32_from(7.0));
+    assert(within(prob, f32_from(0.3), f32_from(0.01)), "(prob - 0.3).abs() < 0.01");
+    return 0;
+}
+
+# quorum_reached's doc example.
+# rust src/swarm.rs: doc quorum_reached
+fn doc_quorum_reached() {
+    test_group("swarm: the quorum_reached doc example");
+    assert_eq(jnt_quorum_reached(7, 10, f32_from(0.6)), 1, "quorum_reached(7, 10, 0.6)");
+    assert_eq(jnt_quorum_reached(4, 10, f32_from(0.6)), 0, "!quorum_reached(4, 10, 0.6)");
+    return 0;
+}
+
+# Evaporation clamps its rate (2 empties, −1 keeps, NaN spoils), keeps the position, and repeated 5% steps fall below
+# detection; detection is strict at 0.01.
+fn evaporation_surface() {
+    test_group("swarm: evaporation and detection");
+    var p: JntPheromone;
+    var one: f32 = f32_from(1.0);
+    deposit(&p, f32_from(5.0), one, f32_from(-5.0), one, JNT_PHEROMONE_TYPE_FOOD);
+    jnt_pheromone_evaporate(&p, f32_from(2.0));
+    var s0: f32 = p.strength;
+    assert(s0 == f32_from(0.0), "a rate of 2 clamps to 1: all gone");
+    p.strength = one;
+    var m1: f32 = -one;
+    jnt_pheromone_evaporate(&p, m1);
+    var s1: f32 = p.strength;
+    assert(s1 == one, "a rate of -1 clamps to 0: nothing lost");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    jnt_pheromone_evaporate(&p, nan);
+    var s2: f32 = p.strength;
+    assert_eq(_jnt_is_nan(s2), 1, "a NaN rate passes through to the strength");
+    p.strength = one;
+    var k = 0;
+    while (k < 100) {
+        jnt_pheromone_evaporate(&p, f32_from(0.05));
+        k = k + 1;
+    }
+    var s3: f32 = p.strength;
+    assert(s3 > zero && s3 < f32_from(0.01), "0.95^100 is about 0.006");
+    assert_eq(jnt_pheromone_is_detectable(&p), 0, "and no longer detectable");
+    var px: f32 = p.position_x;
+    var pz: f32 = p.position_z;
+    assert(px == f32_from(5.0) && pz == f32_from(-5.0), "the position stays");
+    p.strength = f32_from(0.01);
+    assert_eq(jnt_pheromone_is_detectable(&p), 0, "0.01 itself is not detectable");
+    return 0;
+}
+
+# Path choice: no paths or a total ≤ 0 give 0, a NaN total gives NaN, and the sum runs left to right: [1e20, 1, -1e20]
+# totals 0 (the 1 absorbed) where [1e20, -1e20, 1] totals 1, in either tier.
+fn path_surface() {
+    test_group("swarm: path_selection_probability's surface");
+    var ps: f32[1];
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var e: f32 = jnt_path_selection_probability(one, &ps, 0);
+    assert(e == zero, "no paths: 0");
+    var m1: f32 = -one;
+    var neg: f32 = path2(one, m1, f32_from(0.5));
+    assert(neg == zero, "a negative total: 0");
+    var nan: f32 = zero / zero;
+    var pn: f32 = path2(one, nan, one);
+    assert_eq(_jnt_is_nan(pn), 1, "a NaN pheromone: NaN");
+    var big: f32 = f32_from(100000000000000000000.0);
+    var nbig: f32 = -big;
+    var a: f32 = path3(one, big, one, nbig);
+    assert(a == zero, "[1e20, 1, -1e20] totals 0: 0");
+    var b: f32 = path3(one, big, nbig, one);
+    assert(b == one, "[1e20, -1e20, 1] totals 1: 1");
+    return 0;
+}
+
+# Quorum: the share is rounded before the comparison, votes past the total pass any threshold up to their share, no
+# votes reach a threshold of 0, and counts past u32's range saturate.
+fn quorum_surface() {
+    test_group("swarm: quorum_reached's surface");
+    assert_eq(jnt_quorum_reached(6, 10, f32_from(0.6)), 1, "6/10 rounds to 0.6: reached");
+    assert_eq(jnt_quorum_reached(1, 3, f32_from(0.33)), 1, "1/3 >= 0.33");
+    assert_eq(jnt_quorum_reached(12, 10, f32_from(1.2)), 1, "votes past the total: a share of 1.2");
+    assert_eq(jnt_quorum_reached(0, 10, f32_from(0.0)), 1, "no votes reach a threshold of 0");
+    assert_eq(jnt_quorum_reached(0 - 5, 10, f32_from(0.0)), 1, "negative votes saturate to 0");
+    assert_eq(jnt_quorum_reached(5, 0 - 1, f32_from(0.0)), 0, "a negative total saturates to none: no quorum");
+    var a = jnt_quorum_reached(4294967295, 1099511627776, f32_from(1.0));
+    assert_eq(a, 1, "2^40 voters count as u32's maximum: all of them voted");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    assert_eq(jnt_quorum_reached(7, 10, nan), 0, "a NaN threshold is never reached");
+    return 0;
+}
+
+# The codecs and Debug: Pheromone's document and Debug in both forms, a short buffer, refused documents (a position of
+# other than three numbers) leaving the deposit untouched, -1 for a type that is no variant; the enums by name.
+fn codec_surface() {
+    test_group("swarm: the codecs and Debug");
+    var p: JntPheromone;
+    deposit(&p, f32_from(1.0), f32_from(2.0), f32_from(3.0), f32_from(0.75), JNT_PHEROMONE_TYPE_FOOD);
+    var sb = sbuf(512);
+    jnt_pheromone_to_json(sb, &p);
+    var doc = "{\"position\":[1.0,2.0,3.0],\"strength\":0.75,\"pheromone_type\":\"Food\"}";
+    assert_eq(holds2(sb, doc, ""), 1, "the document");
+    sb = sbuf(512);
+    jnt_pheromone_debug(sb, &p, 0, 0);
+    assert_eq(holds2(sb, "Pheromone { position: [1.0, 2.0, 3.0], strength: 0.75, pheromone_type: Food }", ""), 1,
+      "{:?}");
+    sb = sbuf(512);
+    jnt_pheromone_debug(sb, &p, 1, 0);
+    var da = "Pheromone {\n    position: [\n        1.0,\n        2.0,\n        3.0,\n    ],\n";
+    assert_eq(holds2(sb, da, "    strength: 0.75,\n    pheromone_type: Food,\n}"), 1, "{:#?}");
+    sb = sbuf(9);
+    assert_eq(jnt_pheromone_to_json(sb, &p), 66, "the whole length on a short buffer");
+    assert_eq(load64(sb + 8), 9, "cut at the room");
+    assert_eq(load8(&_t_buf + 9), 170, "nothing past it");
+    var two = "{\"position\":[1,2],\"strength\":0.5,\"pheromone_type\":\"Food\"}";
+    var t, v = jnt_pheromone_from_json(two, strlen(two), &p);
+    assert_eq(v, JNT_ERR_DESERIALIZE, "two numbers for the position: Deserialize");
+    var four = "{\"position\":[1,2,3,4],\"strength\":0.5,\"pheromone_type\":\"Food\"}";
+    var t2, v2 = jnt_pheromone_from_json(four, strlen(four), &p);
+    assert_eq(v2, JNT_ERR_DESERIALIZE, "four: Deserialize");
+    var kept: f32 = p.strength;
+    assert(kept == f32_from(0.75), "and the deposit untouched");
+    var seq = "[[0.5,-0.5,0],1,\"Home\"]";
+    var t3, v3 = jnt_pheromone_from_json(seq, strlen(seq), &p);
+    var y3: f32 = p.position_y;
+    assert(is_err_result(t3) == 0 && p.pheromone_type == JNT_PHEROMONE_TYPE_HOME && y3 == f32_from(-0.5),
+      "serde's sequence form");
+    p.pheromone_type = JNT_PHEROMONE_TYPE_COUNT;
+    sb = sbuf(512);
+    assert_eq(jnt_pheromone_to_json(sb, &p), 0 - 1, "a type that is no variant: -1");
+    assert_eq(jnt_pheromone_debug(sb, &p, 0, 0), 0 - 1, "for Debug too");
+    assert_eq(load64(sb + 8), 0, "and nothing written");
+    sb = sbuf(512);
+    jnt_swarm_behavior_to_json(sb, JNT_SWARM_BEHAVIOR_RECRUITMENT);
+    assert_eq(holds2(sb, "\"Recruitment\"", ""), 1, "SwarmBehavior's to_json");
+    var t4, v4 = jnt_pheromone_type_from_json("{\"Home\":null}", 13);
+    assert_eq(v4, JNT_PHEROMONE_TYPE_HOME, "PheromoneType's map form");
+    assert_eq(jnt_swarm_behavior_debug(sb, 0 - 1), 0 - 1, "no variant: -1");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    serde_roundtrip_swarm_behavior();
+    serde_roundtrip_pheromone();
+    serde_roundtrip_pheromone_type();
+    pheromone_evaporates();
+    path_selection_proportional();
+    quorum_reached_majority();
+    quorum_empty_group();
+    doc_swarm_behavior();
+    doc_pheromone();
+    doc_pheromone_type();
+    doc_path_selection_probability();
+    doc_quorum_reached();
+    evaporation_surface();
+    path_surface();
+    quorum_surface();
+    codec_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

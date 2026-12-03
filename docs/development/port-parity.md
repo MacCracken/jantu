@@ -931,3 +931,45 @@ sums `i/n + 0.1` from −0.0 as Rust's `Sum` does and finds the closed form with
 gets 10, and a NaN rank passes through. `tests/integration.tcyr` gains `alpha_predator_hunts_successfully`. The fuzz
 harness reads every input as a HuntPhase and runs both functions on its first 12 bytes: the chance stays in [0, 0.95]
 for any bits, and a share is 0 for an empty pack and NaN only from a NaN rank.
+
+## 18. swarm (M3 part 5, 2026-12-03)
+
+`src/swarm.cyr`, the f32 tier, with `src/swarm_shared.cyr` (SwarmBehavior and PheromoneType, their codecs and Debug,
+and Pheromone's field names). swarm.rs has no `Default` or `new` literal, so no generated data file. Its f64 twin and
+suite are generated, and the suite passes.
+
+**Transcribed in swarm.rs's order.** `evaporate` is `strength *= 1 − rate.clamp(0, 1)`, one rounded product (Rust's
+clamp, so a NaN rate spoils the strength); `is_detectable` is `strength > 0.01`. `path_selection_probability` sums
+the pheromones left to right from −0.0, the seed of Rust's float `Sum` (P1), over a `&[f32]` read through `_jnt_at`,
+returns 0 for a total ≤ 0 (a NaN total passes that test and gives NaN) and else the path's share. `quorum_reached` is
+false for no voters and else `votes as f32 / total as f32 >= threshold`, the share rounded before the comparison; both
+counts, u32s in 1.2.0, are i64s saturated into u32's range (ADR 002 row 7).
+
+**Pheromone's `[f32; 3]` position.** Cyrius struct fields cannot be arrays (port plan §2), so the position is three
+consecutive fields, `position_x`, `position_y` and `position_z`, the form garjan's and bijli's soorat types use; the
+8-byte type field comes first. The codec copies the three into a local `f32[3]` and hands it to `src/json.cyr`'s and
+`src/debug.cyr`'s array helpers (`_jnt_jw_nums`, `_jnt_jr_nums`, `_jnt_dbg_nums`, each renamed to its f64 twin by the
+transform), so the document is serde's three-number array (exactly three on read: two or four refuse) and the Debug
+text the nested list, a level deeper in `{:#?}`. The values are read as written; 1.2.0 validates nothing here.
+
+| Rows (`tests/golden/swarm.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `Pheromone::evaporate`: 14 strengths (NaN, ±inf, −1, ±0, the smallest subnormal, 0.01 and its neighbours, 0.5 to 2) × 13 rates (NaN, ±inf, −1, ±0, the smallest subnormal, 0.05 to 2); 150 drawn | B | 332 |
+| 18 sessions of repeated evaporation in frames of 20 steps: 20 steps at 0.3, 400 at 0.05, 200 at 0.5 and 0.001, 60 at 0.95 (into the subnormals and 0), 12 drawn, one through NaN, ±inf and out-of-range rates | T | 105 |
+| `Pheromone::is_detectable` at 0.01 and its neighbours | A | 24 |
+| `path_selection_probability`: 31 slices (empty, single, tied, negative, ±0, NaN first and last, ±inf, cancelling `[10³⁰, 1, −10³⁰]` against `[10³⁰, −10³⁰, 1]`, absorbing `[2²⁴, 1, 1]`, 10 and 100 tenths, drawn up to 1,000 long) × 12 path values or half of them; 100 drawn | B | 466 |
+| `quorum_reached`: 12 vote counts × 8 voter counts (0 to u32's maximum, −1, 2⁴⁰) × 11 thresholds (NaN, ±inf, −1, 0, the smallest subnormal, 0.3 to 1.5); 150 near ties, the threshold at the rounded share and a step either side; the tests' | B | 1,512 |
+| the codecs and Debug of SwarmBehavior, PheromoneType and Pheromone | A | 5 + 18 + 5; 4 + 16 + 4; 20 + 36 + 20 |
+
+Every row passes at 0 ulp on the four targets. No D11 change.
+
+**Tests.** `tests/swarm.tcyr` has 70 assertions: swarm.rs's seven tests and five doc tests as written (the doc's two
+evaporations multiply to 0.49), evaporation at a rate of 2, −1 and NaN, a hundred 5% steps falling below detection
+with the position kept, 0.01 itself undetectable, path choice with no paths, a negative total, a NaN pheromone and a
+sum whose order shows in either tier (`[10²⁰, 1, −10²⁰]` totals 0, `[10²⁰, −10²⁰, 1]` totals 1), the quorum at a
+rounded share of 6/10 against 0.6, votes past the total, no votes against a threshold of 0, negative and 2⁴⁰ counts and
+a NaN threshold, and the codecs (the document, both Debug forms, a short buffer, a position of two or four numbers
+refused, serde's sequence form, a type that is no variant). `tests/integration.tcyr` gains `swarm_decision_making`.
+The fuzz harness reads every input as the three types (a deposit read with finite numbers round-trips bit for bit),
+runs path choice over its bytes (a NaN path gives NaN, or 0 when the total is not above 0) and the quorum on its first
+20 bytes.

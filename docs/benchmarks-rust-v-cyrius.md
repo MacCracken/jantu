@@ -256,3 +256,17 @@ their record).
 **Findings.** `hunt_success_probability` is one correctly rounded `expf` (27–28 ns) and the clamp, max, saturation
 and conversion calls Rust inlines. `food_share` is constant time in the port as in 1.2.0: 10 and 10,000 members cost
 the same, five operations and the saturation and conversion behind a call.
+
+## M3 part 5: swarm (2026-12-03)
+
+1.2.0's criterion group `swarm`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 5 (memory's `reinforce` at 22–25 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `swarm/path_selection_probability` (3, [1, 2, 3, 4, 5]) | 3 ns | 19–21 ns |
+| `swarm/quorum_reached` (7, 10, 0.6) | 1 ns | 17–19 ns |
+
+**Findings.** `path_selection_probability` is five dependent additions through the inlined `_jnt_at`, a comparison
+and a division: about 3 ns an element, as `group_cohesion`'s. `quorum_reached` is two saturations and two conversions
+(calls Rust inlines), a division and a comparison.

@@ -3,8 +3,8 @@
 #
 # Each test crosses modules. scripts/rust_test_ledger.py dates each one by the latest module it uses: M2 brings
 # `fearful_fast_creature_flees` (instinct and survival), M3 part 1 `social_dynamics` (social), M3 part 4
-# `alpha_predator_hunts_successfully` (survival and pack); the rest join at M3's later parts and M4. (Comments here name
-# no precision: the f64 transform rewrites the word in comments too.)
+# `alpha_predator_hunts_successfully` (survival and pack), M3 part 5 `swarm_decision_making` (swarm); the rest join at
+# M3's later parts and M4. (Comments here name no precision: the f64 transform rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -25,6 +25,8 @@ include "src/social_shared.cyr"
 include "src/social.cyr"
 include "src/pack_shared.cyr"
 include "src/pack.cyr"
+include "src/swarm_shared.cyr"
+include "src/swarm.cyr"
 
 # A creature with a high fear drive selects fear as its dominant instinct, and flees when it has the speed.
 # rust tests/integration.rs: fearful_fast_creature_flees
@@ -95,11 +97,39 @@ fn alpha_predator_hunts_successfully() {
     return 0;
 }
 
+# Swarm intelligence: a fresh trail is detectable, the strongest trail is the likeliest path, quorum needs its
+# threshold, and the trail evaporates.
+# rust tests/integration.rs: swarm_decision_making
+fn swarm_decision_making() {
+    test_group("integration: swarm_decision_making");
+    var trail: JntPheromone;
+    trail.position_x = f32_from(5.0);
+    trail.position_y = f32_from(0.0);
+    trail.position_z = f32_from(5.0);
+    trail.strength = f32_from(1.0);
+    trail.pheromone_type = JNT_PHEROMONE_TYPE_TRAIL;
+    assert_eq(jnt_pheromone_is_detectable(&trail), 1, "trail.is_detectable()");
+    var ps: f32[4];
+    _jnt_put(&ps, 0, f32_from(1.0));
+    _jnt_put(&ps, 1, f32_from(2.0));
+    _jnt_put(&ps, 2, f32_from(5.0));
+    _jnt_put(&ps, 3, f32_from(2.0));
+    var prob: f32 = jnt_path_selection_probability(f32_from(5.0), &ps, 4);
+    assert(prob > f32_from(0.4), "strongest trail should dominate");
+    assert_eq(jnt_quorum_reached(3, 10, f32_from(0.5)), 0, "30% < 50% threshold");
+    assert_eq(jnt_quorum_reached(6, 10, f32_from(0.5)), 1, "60% >= 50% threshold");
+    jnt_pheromone_evaporate(&trail, f32_from(0.95));
+    var s: f32 = trail.strength;
+    assert(s < f32_from(0.1), "trail.strength < 0.1");
+    return 0;
+}
+
 # Runs every ported test; returns the number of failed assertions.
 fn main() {
     alloc_init();
     fearful_fast_creature_flees();
     alpha_predator_hunts_successfully();
+    swarm_decision_making();
     social_dynamics();
     return assert_summary();
 }

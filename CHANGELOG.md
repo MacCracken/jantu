@@ -136,6 +136,13 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   the exponential's among them. `tests/pack.tcyr` holds pack.rs's 8 tests and 3 doc tests (44 assertions: the closed
   form against the series for every pack of 1 to 500), and its f64 twin passes. `tests/integration.tcyr` gains
   `alpha_predator_hunts_successfully`.
+- **swarm** (M3 part 5, `src/swarm.cyr` with `src/swarm_shared.cyr`; port-parity.md §18): SwarmBehavior,
+  PheromoneType, Pheromone (`evaporate`, `is_detectable`), `path_selection_probability` (its sum from the −0.0 seed
+  of Rust's `Sum`, over a `&[f32]`) and `quorum_reached` (two counts saturated into u32's range), in swarm.rs's order,
+  with the codecs and Debug of all three types. Pheromone's `[f32; 3]` position is three fields, `position_x`,
+  `position_y` and `position_z` (the sibling ports' form), written and read as serde's three-number array. Its 2,567
+  rows pass at 0 ulp, 105 evaporation session frames among them. `tests/swarm.tcyr` holds swarm.rs's 7 tests and 5
+  doc tests (70 assertions), and its f64 twin passes. `tests/integration.tcyr` gains `swarm_decision_making`.
 - **Slices**: `_jnt_at` / `_jnt64_at` read element i of a `&[f32]` / `&[f64]` and `_jnt_put` / `_jnt64_put` set one
   (`src/mathx.cyr`). A tier module reads a slice only through `_jnt_at`, which `gen_f64.py` renames, as no 32-bit load
   may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
@@ -152,7 +159,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `kin`, 3,713; `pack`,
-  2,600; `bhava`, 1,569. The corpus is 131,489 rows, all ok on four targets.
+  2,600; `swarm`, 2,567; `bhava`, 1,569. The corpus is 134,056 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

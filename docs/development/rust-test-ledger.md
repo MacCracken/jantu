@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 141 ported; 41 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 154 ported; 28 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -35,10 +35,10 @@
 | `src/social.rs` | 8 | 3 | 11 | 0 | 0 | — |
 | `src/stress.rs` | 12 | 4 | 16 | 0 | 0 | — |
 | `src/survival.rs` | 6 | 3 | 9 | 0 | 0 | — |
-| `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
+| `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
-| `tests/integration.rs` | 6 | 0 | 3 | 0 | 0 | 2 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **141** | **0** | **0** | |
+| `tests/integration.rs` | 6 | 0 | 4 | 0 | 0 | 1 (M3), 1 (M4) |
+| **Total** | **258** | **105** | **154** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -182,6 +182,19 @@
 | `src/survival.rs` `serde_roundtrip_threat_response` | `tests/survival.tcyr` `serde_roundtrip_threat_response` |
 | `src/survival.rs` `slow_small_freezes` | `tests/survival.tcyr` `slow_small_freezes` |
 | `src/survival.rs` `submissive_low_rank_fawns` | `tests/survival.tcyr` `submissive_low_rank_fawns` |
+| `src/swarm.rs` `doc Pheromone` | `tests/swarm.tcyr` `doc_pheromone` |
+| `src/swarm.rs` `doc PheromoneType` | `tests/swarm.tcyr` `doc_pheromone_type` |
+| `src/swarm.rs` `doc SwarmBehavior` | `tests/swarm.tcyr` `doc_swarm_behavior` |
+| `src/swarm.rs` `doc path_selection_probability` | `tests/swarm.tcyr` `doc_path_selection_probability` |
+| `src/swarm.rs` `doc quorum_reached` | `tests/swarm.tcyr` `doc_quorum_reached` |
+| `src/swarm.rs` `path_selection_proportional` | `tests/swarm.tcyr` `path_selection_proportional` |
+| `src/swarm.rs` `pheromone_evaporates` | `tests/swarm.tcyr` `pheromone_evaporates` |
+| `src/swarm.rs` `quorum_empty_group` | `tests/swarm.tcyr` `quorum_empty_group` |
+| `src/swarm.rs` `quorum_reached_majority` | `tests/swarm.tcyr` `quorum_reached_majority` |
+| `src/swarm.rs` `serde_roundtrip_pheromone` | `tests/swarm.tcyr` `serde_roundtrip_pheromone` |
+| `src/swarm.rs` `serde_roundtrip_pheromone_type` | `tests/swarm.tcyr` `serde_roundtrip_pheromone_type` |
+| `src/swarm.rs` `serde_roundtrip_swarm_behavior` | `tests/swarm.tcyr` `serde_roundtrip_swarm_behavior` |
 | `tests/integration.rs` `alpha_predator_hunts_successfully` | `tests/integration.tcyr` `alpha_predator_hunts_successfully` |
 | `tests/integration.rs` `fearful_fast_creature_flees` | `tests/integration.tcyr` `fearful_fast_creature_flees` |
 | `tests/integration.rs` `social_dynamics` | `tests/integration.tcyr` `social_dynamics` |
+| `tests/integration.rs` `swarm_decision_making` | `tests/integration.tcyr` `swarm_decision_making` |
