@@ -1,0 +1,454 @@
+# jantu — src/mating.cyr: Rust 1.2.0's mating tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# mating.rs's twelve #[test]s and six doc tests run here as they are written. tests/golden/mating.tsv pins every
+# function against the model at 0 ulp, the two ln_1p terms among them. Beside them: the attractiveness's clamps and its
+# NaN, acceptance at, below and above the threshold, with nothing left above it, with a NaN threshold, and with its
+# competition saturated past u32's range or negative, the display cost's clamps and NaN paths, the selection pressure's
+# guard, NaN and infinity, and the codecs and Debug. (Comments here name no precision: the f64 transform rewrites the
+# word in comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/mating_shared.cyr"
+include "src/mating.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C strings a then b (b may be "").
+fn holds2(sb, a, b) {
+    var na = strlen(a);
+    var nb = strlen(b);
+    if (load64(sb + 8) != na + nb) { return 0; }
+    if (memeq(load64(sb), a, na) != 1) { return 0; }
+    return memeq(load64(sb) + na, b, nb);
+}
+
+# |a - b| < EPSILON (2^-23), the Rust tests' bound.
+fn close(a: f32, b: f32): i64 {
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < eps) { return 1; }
+    return 0;
+}
+
+# Fills *p with the five traits. Returns 0.
+fn traits(p: *JntFitnessTraits, c: f32, d: f32, t: f32, gq: f32, v: f32) {
+    p.condition = c;
+    p.display_quality = d;
+    p.territory_quality = t;
+    p.genetic_quality = gq;
+    p.vigor = v;
+    return 0;
+}
+
+# The Rust tests' good mate (their `good_mate()`). Returns 0.
+fn good_mate(p: *JntFitnessTraits) {
+    return traits(p, f32_from(0.9), f32_from(0.85), f32_from(0.8), f32_from(0.7), f32_from(0.8));
+}
+
+# The Rust tests' poor mate (their `poor_mate()`). Returns 0.
+fn poor_mate(p: *JntFitnessTraits) {
+    return traits(p, f32_from(0.2), f32_from(0.1), f32_from(0.1), f32_from(0.3), f32_from(0.2));
+}
+
+# A good mate is more attractive than a poor one.
+# rust src/mating.rs: good_mate_more_attractive
+fn good_mate_more_attractive() {
+    test_group("mating: good_mate_more_attractive");
+    var g: JntFitnessTraits;
+    var q: JntFitnessTraits;
+    good_mate(&g);
+    poor_mate(&q);
+    var ga: f32 = jnt_fitness_traits_attractiveness(&g);
+    var qa: f32 = jnt_fitness_traits_attractiveness(&q);
+    assert(ga > qa, "good_mate().attractiveness() > poor_mate().attractiveness()");
+    return 0;
+}
+
+# Attractiveness lies in [0, 1].
+# rust src/mating.rs: attractiveness_bounded
+fn attractiveness_bounded() {
+    test_group("mating: attractiveness_bounded");
+    var g: JntFitnessTraits;
+    good_mate(&g);
+    var a: f32 = jnt_fitness_traits_attractiveness(&g);
+    assert(a >= f32_from(0.0) && a <= f32_from(1.0), "(0.0..=1.0).contains(&a)");
+    return 0;
+}
+
+# A good mate is accepted.
+# rust src/mating.rs: high_quality_accepted
+fn high_quality_accepted() {
+    test_group("mating: high_quality_accepted");
+    var g: JntFitnessTraits;
+    good_mate(&g);
+    var prob: f32 = jnt_mate_acceptance(&g, f32_from(0.3), 2);
+    assert(prob > f32_from(0.5), "good mate should be accepted");
+    return 0;
+}
+
+# A poor mate is rejected.
+# rust src/mating.rs: low_quality_rejected
+fn low_quality_rejected() {
+    test_group("mating: low_quality_rejected");
+    var q: JntFitnessTraits;
+    poor_mate(&q);
+    var prob: f32 = jnt_mate_acceptance(&q, f32_from(0.5), 5);
+    assert(prob == f32_from(0.0), "poor mate should be rejected");
+    return 0;
+}
+
+# More competition does not raise acceptance.
+# rust src/mating.rs: more_competition_pickier
+fn more_competition_pickier() {
+    test_group("mating: more_competition_pickier");
+    var g: JntFitnessTraits;
+    good_mate(&g);
+    var few: f32 = jnt_mate_acceptance(&g, f32_from(0.5), 1);
+    var many: f32 = jnt_mate_acceptance(&g, f32_from(0.5), 20);
+    assert(few >= many, "more competition should not increase acceptance");
+    return 0;
+}
+
+# A more intense display costs more.
+# rust src/mating.rs: display_cost_increases_with_intensity
+fn display_cost_increases_with_intensity() {
+    test_group("mating: display_cost_increases_with_intensity");
+    var low: f32 = jnt_display_cost(f32_from(0.2), f32_from(0.8));
+    var high: f32 = jnt_display_cost(f32_from(0.9), f32_from(0.8));
+    assert(high > low, "high > low");
+    return 0;
+}
+
+# A display costs a sickly creature more.
+# rust src/mating.rs: poor_condition_costlier_display
+fn poor_condition_costlier_display() {
+    test_group("mating: poor_condition_costlier_display");
+    var healthy: f32 = jnt_display_cost(f32_from(0.7), f32_from(0.9));
+    var sickly: f32 = jnt_display_cost(f32_from(0.7), f32_from(0.2));
+    assert(sickly > healthy, "sickly > healthy");
+    return 0;
+}
+
+# A skewed sex ratio selects harder than a balanced one.
+# rust src/mating.rs: balanced_sex_ratio_low_pressure
+fn balanced_sex_ratio_low_pressure() {
+    test_group("mating: balanced_sex_ratio_low_pressure");
+    var balanced: f32 = jnt_selection_pressure(f32_from(1.0));
+    var skewed: f32 = jnt_selection_pressure(f32_from(5.0));
+    assert(skewed > balanced, "skewed > balanced");
+    return 0;
+}
+
+# A ratio of 0: the baseline 1.
+# rust src/mating.rs: zero_ratio_baseline
+fn zero_ratio_baseline() {
+    test_group("mating: zero_ratio_baseline");
+    var p: f32 = jnt_selection_pressure(f32_from(0.0));
+    assert(close(p, f32_from(1.0)), "(selection_pressure(0.0) - 1.0).abs() < f32::EPSILON");
+    return 0;
+}
+
+# Every mating system, written by serde_json and read back, is the same variant.
+# rust src/mating.rs: serde_roundtrip_mating_system
+fn serde_roundtrip_mating_system() {
+    test_group("mating: serde_roundtrip_mating_system");
+    var k = 0;
+    while (k < JNT_MATING_SYSTEM_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_mating_system_to_json(sb, k);
+        var t, v = jnt_mating_system_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(s, s2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Every courtship phase, written by serde_json and read back, is the same variant.
+# rust src/mating.rs: serde_roundtrip_courtship_phase
+fn serde_roundtrip_courtship_phase() {
+    test_group("mating: serde_roundtrip_courtship_phase");
+    var k = 0;
+    while (k < JNT_COURTSHIP_PHASE_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_courtship_phase_to_json(sb, k);
+        var t, v = jnt_courtship_phase_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(p, p2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A good mate's traits, written and read back, keep their condition and display quality.
+# rust src/mating.rs: serde_roundtrip_fitness_traits
+fn serde_roundtrip_fitness_traits() {
+    test_group("mating: serde_roundtrip_fitness_traits");
+    var t1: JntFitnessTraits;
+    good_mate(&t1);
+    var sb = sbuf(512);
+    var n = jnt_fitness_traits_to_json(sb, &t1);
+    var t2: JntFitnessTraits;
+    var t, v = jnt_fitness_traits_from_json(load64(sb), n, &t2);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+    var c1: f32 = t1.condition;
+    var c2: f32 = t2.condition;
+    assert(close(c1, c2), "(t.condition - t2.condition).abs() < f32::EPSILON");
+    var d1: f32 = t1.display_quality;
+    var d2: f32 = t2.display_quality;
+    assert(close(d1, d2), "(t.display_quality - t2.display_quality).abs() < f32::EPSILON");
+    return 0;
+}
+
+# MatingSystem's doc example.
+# rust src/mating.rs: doc MatingSystem
+fn doc_mating_system() {
+    test_group("mating: the MatingSystem doc example");
+    var system = JNT_MATING_SYSTEM_MONOGAMOUS;
+    assert(system != JNT_MATING_SYSTEM_LEK, "assert_ne!(system, MatingSystem::Lek)");
+    return 0;
+}
+
+# CourtshipPhase's doc example.
+# rust src/mating.rs: doc CourtshipPhase
+fn doc_courtship_phase() {
+    test_group("mating: the CourtshipPhase doc example");
+    var phase = JNT_COURTSHIP_PHASE_DISPLAYING;
+    assert(phase != JNT_COURTSHIP_PHASE_REJECTED, "assert_ne!(phase, CourtshipPhase::Rejected)");
+    return 0;
+}
+
+# FitnessTraits' doc example.
+# rust src/mating.rs: doc FitnessTraits
+fn doc_fitness_traits() {
+    test_group("mating: the FitnessTraits doc example");
+    var ft: JntFitnessTraits;
+    traits(&ft, f32_from(0.9), f32_from(0.8), f32_from(0.7), f32_from(0.6), f32_from(0.8));
+    var a: f32 = jnt_fitness_traits_attractiveness(&ft);
+    assert(a > f32_from(0.5), "traits.attractiveness() > 0.5");
+    return 0;
+}
+
+# mate_acceptance's doc example.
+# rust src/mating.rs: doc mate_acceptance
+fn doc_mate_acceptance() {
+    test_group("mating: the mate_acceptance doc example");
+    var g: JntFitnessTraits;
+    good_mate(&g);
+    var prob: f32 = jnt_mate_acceptance(&g, f32_from(0.3), 2);
+    assert(prob > f32_from(0.5), "prob > 0.5");
+    return 0;
+}
+
+# display_cost's doc example.
+# rust src/mating.rs: doc display_cost
+fn doc_display_cost() {
+    test_group("mating: the display_cost doc example");
+    var strong: f32 = jnt_display_cost(f32_from(0.8), f32_from(0.9));
+    var weak: f32 = jnt_display_cost(f32_from(0.8), f32_from(0.3));
+    assert(weak > strong, "poor condition makes displays costlier");
+    return 0;
+}
+
+# selection_pressure's doc example.
+# rust src/mating.rs: doc selection_pressure
+fn doc_selection_pressure() {
+    test_group("mating: the selection_pressure doc example");
+    var balanced: f32 = jnt_selection_pressure(f32_from(1.0));
+    var skewed: f32 = jnt_selection_pressure(f32_from(5.0));
+    assert(skewed > balanced, "skewed > balanced");
+    return 0;
+}
+
+# Attractiveness: the top candidate sums to exactly 1, a NaN trait gives NaN (Rust's clamp passes it), negative traits
+# clamp to 0. Acceptance: at the attractiveness with no competition (a factor of exactly 1) 0, a step below it more,
+# a step above 0; a threshold of 1 for the top candidate 1 (nothing left above it); a zero or negative threshold
+# accepts with the attractiveness itself, whatever the competition; a NaN threshold or candidate gives NaN; the
+# competition saturates into u32's range (2^40 as its maximum, a negative count as 0).
+fn choice_surface() {
+    test_group("mating: attractiveness and acceptance");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var half: f32 = f32_from(0.5);
+    var top: JntFitnessTraits;
+    traits(&top, one, one, one, one, one);
+    var ta: f32 = jnt_fitness_traits_attractiveness(&top);
+    assert(ta == one, "every trait 1: exactly 1");
+    var nan: f32 = zero / zero;
+    var nt: JntFitnessTraits;
+    traits(&nt, nan, half, half, half, half);
+    var na: f32 = jnt_fitness_traits_attractiveness(&nt);
+    assert_eq(_jnt_is_nan(na), 1, "a NaN trait: NaN");
+    var m1: f32 = -one;
+    var neg: JntFitnessTraits;
+    traits(&neg, m1, m1, m1, m1, m1);
+    var nga: f32 = jnt_fitness_traits_attractiveness(&neg);
+    assert(nga == zero, "negative traits: 0");
+    var g: JntFitnessTraits;
+    good_mate(&g);
+    var a: f32 = jnt_fitness_traits_attractiveness(&g);
+    var at: f32 = jnt_mate_acceptance(&g, a, 0);
+    assert(at == zero, "the threshold at the attractiveness: 0");
+    var step: f32 = f32_from(0.000001);
+    var below_th: f32 = a - step;
+    var below: f32 = jnt_mate_acceptance(&g, below_th, 0);
+    assert(below > zero, "a threshold just below: more than 0");
+    var above_th: f32 = a + step;
+    var above: f32 = jnt_mate_acceptance(&g, above_th, 0);
+    assert(above == zero, "a threshold just above: 0");
+    var full: f32 = jnt_mate_acceptance(&top, one, 5);
+    assert(full == one, "the top candidate at a threshold of 1: 1");
+    var free: f32 = jnt_mate_acceptance(&g, zero, 100);
+    var negt: f32 = jnt_mate_acceptance(&g, m1, 3);
+    assert(free == a && negt == a, "a zero or negative threshold: the attractiveness itself");
+    var nth: f32 = jnt_mate_acceptance(&g, nan, 2);
+    var nca: f32 = jnt_mate_acceptance(&nt, f32_from(0.3), 2);
+    assert(_jnt_is_nan(nth) == 1 && _jnt_is_nan(nca) == 1, "a NaN threshold or candidate: NaN");
+    var big: f32 = jnt_mate_acceptance(&g, half, 1099511627776);
+    var max: f32 = jnt_mate_acceptance(&g, half, 4294967295);
+    assert(big == max && max == zero, "2^40 counts as u32's maximum, past every threshold");
+    var none: f32 = jnt_mate_acceptance(&g, half, 0 - 5);
+    var z: f32 = jnt_mate_acceptance(&g, half, 0);
+    assert(none == z && z > zero, "a negative count counts as 0");
+    return 0;
+}
+
+# The display cost clamps both inputs and its result (2 at a condition of -1: 1 · 1.5, clamped to 1) and is a quarter
+# at half intensity in full condition; a NaN intensity or condition gives NaN. The selection pressure is 1 at a ratio of
+# ±0 or below, NaN for NaN (it passes the guard), infinite at infinity, and 1 + ln 2 / 2 at a ratio of 1.
+fn cost_and_pressure() {
+    test_group("mating: the display cost and the selection pressure");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var half: f32 = f32_from(0.5);
+    var m1: f32 = -one;
+    var capped: f32 = jnt_display_cost(f32_from(2.0), m1);
+    assert(capped == one, "intensity 2, condition -1: 1.5, clamped to 1");
+    var quarter: f32 = jnt_display_cost(half, one);
+    assert(quarter == f32_from(0.25), "half intensity, full condition: 0.25");
+    var nan: f32 = zero / zero;
+    var ni: f32 = jnt_display_cost(nan, half);
+    var nc: f32 = jnt_display_cost(half, nan);
+    assert(_jnt_is_nan(ni) == 1 && _jnt_is_nan(nc) == 1, "a NaN intensity or condition: NaN");
+    var mz: f32 = -zero;
+    var s0: f32 = jnt_selection_pressure(mz);
+    var sn: f32 = jnt_selection_pressure(m1);
+    assert(s0 == one && sn == one, "a ratio of -0 or -1: 1");
+    var snan: f32 = jnt_selection_pressure(nan);
+    assert_eq(_jnt_is_nan(snan), 1, "a NaN ratio passes the guard: NaN");
+    var inf: f32 = one / zero;
+    var sinf: f32 = jnt_selection_pressure(inf);
+    assert(sinf == inf, "an infinite ratio: infinite pressure");
+    var s1: f32 = jnt_selection_pressure(one);
+    var ln2: f32 = _jnt_cr_log1pf(one);
+    var lh: f32 = ln2 * half;
+    var want: f32 = one + lh;
+    assert(s1 == want, "a ratio of 1: 1 + ln 2 / 2");
+    var tiny: f32 = jnt_selection_pressure(f32_from(0.0000001));
+    assert(tiny >= one && tiny < f32_from(1.000001), "a tiny ratio: just about 1");
+    return 0;
+}
+
+# The codecs and Debug: FitnessTraits' document and both Debug forms, a short buffer, its reader taking values as
+# written (no clamp: FitnessTraits is not among ADR 002 row 11's types) and its array form; the enums by name.
+fn codec_surface() {
+    test_group("mating: the codecs and Debug");
+    var g: JntFitnessTraits;
+    good_mate(&g);
+    var sb = sbuf(512);
+    jnt_fitness_traits_to_json(sb, &g);
+    var doc = "{\"condition\":0.9,\"display_quality\":0.85,\"territory_quality\":0.8,";
+    assert_eq(holds2(sb, doc, "\"genetic_quality\":0.7,\"vigor\":0.8}"), 1, "the document");
+    sb = sbuf(512);
+    jnt_fitness_traits_debug(sb, &g, 0, 0);
+    var dd = "FitnessTraits { condition: 0.9, display_quality: 0.85, territory_quality: 0.8, ";
+    assert_eq(holds2(sb, dd, "genetic_quality: 0.7, vigor: 0.8 }"), 1, "{:?}");
+    sb = sbuf(512);
+    jnt_fitness_traits_debug(sb, &g, 1, 0);
+    var da = "FitnessTraits {\n    condition: 0.9,\n    display_quality: 0.85,\n    territory_quality: 0.8,\n";
+    assert_eq(holds2(sb, da, "    genetic_quality: 0.7,\n    vigor: 0.8,\n}"), 1, "{:#?}");
+    sb = sbuf(11);
+    assert_eq(jnt_fitness_traits_to_json(sb, &g), 98, "the whole length on a short buffer");
+    assert_eq(load64(sb + 8), 11, "cut at the room");
+    assert_eq(load8(&_t_buf + 11), 170, "nothing past it");
+    var wide = "{\"condition\":1.5,\"display_quality\":-0.5,\"territory_quality\":0,\"genetic_quality\":2,\"vigor\":0}";
+    var ft: JntFitnessTraits;
+    var t, v = jnt_fitness_traits_from_json(wide, strlen(wide), &ft);
+    var c: f32 = ft.condition;
+    var d: f32 = ft.display_quality;
+    assert(is_err_result(t) == 0 && c == f32_from(1.5) && d == f32_from(-0.5), "values read as written");
+    var arr = "[0.1,0.2,0.3,0.4,0.5]";
+    var t2, v2 = jnt_fitness_traits_from_json(arr, strlen(arr), &ft);
+    var vg: f32 = ft.vigor;
+    assert(is_err_result(t2) == 0 && vg == f32_from(0.5), "serde's array form");
+    var short = "[0.1,0.2,0.3,0.4]";
+    var t3, v3 = jnt_fitness_traits_from_json(short, strlen(short), &ft);
+    assert_eq(v3, JNT_ERR_DESERIALIZE, "four of five: Deserialize");
+    var vk: f32 = ft.vigor;
+    assert(vk == f32_from(0.5), "and the traits untouched");
+    sb = sbuf(512);
+    jnt_mating_system_to_json(sb, JNT_MATING_SYSTEM_POLYANDROUS);
+    assert_eq(holds2(sb, "\"Polyandrous\"", ""), 1, "MatingSystem's to_json");
+    sb = sbuf(512);
+    jnt_courtship_phase_debug(sb, JNT_COURTSHIP_PHASE_ASSESSMENT);
+    assert_eq(holds2(sb, "Assessment", ""), 1, "CourtshipPhase's Debug");
+    var t4, v4 = jnt_courtship_phase_from_json("{\"Bonded\":null}", 15);
+    assert_eq(v4, JNT_COURTSHIP_PHASE_BONDED, "CourtshipPhase's map form");
+    var t5, v5 = jnt_mating_system_from_json("\"Harem\"", 7);
+    assert_eq(v5, JNT_ERR_DESERIALIZE, "no such system: Deserialize");
+    assert_eq(jnt_mating_system_to_json(sb, JNT_MATING_SYSTEM_COUNT), 0 - 1, "a system that is no variant: -1");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    good_mate_more_attractive();
+    attractiveness_bounded();
+    high_quality_accepted();
+    low_quality_rejected();
+    more_competition_pickier();
+    display_cost_increases_with_intensity();
+    poor_condition_costlier_display();
+    balanced_sex_ratio_low_pressure();
+    zero_ratio_baseline();
+    serde_roundtrip_mating_system();
+    serde_roundtrip_courtship_phase();
+    serde_roundtrip_fitness_traits();
+    doc_mating_system();
+    doc_courtship_phase();
+    doc_fitness_traits();
+    doc_mate_acceptance();
+    doc_display_cost();
+    doc_selection_pressure();
+    choice_surface();
+    cost_and_pressure();
+    codec_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

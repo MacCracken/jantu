@@ -1313,3 +1313,43 @@ response's floored handling time, its guards and its NaN at an infinite density,
 harness reads every input as an EcologicalRole, an ArmsRaceTrait and a TraitMatchup (a matchup read is in [0, 1],
 round-trips, and a refusal leaves it untouched), and runs the pressure (in [0, 1] or NaN), the encounter rate and the
 functional response (never negative) on its bits.
+
+## 26. mating (M4 part 5, 2026-12-03)
+
+`src/mating.cyr`, the f32 tier, with `src/mating_shared.cyr` (MatingSystem and CourtshipPhase, their codecs and Debug,
+and FitnessTraits' field names). mating.rs has no `Default` or `new` literal. Its f64 twin and suite are generated, and
+the suite passes.
+
+**Transcribed in mating.rs's order.** `FitnessTraits::attractiveness` is `display·0.30 + condition·0.25 +
+territory·0.20 + genetic·0.15 + vigor·0.10`, each product rounded and the sum taken left to right, then clamped by
+Rust's clamp (a NaN passes; the top candidate sums to exactly 1 in both tiers). `mate_acceptance` clamps the threshold,
+multiplies it by `1 + ln_1p(competition)·0.15` and clamps that: below it the answer is 0, with no room above it 1, else
+`(attractiveness − threshold) / (1 − threshold)`, clamped. The competition, a u32 in 1.2.0, is an i64 saturated into
+u32's range (ADR 002 row 7) and converted once (`as f32`, one rounding). `display_cost` is `intensity² ·
+(1 + (1 − condition)·0.5)`, both inputs and the result clamped. `selection_pressure` is 1 for a ratio ≤ 0 (a NaN passes
+and gives NaN), else `1 + ln_1p(ratio)·0.5`. Both `ln_1p` terms are `_jnt_cr_log1pf` (correctly rounded, the fast path
+of §4.9) and `_jnt64_cr_log1p`.
+
+No D11 change. FitnessTraits has public fields and no constructor in 1.2.0, and it is not among ADR 002 row 11's types,
+so its reader takes values as written (`1.5` reads as 1.5), as 1.2.0's derived reader did.
+
+| Rows (`tests/golden/mating.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `FitnessTraits::attractiveness`: each field at 15 edges (NaN, ±inf, −1, ±0, the smallest subnormal, 0.1 to 1, 2, 10³⁰) with the others at 0.5; the tests', bench's and doc example's traits; 300 drawn | B | 386 |
+| `mate_acceptance`: 14 candidates × 15 thresholds × a third of 12 competitions (0 to 2²⁴ + 1, u32's maximum, −1, 2³², 2⁴⁰); 300 drawn; the threshold one step below, at and above the attractiveness with no competition (15 candidates); the top candidate at a threshold of 1 and 0.99; the tests' and bench's calls | C | 1,196 |
+| `display_cost`: 16 × 16 intensities and conditions at their edges; 100 drawn | B | 356 |
+| `selection_pressure`: 19 ratios at their edges (to 3·10³⁸ and inf); 160 from 2⁻²⁰ to 2²⁰ in quarter octaves (both of the log1p's paths); 200 drawn | C | 379 |
+| MatingSystem's and CourtshipPhase's codecs and Debug | A | 5 + 18 + 5, 6 + 20 + 6 |
+| FitnessTraits' writer and Debug (19 trait sets, NaN, ±inf, −0 and a subnormal among them) and reader (29 documents: field order, the array form and a short one, out-of-range and infinite values read as written, a null, a string or a missing field, an unknown field) | A | 19 + 19 + 29 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/mating.tcyr` has 74 assertions: mating.rs's twelve tests and six doc tests as written (its
+`good_mate()` and `poor_mate()` as helpers), the top candidate's attractiveness of exactly 1, a NaN trait, negative
+traits, acceptance at, below and above the threshold, with no room above it, with a zero, negative or NaN threshold, a
+NaN candidate, 2⁴⁰ competitors as u32's maximum and a negative count as 0, the display cost's clamps and NaN paths, the
+selection pressure's guard at −0 and −1, its NaN, infinity and value at 1 (1 + ln 2 / 2), and the codecs and Debug
+(the reader taking values as written). The fuzz harness reads every input as a MatingSystem, a CourtshipPhase and
+FitnessTraits (traits read round-trip, a refusal leaves them untouched), and runs the four functions on its bits and
+its next word as the competition (the attractiveness, the acceptance and the cost in [0, 1] or NaN, the pressure at
+least 1 or NaN).

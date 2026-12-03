@@ -74,6 +74,9 @@
 #   raw states, as a struct literal would hold them), trait_pressure, red_queen_balance, encounter_rate,
 #   functional_response_type2, and the codecs and Debug of EcologicalRole, ArmsRaceTrait and TraitMatchup (its reader
 #   clamping, ADR 002 row 11);
+# - `mating` rows (M4 part 5): src/mating.cyr, the f32 tier: FitnessTraits' attractiveness, mate_acceptance (class C,
+#   its `ln_1p` at 0 ulp; the competition an `i:` token, saturated into u32's range), display_cost, selection_pressure
+#   (class C), and the codecs and Debug of MatingSystem, CourtshipPhase and FitnessTraits;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -127,6 +130,8 @@ include "src/gametheory_shared.cyr"
 include "src/gametheory.cyr"
 include "src/coevolution_shared.cyr"
 include "src/coevolution.cyr"
+include "src/mating_shared.cyr"
+include "src/mating.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2207,6 +2212,79 @@ fn _par_coevolution(fp, fl): i64 {
     return 0;
 }
 
+# ── mating rows ─────────────────────────────────────────────────────────────────────
+
+# Fills *p from the inputs k … k + 4, `g:` each: condition, display, territory, genetic quality and vigor. Returns 1.
+fn _par_ft_in(p: *JntFitnessTraits, k): i64 {
+    var c: f32 = _par_in(k);
+    var d: f32 = _par_in(k + 1);
+    var t: f32 = _par_in(k + 2);
+    var gq: f32 = _par_in(k + 3);
+    var v: f32 = _par_in(k + 4);
+    p.condition = c;
+    p.display_quality = d;
+    p.territory_quality = t;
+    p.genetic_quality = gq;
+    p.vigor = v;
+    return 1;
+}
+
+# One `mating` row (src/mating.cyr and src/mating_shared.cyr).
+fn _par_mating(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var ft: JntFitnessTraits;
+    if (_par_eq(fp, fl, "mating::FitnessTraits::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_fitness_traits_from_json(np, load64(&lw), &ft);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        var k = 0;
+        while (k < 5) {
+            _par_got_g(load32(&ft + 4 * k));
+            k = k + 1;
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "mating::display_cost") == 1) {
+        var di: f32 = _par_in(0);
+        var bc: f32 = _par_in(1);
+        _par_got_g(jnt_display_cost(di, bc));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "mating::selection_pressure") == 1) {
+        var osr: f32 = _par_in(0);
+        _par_got_g(jnt_selection_pressure(osr));
+        return 1;
+    }
+    var r = _par_unit_enum(fp, fl, "mating::MatingSystem::", "MatingSystem.", _JNT_MATING_SYSTEM_NAMES,
+      JNT_MATING_SYSTEM_COUNT, &jnt_mating_system_to_json, &jnt_mating_system_debug, &jnt_mating_system_from_json);
+    if (r != 0) { return r; }
+    r = _par_unit_enum(fp, fl, "mating::CourtshipPhase::", "CourtshipPhase.", _JNT_COURTSHIP_PHASE_NAMES,
+      JNT_COURTSHIP_PHASE_COUNT, &jnt_courtship_phase_to_json, &jnt_courtship_phase_debug,
+      &jnt_courtship_phase_from_json);
+    if (r != 0) { return r; }
+    _par_ft_in(&ft, 0);
+    if (_par_eq(fp, fl, "mating::FitnessTraits::attractiveness") == 1) {
+        _par_got_g(jnt_fitness_traits_attractiveness(&ft));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "mating::mate_acceptance") == 1) {
+        var th: f32 = _par_in(5);
+        _par_got_g(jnt_mate_acceptance(&ft, th, _par_in(6)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "mating::FitnessTraits::to_json") == 1) {
+        return _par_text(sb, jnt_fitness_traits_to_json(sb, &ft));
+    }
+    if (_par_eq(fp, fl, "mating::FitnessTraits::debug") == 1) {
+        return _par_debug_both(&jnt_fitness_traits_debug, &ft);
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2452,6 +2530,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "landscape") == 1) { return _par_landscape(fp, fl); }
     if (_par_eq(mp, ml, "gametheory") == 1) { return _par_gametheory(fp, fl); }
     if (_par_eq(mp, ml, "coevolution") == 1) { return _par_coevolution(fp, fl); }
+    if (_par_eq(mp, ml, "mating") == 1) { return _par_mating(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -2539,6 +2618,8 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "pack::hunt_success_probability") == 1) { return 0; }
     if (_par_eq(fp, fl, "signals::detection_probability") == 1) { return 0; }
     if (_par_eq(fp, fl, "landscape::perceived_risk") == 1) { return 0; }
+    if (_par_eq(fp, fl, "mating::mate_acceptance") == 1) { return 0; }
+    if (_par_eq(fp, fl, "mating::selection_pressure") == 1) { return 0; }
     return 0 - 1;
 }
 

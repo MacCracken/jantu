@@ -376,3 +376,22 @@ to core 5, at a load average of 4 (memory's `reinforce` at 21 ns in the same rou
 `functional_response_type2` is two comparisons, one max and five operations. Rust inlines all of them. `_jnt_clamp` and
 `_jnt_max` are not `#inline`. Whether inlining them pays is a cross-module question for `src/mathx.cyr`, to be measured
 over every module's benches at once, not decided for one module.
+
+## M4 part 5: mating (2026-12-03)
+
+1.2.0's criterion group `mating`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 2–4 (memory's `reinforce` at 21 ns and `math/log1pf (25)` at 35 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `mating/attractiveness` (0.8, 0.7, 0.6, 0.7, 0.8) | 1 ns | 15 ns |
+| `mating/mate_acceptance` (those traits, 0.4, 5) | 9 ns | 79 ns |
+| `mating/display_cost` (0.7, 0.8) | 1 ns | 20 ns |
+| `mating/selection_pressure` (3) | 4 ns | 41 ns |
+
+**Findings.** Both `ln_1p` terms take the table path of the binary32 log1p's fast path (35 ns alone). Rust's is
+glibc's `log1pf`, not correctly rounded, which with two operations is its 4 ns `selection_pressure`; the port's is that
+logarithm and the same two operations. `mate_acceptance` adds
+to it the attractiveness (15 ns: five products and four sums through a struct pointer, and a clamp), the count's
+saturation and conversion, three clamps and five operations. `display_cost` is three clamps, the calls Rust inlines,
+and six operations.

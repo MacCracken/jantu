@@ -185,6 +185,13 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   order. The D11 change: TraitMatchup's reader clamps both traits, as `new` does (ADR 002 row 11). Its 3,973 rows pass
   at 0 ulp. `tests/coevolution.tcyr` holds coevolution.rs's 13 tests and 7 doc tests (89 assertions), and its f64
   twin passes.
+- **mating** (M4 part 5, `src/mating.cyr` with `src/mating_shared.cyr`; port-parity.md §26): MatingSystem,
+  CourtshipPhase, FitnessTraits (`attractiveness`, its weighted sum in 1.2.0's order) with its codec and Debug,
+  `mate_acceptance` (the competition saturated into u32's range, its threshold raised on the correctly rounded `ln_1p`),
+  `display_cost` (Zahavi's handicap) and `selection_pressure` (on the correctly rounded `ln_1p`), in mating.rs's order.
+  No D11 change: FitnessTraits' reader takes values as written, as 1.2.0's did. Its 2,444 rows pass at 0 ulp, the
+  1,575 class-C rows among them. `tests/mating.tcyr` holds mating.rs's 12 tests and 6 doc tests (74 assertions), and
+  its f64 twin passes.
 - **Reference scenarios** (the M3 exit; port-parity.md §21): Hamilton's rule (Hamilton 1964, with Haldane's "two
   brothers or eight cousins" and Sherman's alarm calls), emotional contagion through a group (Hatfield et al. 1993),
   and pheromone choice and quorum sensing (the double bridge of Goss et al. 1989 and Deneubourg et al. 1990; Seeley &
@@ -210,7 +217,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `landscape`, 2,001; `gametheory`,
-  3,157; `coevolution`, 3,973; `bhava`, 2,083. The corpus is 153,933 rows, all ok on four targets.
+  3,157; `coevolution`, 3,973; `mating`, 2,444; `bhava`, 2,083. The corpus is 156,377 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

@@ -4337,6 +4337,214 @@ def coevolution_rows():
     return m
 
 
+# ── mating (M4 part 5) ──
+#
+# mating.rs read as text: FitnessTraits::attractiveness is `display·0.30 + condition·0.25 + territory·0.20 +
+# genetic·0.15 + vigor·0.10`, summed left to right, then clamped (Rust's clamp: a NaN passes); mate_acceptance clamps the
+# threshold, raises it by `1 + ln_1p(competition as f32)·0.15` (ln_1p correctly rounded, MPFR; the competition a u32
+# held in an i64 and saturated, ADR 002 row 7), clamps that, and gives 0 below it, 1 when nothing is left above it, else
+# the excess over the room, clamped; display_cost is `intensity² · (1 + (1 − condition)·0.5)`, both clamped and the
+# result clamped; selection_pressure is 1 for a ratio ≤ 0 (a NaN passes) and else `1 + ln_1p(ratio)·0.5`. FitnessTraits
+# has no constructor, and its reader takes the fields as written (it is not among ADR 002 row 11's types). No D11
+# change.
+
+MATING_SYSTEMS = ["Monogamous", "Polygynous", "Polyandrous", "Promiscuous", "Lek"]
+COURTSHIP_PHASES = ["Searching", "Displaying", "Courting", "Assessment", "Bonded", "Rejected"]
+FITNESS_FIELDS = ["condition", "display_quality", "territory_quality", "genetic_quality", "vigor"]
+
+
+class MatingModel:
+    """mating.rs at one precision tier. FitnessTraits is (condition, display, territory, genetic, vigor)."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def attractiveness(self, ft):
+        R, L = self.R, self.L
+        c, d, t, gq, v = ft
+        s = R(d * L("0.30"))
+        s = R(s + R(c * L("0.25")))
+        s = R(s + R(t * L("0.20")))
+        s = R(s + R(gq * L("0.15")))
+        s = R(s + R(v * L("0.10")))
+        return rclamp(s, 0.0, 1.0)
+
+    def acceptance(self, ft, threshold, competition):
+        R, L = self.R, self.L
+        a = self.attractiveness(ft)
+        th = rclamp(threshold, 0.0, 1.0)
+        n = R(float(sat_u32(competition)))
+        factor = R(L("1.0") + R(self.t.log1p(n) * L("0.15")))
+        eff = rclamp(R(th * factor), 0.0, 1.0)
+        if a < eff:
+            return 0.0
+        excess = R(a - eff)
+        room = R(L("1.0") - eff)
+        if room <= 0.0:
+            return 1.0
+        return rclamp(R(excess / room), 0.0, 1.0)
+
+    def display_cost(self, intensity, condition):
+        R, L = self.R, self.L
+        i, c = rclamp(intensity, 0.0, 1.0), rclamp(condition, 0.0, 1.0)
+        base = R(i * i)
+        penalty = R(L("1.0") + R(R(L("1.0") - c) * L("0.5")))
+        return rclamp(R(base * penalty), 0.0, 1.0)
+
+    def selection(self, ratio):
+        R, L = self.R, self.L
+        if ratio <= 0.0:
+            return L("1.0")
+        return R(L("1.0") + R(self.t.log1p(ratio) * L("0.5")))
+
+
+def mating_rows():
+    """mating.rs (M4 part 5), the f32 tier: FitnessTraits::attractiveness (B) with each field at its edges (NaN, ±inf,
+    ±0, past [0, 1]) and draws; mate_acceptance (C, ln_1p) over traits, thresholds and competitions 0 to u32's maximum
+    and past it, with the threshold at, beside and above the attractiveness; display_cost (B); selection_pressure (C,
+    ln_1p) over ratios at their edges and a sweep through both of the log1p's paths; the serde codecs and Debug of
+    MatingSystem, CourtshipPhase and FitnessTraits (A)."""
+    m = g.Module("mating")
+    rng = Rng(0x6D617469)  # "mati"
+    mm = MatingModel(T32)
+    tok, R, L = T32.tok, mm.R, mm.L
+    systems = enum_variants("mating", "MatingSystem")
+    phases = enum_variants("mating", "CourtshipPhase")
+    if systems != MATING_SYSTEMS or phases != COURTSHIP_PHASES:
+        raise SystemExit(f"gen: mating's enums changed: {systems} {phases}")
+    if rs.struct_names(rs.module_src("mating"), "FitnessTraits") != FITNESS_FIELDS:
+        raise SystemExit("gen: FitnessTraits' fields changed")
+
+    def ft_of(*xs):
+        return tuple(L(x) if isinstance(x, str) else R(x) for x in xs)
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    good = ft_of("0.9", "0.85", "0.8", "0.7", "0.8")
+    poor = ft_of("0.2", "0.1", "0.1", "0.3", "0.2")
+    bench = ft_of("0.8", "0.7", "0.6", "0.7", "0.8")
+    doc_ex = ft_of("0.9", "0.8", "0.7", "0.6", "0.8")
+    ones = ft_of(1.0, 1.0, 1.0, 1.0, 1.0)
+    zeros = ft_of(0.0, 0.0, 0.0, 0.0, 0.0)
+    half = ft_of(0.5, 0.5, 0.5, 0.5, 0.5)
+
+    def attr_row(ft):
+        m.row("mating::FitnessTraits::attractiveness", "B", [tok(x) for x in ft], [tok(mm.attractiveness(ft))])
+
+    edges = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0, 2.0, 1e30, INF)]
+    for k in range(5):
+        for x in edges:
+            ft = list(half)
+            ft[k] = x
+            attr_row(tuple(ft))
+    for ft in (good, poor, bench, doc_ex, ones, zeros, half, ft_of(-0.0, -0.0, -0.0, -0.0, -0.0),
+               ft_of(INF, -INF, 0.5, 0.5, 0.5), ft_of(2.0, 2.0, 2.0, 2.0, 2.0), ft_of(-1.0, 1.0, 1.0, 1.0, 1.0)):
+        attr_row(ft)
+    for _ in range(200):
+        attr_row(tuple(R(rng.unit()) for _ in range(5)))
+    for _ in range(100):
+        attr_row(tuple(R(rng.uniform(-0.5, 1.5)) for _ in range(5)))
+
+    def accept_row(ft, th, n):
+        m.row("mating::mate_acceptance", "C", [tok(x) for x in ft] + [tok(th), g.i(n)],
+              [tok(mm.acceptance(ft, th, n))])
+
+    mates = [good, poor, bench, doc_ex, ones, zeros, half, ft_of(NAN, 0.5, 0.5, 0.5, 0.5), ft_of(INF, 0.5, 0.5, 0.5, 0.5),
+             ft_of(-1.0, -1.0, -1.0, -1.0, -1.0)]
+    mates += [tuple(R(rng.unit()) for _ in range(5)) for _ in range(4)]
+    ths = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.4, 0.5, 0.8, 0.95, 1.0, 2.0, INF)]
+    comps = [0, 1, 2, 5, 20, 100, 1 << 24, (1 << 24) + 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    for i, ft in enumerate(mates):
+        for j, th in enumerate(ths):
+            for n in comps[(i + j) % 3::3]:
+                accept_row(ft, th, n)
+    for _ in range(300):
+        ft = tuple(R(rng.unit()) for _ in range(5))
+        accept_row(ft, R(rng.unit()), rng.int(0, 50))
+    # The threshold at, just below and just above the attractiveness with no competition (a factor of exactly 1), and
+    # a threshold of 1 for a candidate of 1: nothing left above it.
+    for ft in [good, poor, bench, doc_ex, half] + [tuple(R(rng.unit()) for _ in range(5)) for _ in range(10)]:
+        for th in nb(mm.attractiveness(ft)):
+            accept_row(ft, th, 0)
+    for n in (0, 1, 5):
+        accept_row(ones, R(1.0), n)
+        accept_row(ones, R(0.99), n)
+    for ft, th, n in ((good, "0.3", 2), (poor, "0.5", 5), (good, "0.5", 1), (good, "0.5", 20), (bench, "0.4", 5)):
+        accept_row(ft, L(th), n)
+
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.9, 1.0, 2.0, INF)]
+    for a in unit:
+        for b in unit:
+            m.row("mating::display_cost", "B", [tok(a), tok(b)], [tok(mm.display_cost(a, b))])
+    for _ in range(100):
+        a, b = R(rng.unit()), R(rng.unit())
+        m.row("mating::display_cost", "B", [tok(a), tok(b)], [tok(mm.display_cost(a, b))])
+
+    def sel_row(x):
+        m.row("mating::selection_pressure", "C", [tok(x)], [tok(mm.selection(x))])
+
+    for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-30, 1e-7, 0.001, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 100.0, 1e30,
+              3e38, INF):
+        sel_row(R(x))
+    for k in range(160):
+        sel_row(R(2.0 ** (k / 4.0 - 20.0)))
+    for _ in range(200):
+        sel_row(R(rng.uniform(0.0, 20.0)))
+
+    # serde and Debug.
+    for name, values in (("MatingSystem", systems), ("CourtshipPhase", phases)):
+        for n in values:
+            m.row(f"mating::{name}::to_json", "A", [g.e(name, n)], [g.s(f'"{n}"')])
+            m.row(f"mating::{name}::debug", "A", [g.e(name, n)], [g.s(n)])
+        docs = [f'"{n}"'.encode() for n in values] + [f'{{"{n}":null}}'.encode() for n in values]
+        docs += [f'"{values[0].lower()}"'.encode(), b"0", f'{{"{values[1]}":0}}'.encode(), b"null",
+                 f'["{values[2]}"]'.encode(), f' "{values[-1]}" '.encode(), b'"Unknown"', b'""']
+        for doc in docs:
+            try:
+                k = serde_unit(json_value(doc), values)
+            except JsonRefused:
+                k = None
+            m.row(f"mating::{name}::from_json", "A", [g.sb(doc)],
+                  [g.err("Deserialize") if k is None else g.e(name, values[k])])
+
+    def ft_doc(ft):
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(FITNESS_FIELDS, ft)) + "}"
+
+    seen = [good, poor, bench, doc_ex, ones, zeros, ft_of(-0.0, NAN, INF, -INF, F32_SUB), ft_of(0.1, 1e-7, 3e38, -2.5, 1e30)]
+    seen += [tuple(R(rng.unit()) for _ in range(5)) for _ in range(11)]
+    docs = []
+    for ft in seen:
+        m.row("mating::FitnessTraits::to_json", "A", [tok(x) for x in ft], [g.s(ft_doc(ft))])
+        v = ("struct", "FitnessTraits", [(f, ("f32", x)) for f, x in zip(FITNESS_FIELDS, ft)])
+        m.row("mating::FitnessTraits::debug", "A", [tok(x) for x in ft],
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in ft):
+            docs.append(ft_doc(ft).encode())
+    docs += [b'{"vigor":0.8,"genetic_quality":0.7,"territory_quality":0.6,"display_quality":0.7,"condition":0.8}',
+             b"[0.9,0.85,0.8,0.7,0.8]", b"[0.9,0.85,0.8,0.7]", b'{"condition":0.9}',
+             b'{"condition":1.5,"display_quality":-0.5,"territory_quality":-0,"genetic_quality":2,"vigor":1e39}',
+             b'{"condition":1e400,"display_quality":0,"territory_quality":0,"genetic_quality":0,"vigor":0}',
+             b'{"condition":null,"display_quality":0,"territory_quality":0,"genetic_quality":0,"vigor":0}',
+             b'{"condition":"0.5","display_quality":0,"territory_quality":0,"genetic_quality":0,"vigor":0}',
+             b'{"condition":0,"display_quality":0,"territory_quality":0,"genetic_quality":0,"vigor":0,"x":[1]}',
+             b"{}", b"null"]
+    for d in docs:
+        try:
+            nodes = serde_struct(json_value(d), FITNESS_FIELDS)
+        except JsonRefused:
+            nodes = None
+        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        m.row("mating::FitnessTraits::from_json", "A", [g.sb(d)],
+              [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -4749,7 +4957,8 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("kin", kin_rows), ("pack", pack_rows), ("swarm", swarm_rows),
            ("territory", territory_rows), ("signals", signals_rows),
            ("foraging", foraging_rows), ("landscape", landscape_rows),
-           ("gametheory", gametheory_rows), ("coevolution", coevolution_rows), ("bhava", bhava_rows)]
+           ("gametheory", gametheory_rows), ("coevolution", coevolution_rows),
+           ("mating", mating_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

@@ -1,0 +1,76 @@
+# mating_shared.cyr — mating.rs's precision-free part, shared by both tiers (ADR 005, as built): MatingSystem and
+# CourtshipPhase, with their JSON codecs and Debug, and FitnessTraits' field names. src/mating.cyr (the f32 tier) and
+# its generated f64 twin both use them; scripts/gen_f64.py never transforms this file and keeps its names, so
+# `[lib.dual]` defines them once.
+
+# A species' mating system. Rust: `MatingSystem`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntMatingSystem {
+    JNT_MATING_SYSTEM_MONOGAMOUS = 0;
+    JNT_MATING_SYSTEM_POLYGYNOUS = 1;
+    JNT_MATING_SYSTEM_POLYANDROUS = 2;
+    JNT_MATING_SYSTEM_PROMISCUOUS = 3;
+    JNT_MATING_SYSTEM_LEK = 4;
+}
+
+# The number of MatingSystem variants: every value is in 0 .. JNT_MATING_SYSTEM_COUNT - 1.
+const JNT_MATING_SYSTEM_COUNT = 5;
+
+# MatingSystem's variants in declaration order, as serde and Debug name them.
+var _JNT_MATING_SYSTEM_NAMES = "Monogamous\0Polygynous\0Polyandrous\0Promiscuous\0Lek\0";
+
+# A courtship's phase. Rust: `CourtshipPhase`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntCourtshipPhase {
+    JNT_COURTSHIP_PHASE_SEARCHING = 0;
+    JNT_COURTSHIP_PHASE_DISPLAYING = 1;
+    JNT_COURTSHIP_PHASE_COURTING = 2;
+    JNT_COURTSHIP_PHASE_ASSESSMENT = 3;
+    JNT_COURTSHIP_PHASE_BONDED = 4;
+    JNT_COURTSHIP_PHASE_REJECTED = 5;
+}
+
+# The number of CourtshipPhase variants: every value is in 0 .. JNT_COURTSHIP_PHASE_COUNT - 1.
+const JNT_COURTSHIP_PHASE_COUNT = 6;
+
+# CourtshipPhase's variants in declaration order, as serde and Debug name them.
+var _JNT_COURTSHIP_PHASE_NAMES = "Searching\0Displaying\0Courting\0Assessment\0Bonded\0Rejected\0";
+
+# FitnessTraits' fields in declaration order, as serde and Debug name them.
+var _JNT_FITNESS_TRAITS_FIELDS = "condition\0display_quality\0territory_quality\0genetic_quality\0vigor\0";
+
+# Appends the mating system k as serde_json writes it: its name in quotes (`"Lek"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&s)`.
+fn jnt_mating_system_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_MATING_SYSTEM_NAMES, JNT_MATING_SYSTEM_COUNT, k);
+}
+
+# Reads a MatingSystem document, the n bytes at text (`"Polygynous"`, or serde's map form `{"Polygynous":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<MatingSystem>(text)`.
+fn jnt_mating_system_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_MATING_SYSTEM_NAMES, JNT_MATING_SYSTEM_COUNT);
+}
+
+# Appends the mating system k as Rust's derived Debug writes it: its name (`Lek`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_mating_system_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_MATING_SYSTEM_NAMES, JNT_MATING_SYSTEM_COUNT, k);
+}
+
+# Appends the phase k as serde_json writes it: its name in quotes (`"Courting"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&p)`.
+fn jnt_courtship_phase_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_COURTSHIP_PHASE_NAMES, JNT_COURTSHIP_PHASE_COUNT, k);
+}
+
+# Reads a CourtshipPhase document, the n bytes at text (`"Bonded"`, or serde's map form `{"Bonded":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<CourtshipPhase>(text)`.
+fn jnt_courtship_phase_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_COURTSHIP_PHASE_NAMES, JNT_COURTSHIP_PHASE_COUNT);
+}
+
+# Appends the phase k as Rust's derived Debug writes it: its name (`Courting`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_courtship_phase_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_COURTSHIP_PHASE_NAMES, JNT_COURTSHIP_PHASE_COUNT, k);
+}

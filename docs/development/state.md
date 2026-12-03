@@ -41,8 +41,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | The binary32 log1p's fast path (probe P13, an exhaustive proof) | done 2026-12-03 |
 | M4 part 3: gametheory (ContestStrategy, hawk–dove, bourgeois with D11's dropped parameter, war of attrition, producer–scrounger) | done 2026-12-03 |
 | M4 part 4: coevolution (EcologicalRole, ArmsRaceTrait, TraitMatchup with its D11 clamp on read, the arms-race terms, Holling type II) | done 2026-12-03 |
-| M4 part 5: mating (mate choice, sexual selection, the competition terms on the binary32 log1p) | next |
+| M4 part 5: mating (mate choice, sexual selection, the competition terms on the binary32 log1p) | done 2026-12-03 |
+| M4 part 6: genetics (HeritableTrait with its D11 clamp on read, BehavioralGenome, inheritance, crossover, fitness), bhava's genome shape | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 part 5, 2026-12-03** (port-parity.md §26):
+- **`src/mating.cyr`** (the f32 tier) and **`src/mating_shared.cyr`** (MatingSystem and CourtshipPhase, their codecs
+  and Debug, FitnessTraits' field names): FitnessTraits (`attractiveness`) with its codec and Debug, `mate_acceptance`
+  (the competition saturated into u32's range, its threshold raised on the correctly rounded `ln_1p`), `display_cost`
+  and `selection_pressure` (on the correctly rounded `ln_1p`), in mating.rs's order. No D11 change: FitnessTraits'
+  reader takes values as written.
+- **Rows:** `mating` has 2,444, all at 0 ulp: `mate_acceptance` 1,196 (C, the threshold one step below, at and above
+  the attractiveness), `selection_pressure` 379 (C, through both of the log1p's paths), `attractiveness` 386 (B),
+  `display_cost` 356 (B), the three types' codecs and Debug (A). The corpus is 156,377 rows on four targets.
+- **Tests:** `tests/mating.tcyr`, 74 assertions: mating.rs's twelve tests and six doc tests, the top candidate's
+  attractiveness of exactly 1, acceptance at its edges (no room, NaN, saturated and negative counts), the cost's and
+  pressure's guards and NaN paths, and the codecs; its f64 twin passes.
+- **Bookkeeping:** mating has 27 of 27 items; the ledger has 268 of 363 tests ported.
+- **Bench** (load 2–4): `attractiveness` 15 ns (Rust 1), `mate_acceptance` 79 ns (Rust 9), `display_cost` 20 ns
+  (Rust 1), `selection_pressure` 41 ns (Rust 4).
+- **Gates:** `scripts/gates.sh` exits 0 in 445 s; coverage 351 of 354 functions (99%).
 
 **M4 part 4, 2026-12-03** (port-parity.md §25, ADR 002 row 11 as built):
 - **`src/coevolution.cyr`** (the f32 tier) and **`src/coevolution_shared.cyr`** (EcologicalRole and ArmsRaceTrait,
@@ -624,5 +642,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M4 part 5: `mating` (its competition terms on the binary32 log1p, whose fast path is proven). Then genetics and
-lifecycle (the last integration test), and the M4 exit's reference scenarios.
+M4 part 6: `genetics` (HeritableTrait with `new`'s clamps and the D11 clamp on read (ADR 002 row 11), BehavioralGenome
+and its default genome, `inherit_trait`, and `crossover` and `genome_fitness` with their `&[f32; 5]` arguments), and
+bhava's genome shape. Then lifecycle (the last integration test), and the M4 exit's reference scenarios.

@@ -79,4 +79,6 @@ modules = [
     "src/gametheory.cyr",
     "src/coevolution_shared.cyr",
     "src/coevolution.cyr",
+    "src/mating_shared.cyr",
+    "src/mating.cyr",
 ]

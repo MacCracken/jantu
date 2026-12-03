@@ -7,8 +7,8 @@
 # the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals, foraging, landscape, gametheory, coevolution), with a round trip on what they take. The soorat
-# builders' float inputs join at M6.
+# territory, signals, foraging, landscape, gametheory, coevolution, mating), with a round trip on what they take. The
+# soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -58,6 +58,8 @@ include "src/gametheory_shared.cyr"
 include "src/gametheory.cyr"
 include "src/coevolution_shared.cyr"
 include "src/coevolution.cyr"
+include "src/mating_shared.cyr"
+include "src/mating.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -359,6 +361,7 @@ fn fuzz_modules(data, len) {
     fuzz_landscape(data, len);
     fuzz_gametheory(data, len);
     fuzz_coevolution(data, len);
+    fuzz_mating(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -973,6 +976,58 @@ fn fuzz_coevolution(data, len) {
     return 0;
 }
 
+# The input as a MatingSystem, a CourtshipPhase and FitnessTraits (traits read round-trip; a refusal leaves *out
+# untouched); then on its first 24 bytes, read as five traits and a ratio, with its next 8 bytes as the competition:
+# the attractiveness and the acceptance (each in [0, 1] or NaN), the display cost (in [0, 1] or NaN), the selection
+# pressure (at least 1, or NaN).
+fn fuzz_mating(data, len) {
+    var ts, vs = jnt_mating_system_from_json(data, len);
+    if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_MATING_SYSTEM_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var tp, vp = jnt_courtship_phase_from_json(data, len);
+    if (is_err_result(tp) == 0 && (vp < 0 || vp >= JNT_COURTSHIP_PHASE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var ft: JntFitnessTraits;
+    var seed: f32 = f32_from(0.25);
+    ft.condition = seed;
+    ft.display_quality = seed;
+    ft.territory_quality = seed;
+    ft.genetic_quality = seed;
+    ft.vigor = seed;
+    var t, v = jnt_fitness_traits_from_json(data, len, &ft);
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (is_err_result(t) == 1) {
+        var c0: f32 = ft.condition;
+        var v0: f32 = ft.vigor;
+        if (v != JNT_ERR_DESERIALIZE || c0 != seed || v0 != seed) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_fitness_traits_to_json(sb, &ft);
+        var f2: JntFitnessTraits;
+        var t2, v2 = jnt_fitness_traits_from_json(_fz_json_out, w, &f2);
+        if (is_err_result(t2) == 1 || memeq(&ft, &f2, sizeof(JntFitnessTraits)) == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_fitness_traits_debug(sbd, &ft, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 32) {
+        var raw: JntFitnessTraits;
+        memcpy(&raw, data, sizeof(JntFitnessTraits));
+        var r: f32 = load32(data + 20) & 0xFFFFFFFF;
+        var a: f32 = jnt_fitness_traits_attractiveness(&raw);
+        var ac: f32 = jnt_mate_acceptance(&raw, r, load64(data + 24));
+        var dc: f32 = jnt_display_cost(r, a);
+        var sp: f32 = jnt_selection_pressure(r);
+        var bad = 0;
+        if (_jnt_is_nan(a) == 0 && (a < zero || a > one)) { bad = 1; }
+        if (_jnt_is_nan(ac) == 0 && (ac < zero || ac > one)) { bad = 1; }
+        if (_jnt_is_nan(dc) == 0 && (dc < zero || dc > one)) { bad = 1; }
+        if (_jnt_is_nan(sp) == 0 && sp < one) { bad = 1; }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -981,7 +1036,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 66;
+    var nseeds = 68;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -1049,6 +1104,8 @@ fn main() {
     store64(seeds + 504, "\"Bourgeois\"");
     store64(seeds + 512, "{\"predator_trait\":0.8,\"prey_trait\":0.5,\"trait_type\":\"Speed\"}");
     store64(seeds + 520, "[1.5,-0,{\"GroupDefense\":null}]");
+    store64(seeds + 528, "{\"condition\":0.9,\"display_quality\":0.85,\"territory_quality\":0.8,\"vigor\":0.8}");
+    store64(seeds + 536, "[0.9,1e39,-0,0.5,\"Lek\"]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

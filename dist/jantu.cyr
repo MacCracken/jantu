@@ -10168,3 +10168,207 @@ fn jnt_functional_response_type2(prey_density: f32, attack_rate: f32, handling_t
     var r: f32 = an / den;
     return r;
 }
+
+# --- mating_shared.cyr ---
+
+# mating_shared.cyr — mating.rs's precision-free part, shared by both tiers (ADR 005, as built): MatingSystem and
+# CourtshipPhase, with their JSON codecs and Debug, and FitnessTraits' field names. src/mating.cyr (the f32 tier) and
+# its generated f64 twin both use them; scripts/gen_f64.py never transforms this file and keeps its names, so
+# `[lib.dual]` defines them once.
+
+# A species' mating system. Rust: `MatingSystem`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntMatingSystem {
+    JNT_MATING_SYSTEM_MONOGAMOUS = 0;
+    JNT_MATING_SYSTEM_POLYGYNOUS = 1;
+    JNT_MATING_SYSTEM_POLYANDROUS = 2;
+    JNT_MATING_SYSTEM_PROMISCUOUS = 3;
+    JNT_MATING_SYSTEM_LEK = 4;
+}
+
+# The number of MatingSystem variants: every value is in 0 .. JNT_MATING_SYSTEM_COUNT - 1.
+const JNT_MATING_SYSTEM_COUNT = 5;
+
+# MatingSystem's variants in declaration order, as serde and Debug name them.
+var _JNT_MATING_SYSTEM_NAMES = "Monogamous\0Polygynous\0Polyandrous\0Promiscuous\0Lek\0";
+
+# A courtship's phase. Rust: `CourtshipPhase`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntCourtshipPhase {
+    JNT_COURTSHIP_PHASE_SEARCHING = 0;
+    JNT_COURTSHIP_PHASE_DISPLAYING = 1;
+    JNT_COURTSHIP_PHASE_COURTING = 2;
+    JNT_COURTSHIP_PHASE_ASSESSMENT = 3;
+    JNT_COURTSHIP_PHASE_BONDED = 4;
+    JNT_COURTSHIP_PHASE_REJECTED = 5;
+}
+
+# The number of CourtshipPhase variants: every value is in 0 .. JNT_COURTSHIP_PHASE_COUNT - 1.
+const JNT_COURTSHIP_PHASE_COUNT = 6;
+
+# CourtshipPhase's variants in declaration order, as serde and Debug name them.
+var _JNT_COURTSHIP_PHASE_NAMES = "Searching\0Displaying\0Courting\0Assessment\0Bonded\0Rejected\0";
+
+# FitnessTraits' fields in declaration order, as serde and Debug name them.
+var _JNT_FITNESS_TRAITS_FIELDS = "condition\0display_quality\0territory_quality\0genetic_quality\0vigor\0";
+
+# Appends the mating system k as serde_json writes it: its name in quotes (`"Lek"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&s)`.
+fn jnt_mating_system_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_MATING_SYSTEM_NAMES, JNT_MATING_SYSTEM_COUNT, k);
+}
+
+# Reads a MatingSystem document, the n bytes at text (`"Polygynous"`, or serde's map form `{"Polygynous":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<MatingSystem>(text)`.
+fn jnt_mating_system_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_MATING_SYSTEM_NAMES, JNT_MATING_SYSTEM_COUNT);
+}
+
+# Appends the mating system k as Rust's derived Debug writes it: its name (`Lek`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_mating_system_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_MATING_SYSTEM_NAMES, JNT_MATING_SYSTEM_COUNT, k);
+}
+
+# Appends the phase k as serde_json writes it: its name in quotes (`"Courting"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&p)`.
+fn jnt_courtship_phase_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_COURTSHIP_PHASE_NAMES, JNT_COURTSHIP_PHASE_COUNT, k);
+}
+
+# Reads a CourtshipPhase document, the n bytes at text (`"Bonded"`, or serde's map form `{"Bonded":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<CourtshipPhase>(text)`.
+fn jnt_courtship_phase_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_COURTSHIP_PHASE_NAMES, JNT_COURTSHIP_PHASE_COUNT);
+}
+
+# Appends the phase k as Rust's derived Debug writes it: its name (`Courting`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_courtship_phase_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_COURTSHIP_PHASE_NAMES, JNT_COURTSHIP_PHASE_COUNT, k);
+}
+
+# --- mating.cyr ---
+
+# mating.cyr — mate choice and courtship: attractiveness, acceptance, the handicap's cost and sexual selection's
+# pressure (Rust 1.2.0's `mating.rs`, after Zahavi's handicap principle, Fisher's runaway selection and good-genes
+# theory), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/mating.cyr; MatingSystem, CourtshipPhase and
+# FitnessTraits' field names are shared (src/mating_shared.cyr).
+#
+# Each function is transcribed in mating.rs's operation order. mate_acceptance's competition, a u32 in 1.2.0, is an i64
+# saturated into u32's range (ADR 002 row 7) and converted once (`as f32`); both ln_1p terms are correctly rounded. No
+# change from 1.2.0: FitnessTraits' reader takes the fields as written, as 1.2.0's did. The model is
+# scripts/oracle/gen.py's, and tests/golden/mating.tsv pins it.
+
+# A candidate's fitness traits, each meant to lie in [0, 1]: body condition, display quality (song, plumage, dance), the
+# territory held, genetic quality and age-related vigor. Rust: `FitnessTraits`.
+struct JntFitnessTraits {
+    condition: f32;
+    display_quality: f32;
+    territory_quality: f32;
+    genetic_quality: f32;
+    vigor: f32;
+}
+
+# ── FitnessTraits ──
+
+# The candidate's attractiveness: display·0.30 + condition·0.25 + territory·0.20 + genetics·0.15 + vigor·0.10, summed
+# in that order and clamped to [0, 1] by Rust's clamp (a NaN passes through). Returns the bits. Rust:
+# `FitnessTraits::attractiveness`.
+#must_use
+fn jnt_fitness_traits_attractiveness(p: *JntFitnessTraits): i64 {  # f32
+    var d: f32 = p.display_quality;
+    var c: f32 = p.condition;
+    var t: f32 = p.territory_quality;
+    var gq: f32 = p.genetic_quality;
+    var v: f32 = p.vigor;
+    var s: f32 = d * f32_from(0.30);
+    var wc: f32 = c * f32_from(0.25);
+    s = s + wc;
+    var wt: f32 = t * f32_from(0.20);
+    s = s + wt;
+    var wg: f32 = gq * f32_from(0.15);
+    s = s + wg;
+    var wv: f32 = v * f32_from(0.10);
+    s = s + wv;
+    var r: f32 = _jnt_clamp(s, f32_from(0.0), f32_from(1.0));
+    return r;
+}
+
+# Appends the traits as serde_json writes them: `{"condition":0.9,"display_quality":0.85,…,"vigor":0.8}`. Returns
+# its length. Rust: `serde_json::to_string(&traits)`.
+fn jnt_fitness_traits_to_json(sb, p: *JntFitnessTraits): i64 {
+    return _jnt_jw_fields(sb, p, 5, _JNT_FITNESS_TRAITS_FIELDS);
+}
+
+# Reads a FitnessTraits document, the n bytes at text, as serde's derive reads one (an object of its five fields, in any
+# order, unknown fields skipped, or an array of five), each field the value nearest its text: Ok(0) with *out filled;
+# Err(JNT_ERR_DESERIALIZE) or Err(JNT_ERR_OUT_OF_MEMORY) with *out untouched. Values are read as written. Rust:
+# `serde_json::from_slice::<FitnessTraits>(text)`.
+fn jnt_fitness_traits_from_json(text, n, out: *JntFitnessTraits): Result {
+    return _jnt_fields_from_json(text, n, out, 5, _JNT_FITNESS_TRAITS_FIELDS);
+}
+
+# Appends the traits as Rust's derived Debug writes them at depth: `FitnessTraits { condition: 0.9, …, vigor: 0.8 }`,
+# or with alt 1 one field a line. Returns its length.
+fn jnt_fitness_traits_debug(sb, p: *JntFitnessTraits, alt, depth): i64 {
+    return _jnt_dbg_fields(sb, alt, depth, "FitnessTraits", p, 5, _JNT_FITNESS_TRAITS_FIELDS);
+}
+
+# ── choice, cost and selection ──
+
+# The chance a chooser accepts the candidate, 0 to 1. The chooser's threshold (clamped to [0, 1]) is raised by
+# 1 + ln(1 + competition)·0.15 (more candidates, a pickier chooser) and clamped; below it the answer is 0, with nothing
+# left above it 1, else the attractiveness's excess over the room above the threshold, clamped. The competition, a u32
+# in 1.2.0, saturates into u32's range. Returns the bits. Rust: `mate_acceptance`.
+#must_use
+fn jnt_mate_acceptance(candidate: *JntFitnessTraits, chooser_threshold: f32, competition): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var attractiveness: f32 = jnt_fitness_traits_attractiveness(candidate);
+    var threshold: f32 = _jnt_clamp(chooser_threshold, zero, one);
+    var n: f32 = _jnt_of_int(_jnt_sat_u32(competition));
+    var l: f32 = _jnt_cr_log1pf(n);
+    var lw: f32 = l * f32_from(0.15);
+    var factor: f32 = one + lw;
+    var raised: f32 = threshold * factor;
+    var effective: f32 = _jnt_clamp(raised, zero, one);
+    if (attractiveness < effective) { return zero; }
+    var excess: f32 = attractiveness - effective;
+    var room: f32 = one - effective;
+    if (room <= zero) { return one; }
+    var q: f32 = excess / room;
+    var r: f32 = _jnt_clamp(q, zero, one);
+    return r;
+}
+
+# A courtship display's energy cost as a fraction of reserves (Zahavi's handicap): the intensity squared, times
+# 1 + (1 − condition)·0.5 (a poor condition makes it costlier), both inputs and the result clamped to [0, 1]. Returns
+# the bits. Rust: `display_cost`.
+#must_use
+fn jnt_display_cost(display_intensity: f32, body_condition: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var i: f32 = _jnt_clamp(display_intensity, zero, one);
+    var c: f32 = _jnt_clamp(body_condition, zero, one);
+    var base: f32 = i * i;
+    var lack: f32 = one - c;
+    var lh: f32 = lack * f32_from(0.5);
+    var penalty: f32 = one + lh;
+    var cost: f32 = base * penalty;
+    var r: f32 = _jnt_clamp(cost, zero, one);
+    return r;
+}
+
+# Sexual selection's amplification of a trait for an operational sex ratio (the competing sex per member of the
+# limiting one): 1 + ln(1 + ratio)·0.5, rising with diminishing returns; 1 for a ratio ≤ 0 (a NaN passes that test).
+# Returns the bits. Rust: `selection_pressure`.
+#must_use
+fn jnt_selection_pressure(operational_sex_ratio: f32): i64 {  # f32
+    var one: f32 = f32_from(1.0);
+    if (operational_sex_ratio <= f32_from(0.0)) { return one; }
+    var l: f32 = _jnt_cr_log1pf(operational_sex_ratio);
+    var lh: f32 = l * f32_from(0.5);
+    var r: f32 = one + lh;
+    return r;
+}

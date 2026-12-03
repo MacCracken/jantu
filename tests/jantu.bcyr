@@ -57,6 +57,8 @@ include "src/gametheory_shared.cyr"
 include "src/gametheory.cyr"
 include "src/coevolution_shared.cyr"
 include "src/coevolution.cyr"
+include "src/mating_shared.cyr"
+include "src/mating.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -999,6 +1001,81 @@ fn bench_coevolution(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `mating` (rust-old/benches/benchmarks.rs `bench_mating`), the same bodies: the attractiveness
+# of traits (0.8, 0.7, 0.6, 0.7, 0.8); mate_acceptance(traits, 0.4, 5); display_cost(0.7, 0.8);
+# selection_pressure(3). A million calls each, in batches of 1,000. Returns 0.
+fn bench_mating(): i64 {
+    var ft: JntFitnessTraits;
+    ft.condition = f32_from(0.8);
+    ft.display_quality = f32_from(0.7);
+    ft.territory_quality = f32_from(0.6);
+    ft.genetic_quality = f32_from(0.7);
+    ft.vigor = f32_from(0.8);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("mating/attractiveness");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var a: f32 = jnt_fitness_traits_attractiveness(&ft);
+            acc = acc + a;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var th: f32 = f32_from(0.4);
+    var m = bench_new("mating/mate_acceptance");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(m);
+        var j = 0;
+        while (j < 1000) {
+            var p: f32 = jnt_mate_acceptance(&ft, th, 5);
+            acc = acc + p;
+            j = j + 1;
+        }
+        bench_batch_stop(m, 1000);
+        k = k + 1;
+    }
+    bench_report(m);
+    var di: f32 = f32_from(0.7);
+    var bc: f32 = f32_from(0.8);
+    var d = bench_new("mating/display_cost");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(d);
+        var q = 0;
+        while (q < 1000) {
+            var c: f32 = jnt_display_cost(di, bc);
+            acc = acc + c;
+            q = q + 1;
+        }
+        bench_batch_stop(d, 1000);
+        k = k + 1;
+    }
+    bench_report(d);
+    var osr: f32 = f32_from(3.0);
+    var s = bench_new("mating/selection_pressure");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(s);
+        var r = 0;
+        while (r < 1000) {
+            var sp: f32 = jnt_selection_pressure(osr);
+            acc = acc + sp;
+            r = r + 1;
+        }
+        bench_batch_stop(s, 1000);
+        k = k + 1;
+    }
+    bench_report(s);
+    if (acc < f32_from(0.0)) { println("bench: a mating answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1200,6 +1277,7 @@ fn main(): i64 {
     bench_landscape();
     bench_gametheory();
     bench_coevolution();
+    bench_mating();
     return 0;
 }
 

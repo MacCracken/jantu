@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 250 ported; 46 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 268 ported; 28 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -27,7 +27,7 @@
 | `src/lifecycle.rs` | 6 | 5 | 0 | 0 | 0 | 11 (M4) |
 | `src/logging.rs` | 1 | 1 | 2 | 0 | 0 | — |
 | `src/math.rs` | 3 | 0 | 3 | 0 | 0 | — |
-| `src/mating.rs` | 12 | 6 | 0 | 0 | 0 | 18 (M4) |
+| `src/mating.rs` | 12 | 6 | 18 | 0 | 0 | — |
 | `src/memory.rs` | 14 | 5 | 19 | 0 | 0 | — |
 | `src/migration.rs` | 15 | 6 | 0 | 0 | 0 | 21 (M5) |
 | `src/pack.rs` | 8 | 3 | 11 | 0 | 0 | — |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **250** | **0** | **0** | |
+| **Total** | **258** | **105** | **268** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -184,6 +184,24 @@
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |
 | `src/math.rs` `matches_reference_values` | `tests/math.tcyr` `matches_reference_values` |
 | `src/math.rs` `std_and_libm_paths_agree` | `tests/math.tcyr` `std_and_libm_paths_agree` |
+| `src/mating.rs` `attractiveness_bounded` | `tests/mating.tcyr` `attractiveness_bounded` |
+| `src/mating.rs` `balanced_sex_ratio_low_pressure` | `tests/mating.tcyr` `balanced_sex_ratio_low_pressure` |
+| `src/mating.rs` `display_cost_increases_with_intensity` | `tests/mating.tcyr` `display_cost_increases_with_intensity` |
+| `src/mating.rs` `doc CourtshipPhase` | `tests/mating.tcyr` `doc_courtship_phase` |
+| `src/mating.rs` `doc FitnessTraits` | `tests/mating.tcyr` `doc_fitness_traits` |
+| `src/mating.rs` `doc MatingSystem` | `tests/mating.tcyr` `doc_mating_system` |
+| `src/mating.rs` `doc display_cost` | `tests/mating.tcyr` `doc_display_cost` |
+| `src/mating.rs` `doc mate_acceptance` | `tests/mating.tcyr` `doc_mate_acceptance` |
+| `src/mating.rs` `doc selection_pressure` | `tests/mating.tcyr` `doc_selection_pressure` |
+| `src/mating.rs` `good_mate_more_attractive` | `tests/mating.tcyr` `good_mate_more_attractive` |
+| `src/mating.rs` `high_quality_accepted` | `tests/mating.tcyr` `high_quality_accepted` |
+| `src/mating.rs` `low_quality_rejected` | `tests/mating.tcyr` `low_quality_rejected` |
+| `src/mating.rs` `more_competition_pickier` | `tests/mating.tcyr` `more_competition_pickier` |
+| `src/mating.rs` `poor_condition_costlier_display` | `tests/mating.tcyr` `poor_condition_costlier_display` |
+| `src/mating.rs` `serde_roundtrip_courtship_phase` | `tests/mating.tcyr` `serde_roundtrip_courtship_phase` |
+| `src/mating.rs` `serde_roundtrip_fitness_traits` | `tests/mating.tcyr` `serde_roundtrip_fitness_traits` |
+| `src/mating.rs` `serde_roundtrip_mating_system` | `tests/mating.tcyr` `serde_roundtrip_mating_system` |
+| `src/mating.rs` `zero_ratio_baseline` | `tests/mating.tcyr` `zero_ratio_baseline` |
 | `src/memory.rs` `doc MemoryTrace` | `tests/memory.tcyr` `doc_memory_trace` |
 | `src/memory.rs` `doc MemoryType` | `tests/memory.tcyr` `doc_memory_type` |
 | `src/memory.rs` `doc neophobia_modifier` | `tests/memory.tcyr` `doc_neophobia_modifier` |
