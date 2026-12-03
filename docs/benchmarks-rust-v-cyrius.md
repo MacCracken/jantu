@@ -514,3 +514,22 @@ correct rounding, then the binary32 midpoint test) and nine operations; `drive_m
 and `sinf` have no binary64 fast path yet; `expf`, `log1pf` and `powf` have one each, proven by P12, P13 and P14, and
 the same method with an exhaustive scan would serve them. `zeitgeber_correction` takes the fast path's one wrap at
 the bench's phases: a clamp and seven operations.
+
+### The binary32 sin's and cos's fast path (M5, 2026-12-03)
+
+`_jnt_cr_sinf` and `_jnt_cr_cosf` gained the method (port-parity.md §4.11): a binary64 value within 2⁻⁴⁹ of f(|x|) and
+a rounding test before the exact path, proven by probe P15 over all 2³² arguments of each. Three rounds, pinned to
+core 5 (`math/expf` at 25 ns and memory's `reinforce` at 21 ns in the same rounds).
+
+| Row | Before | After |
+|---|---|---|
+| `math/sinf` (0.75; 100) | 96 ns (the exact path alone, at 100) | 45–46 ns; 45–46 ns |
+| `math/cosf` (0.75; 100) | 94–95 ns (the exact path alone, at 100) | 46 ns; 44 ns |
+| `circadian/activity_level` (diurnal, 14.5) (Rust 2 ns) | 123–128 ns | 70–71 ns |
+| `circadian/drive_modifier` (diurnal, 14.5, active) (Rust 5 ns) | 126–132 ns | 72 ns |
+
+**Findings.** The fast value is the reduction (six operations), the table split and two loads, the two short
+polynomials and the combination: about thirty binary64 operations. The exact path it replaces was kimiya's binary64
+sin or cos to its own correct rounding (a double-double reduction and evaluation, then its rounding test), then the
+binary32 midpoint test. What remains of `activity_level` beyond the cosine is its two guards, the phase and the
+mapping onto [1 − amplitude, 1]: about a dozen operations and the calls.

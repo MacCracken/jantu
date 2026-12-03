@@ -25,6 +25,8 @@
 # - p14 (the binary32 pow's fast path, M4): `_jnt_cr_powf` against its exact path at every 4099th binary32 x with
 #   y = 0.75, and on 10^6 seeded (x, y) pairs, on x86_64 ELF, aarch64 and PE. The full runs (`p14_powf.py --scan`: all
 #   2^32 x at six exponents; `--pairs`: 2^30 pairs) run by hand.
+# - p15 (the binary32 sin's and cos's fast path, M5): `_jnt_cr_sinf` and `_jnt_cr_cosf` against their exact paths,
+#   every 4099th pattern on x86_64 ELF, aarch64 and PE. The full scans (`p15_sincosf.py --scan`) run by hand.
 # - p11's tests and bench (stress.rs's ten numeric #[test]s and its criterion group, in the f32 conventions, with their
 #   `gen_f64.py --file` twins): one driver per tier; the tests must pass on x86_64 ELF, aarch64 and PE in both tiers,
 #   and the benches build warning-free here and are timed outside --gate.
@@ -59,7 +61,7 @@ python3 -I -B scripts/gen_f64.py . --file scripts/probes/p11_bench.cyr "$OUT/p11
 
 # Every probe builds; only p8 warns, and exactly as often as it has diagnosed traps ("large static data" aside).
 for p in p0_f32 p1_math p2_fmod p3_midpoints p4_slices p5_soorat_mem p7_json p8_float_hygiene p9_cost p11_driver p12_expf \
-    p13_log1pf p14_powf; do
+    p13_log1pf p14_powf p15_sincosf; do
     if ! cyrius build "scripts/probes/$p.cyr" "$OUT/$p" > "$OUT/$p.build" 2>&1; then
         FAILED+=("build $p")
         grep -vE '^note' "$OUT/$p.build" | head -5
@@ -335,6 +337,31 @@ if [ "$(grep -c ' 0 differ, ' "$OUT/p14-sample-elf.out")" = 2 ] \
 else
     FAILED+=("p14 samples: a difference, or the targets disagree")
     head -3 "$OUT/p14-sample-elf.out" "$OUT/p14-sample-aarch64.out" "$OUT/p14-sample-pe.out"
+fi
+
+# p15's samples on every target, one at a time: the fast binary32 sin and cos against their exact paths, every 4099th
+# pattern; no difference, and the same lines on all three.
+cyrius build --aarch64 scripts/probes/p15_sincosf.cyr "$OUT/p15_sincosf-a64" > "$OUT/p15-a64.build" 2>&1 \
+    || FAILED+=("build p15 --aarch64")
+cyrius build --win scripts/probes/p15_sincosf.cyr "$OUT/p15_sincosf.exe" > "$OUT/p15-pe.build" 2>&1 \
+    || FAILED+=("build p15 --win")
+p15sample() { # p15sample <label> <cmd...>
+    local label=$1
+    shift
+    { env P15_FN=0 P15_START=0 P15_END=4294967296 P15_STEP=4099 "$@" \
+        && env P15_FN=1 P15_START=0 P15_END=4294967296 P15_STEP=4099 "$@"; } > "$OUT/p15-sample-$label.out" 2>&1 \
+        || FAILED+=("p15 sample $label")
+}
+p15sample elf "./$OUT/p15_sincosf"
+p15sample aarch64 qemu-aarch64 "./$OUT/p15_sincosf-a64"
+p15sample pe env WINEDEBUG=-all wine "./$OUT/p15_sincosf.exe"
+if [ "$(grep -c ' 0 differ, ' "$OUT/p15-sample-elf.out")" = 2 ] \
+    && cmp -s "$OUT/p15-sample-elf.out" "$OUT/p15-sample-aarch64.out" \
+    && cmp -s "$OUT/p15-sample-elf.out" "$OUT/p15-sample-pe.out"; then
+    echo "probe p15 samples: $(tr '\n' ';' < "$OUT/p15-sample-elf.out") the same on ELF, aarch64 and PE"
+else
+    FAILED+=("p15 samples: a difference, or the targets disagree")
+    head -3 "$OUT/p15-sample-elf.out" "$OUT/p15-sample-aarch64.out" "$OUT/p15-sample-pe.out"
 fi
 
 # p10: the library on the bare-metal and AGNOS targets, warning-free.

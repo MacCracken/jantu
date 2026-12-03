@@ -362,6 +362,13 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   arguments: 0 differ, the fast value's largest error is 5 binary64 ulps against a guard of 1,024, and 5,771 arguments
   fall back. `log1pf` goes from 98–99 to 35–37 ns (23–24 ns below 2⁻⁸) and `landscape/perceived_risk` from 139–147 to
   67–68 ns (Rust: 6 ns), pinned. A strided sample of the scan runs in the probe gate on x86_64 ELF, aarch64 and PE.
+- **The binary32 sin and cos** (`_jnt_cr_sinf`, `_jnt_cr_cosf`, after M5 part 1): the same method for 0 < |x| < 2²⁰.
+  kimiya's Cody–Waite reduction by π/2 and its sin/cos table at i/256, in plain binary64 (no binary32 below 2²⁰ lies
+  within 2⁻²⁷·⁸ of a multiple of π/2), give a value within 2⁻⁴⁹ of f(|x|), then the same rounding test. Probe P15
+  (`scripts/probes/p15_sincosf.py --scan`) compares the two over all 2³² binary32 arguments of each: 0 differ, the fast
+  value's largest error 3 binary64 ulps against a guard of 1,024, about 2,000 fallbacks each. `sinf` goes from 96 to
+  45–46 ns and `cosf` from 94–95 to 44–46 ns. circadian's `activity_level` goes from 123–128 to 70–71 ns (Rust: 2 ns),
+  pinned. A strided sample runs in the probe gate on x86_64 ELF, aarch64 and PE.
 - **The binary32 pow** (`_jnt_cr_powf`, after M4 part 7): the same method, for x > 0 and y ≠ 0 finite with a normal
   binary32 result. ln x is a double-double on kimiya's table, exact in its reduction for a binary32 x; y·ln x keeps an
   exact high part by y's 24 bits; e^t comes from kimiya's exp table. That gives a value within 2⁻⁵⁰ of x^y, then the

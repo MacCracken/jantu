@@ -383,9 +383,130 @@ fn _jnt_cr_log1pf_exact(x: f32): i64 {
     return _jnt_f32_pick(y, s);
 }
 
-# sin x, correctly rounded to binary32, as bits. sin x = −sin|x|, so the side is taken at |x|. Mirrors `f32::sin`.
+# The binary32 sin's and cos's fast path, the method of the exp's, the log1p's and the pow's: f(|x|) in binary64 to
+# well under 2^-45 of it, and the same rounding test. For a binary32 x with 0 < |x| < 2^20 whose result is at least
+# 2^-125 in size (a binary32 normal; sin and cos are at most 1), the fast value's error is below 2^-49 of it, 16 of its
+# binary64 ulps (the bound below; the exhaustive scans measure the largest, port-parity.md §4.11). A result more than
+# _JNT_SINCOSF_GUARD ulps from a binary32 midpoint narrows to the correctly rounded binary32; a nearer one, and every
+# other x, takes the exact path. Probe P15 compares the results with the exact paths' over all 2^32 binary32 arguments.
+const _JNT_SINCOSF_GUARD = 1024;
+
+# f(a) for f = sin (sel 0) or cos (sel 1) and a binary32 a = |x| with 0 < a < 2^20, in binary64, as its bits, to under
+# 2^-49 of it: the fast path of _jnt_cr_sinf and _jnt_cr_cosf.
+#
+# kimiya's Cody–Waite reduction and table (src/crmath.cyr `_jnt_km_sc_core` and `_jnt_km_sc_eval`), in plain binary64:
+# k = round(a·2/π) with |k| < 2^20, so k·P1 and k·P2 are exact (P1 and P2 have 33 bits) and a − k·P1 is exact; r =
+# (a − k·P1 − k·P2) − k·P3 rounds twice, to under 2^-52 of r, and leaves out k·(P4 + P5), under 2^-103 (π/2 = P1 + … +
+# P5); a binary32 a below 2^20 lies at least 2^-27.8 from every multiple of π/2 (the closest, 252.89820861816406 to
+# 161·π/2, by a search in exact arithmetic), so r is within 2^-51.9 of a − k·π/2. Then r = i/256 + θ with |θ| ≤ 2^-9
+# (θ exact), f(r) from the table's sin(i/256) and cos(i/256) (A + B, to 2^-78, each rounded once to binary64) as U +
+# (V·θ + (U·(cos θ − 1) + V·(sin θ − θ))), the quadrant (k + sel) mod 4 choosing U and V; cos θ − 1 = θ²(θ²/24 −
+# 1/2) and sin θ − θ = θ³(−1/6 + θ²/120), their truncations under 2^-63. U + V·θ loses at most a factor 2 to
+# cancellation (|V·θ| ≤ |U|/2 when i ≠ 0; U is 0 or ±1 when i = 0), so the table's and the last sum's roundings stay
+# under about 2^-51.4 of f; with the reduction's, under 2^-50.4, stated as 2^-49.
+#must_use
+#pure
+fn _jnt_sincosf_fast(a: f64, sel): i64 {
+    var inv: f64 = _JNT_KM_CR_SC_INVPIO2;
+    var p1: f64 = _JNT_KM_CR_SC_P1;
+    var p2: f64 = _JNT_KM_CR_SC_P2;
+    var p3: f64 = _JNT_KM_CR_SC_P3;
+    var tt: f64 = (a * inv) + 6755399441055744.0;    # 1.5·2^52: rounds a·2/π to an integer
+    var kd: f64 = tt - 6755399441055744.0;
+    var k = load64(&tt) - 0x4338000000000000;
+    var d1: f64 = a - (kd * p1);                     # exact
+    var r1: f64 = d1 - (kd * p2);
+    var r: f64 = r1 - (kd * p3);
+    var cc: f64 = r + 26388279066624.0;              # 1.5·2^44: rounds r to a multiple of 2^-8
+    var ad: f64 = cc - 26388279066624.0;
+    var i = load64(&cc) - 0x42B8000000000000;
+    var th: f64 = r - ad;                            # exact, |th| ≤ 2^-9
+    var ai = i;
+    if (i < 0) { ai = 0 - i; }
+    var off = ai * 64;
+    var sa0: f64 = load64(&_JNT_KM_CR_SC_T + off);
+    var sb0: f64 = load64(&_JNT_KM_CR_SC_T + off + 8);
+    var ca0: f64 = load64(&_JNT_KM_CR_SC_T + off + 32);
+    var cb0: f64 = load64(&_JNT_KM_CR_SC_T + off + 40);
+    var sa: f64 = sa0 + sb0;
+    var ca: f64 = ca0 + cb0;
+    if (i < 0) { sa = -sa; }
+    var q = (k + sel) & 3;
+    var u: f64 = sa;
+    var v: f64 = ca;
+    if (q == 1) {
+        u = ca;
+        v = -sa;
+    } elif (q == 2) {
+        u = -sa;
+        v = -ca;
+    } elif (q == 3) {
+        u = -ca;
+        v = sa;
+    }
+    var s3: f64 = _JNT_KM_CR_SC_S3;                  # −1/6
+    var s5: f64 = _JNT_KM_CR_SC_S5;                  # 1/120
+    var c4: f64 = _JNT_KM_CR_SC_C4;                  # 1/24
+    var z: f64 = th * th;
+    var cm1: f64 = z * ((z * c4) - 0.5);             # cos θ − 1
+    var sm: f64 = (th * z) * (s3 + (z * s5));        # sin θ − θ
+    var y: f64 = u + ((v * th) + ((u * cm1) + (v * sm)));
+    return load64(&y);
+}
+
+# sin x, correctly rounded to binary32, as bits. Mirrors `f32::sin`. For 0 < |x| < 2^20 the fast path
+# (_jnt_sincosf_fast at |x|, the sign restored) and its rounding test when the result is at least 2^-125 in size;
+# otherwise (±0, |x| ≥ 2^20, ±inf, NaN, a smaller result, or a fast result within the guard of a midpoint) the exact
+# path.
 #must_use
 fn _jnt_cr_sinf(x: f32): i64 {
+    var xb = load32(&x) & 0x7FFFFFFF;
+    # 0x49800000 is 2^20: |x| below it and not zero (subnormals included).
+    if (xb >= 1 && xb < 0x49800000) {
+        var xd: f64 = f32_to(x);
+        var a: f64 = f64_abs(xd);
+        var yb = _jnt_sincosf_fast(a, 0);
+        var ex = (yb >> 52) & 0x7FF;
+        if (ex > 897) {                              # |f| ≥ 2^-125 (and below 2: f is at most 1)
+            var d = (yb & 0x1FFFFFFF) - 0x10000000;
+            if (d > _JNT_SINCOSF_GUARD || d < 0 - _JNT_SINCOSF_GUARD) {
+                var y: f64 = yb;
+                if (xd < 0.0) { y = -y; }
+                return f32_from(y);
+            }
+        }
+    }
+    return _jnt_cr_sinf_exact(x);
+}
+
+# cos x, correctly rounded to binary32, as bits. Mirrors `f32::cos`. For 0 < |x| < 2^20 the fast path
+# (_jnt_sincosf_fast at |x|) and its rounding test when the result is at least 2^-125 in size; otherwise the exact
+# path.
+#must_use
+fn _jnt_cr_cosf(x: f32): i64 {
+    var xb = load32(&x) & 0x7FFFFFFF;
+    if (xb >= 1 && xb < 0x49800000) {
+        var xd: f64 = f32_to(x);
+        var a: f64 = f64_abs(xd);
+        var yb = _jnt_sincosf_fast(a, 1);
+        var ex = (yb >> 52) & 0x7FF;
+        if (ex > 897) {
+            var d = (yb & 0x1FFFFFFF) - 0x10000000;
+            if (d > _JNT_SINCOSF_GUARD || d < 0 - _JNT_SINCOSF_GUARD) {
+                var y: f64 = yb;
+                return f32_from(y);
+            }
+        }
+    }
+    return _jnt_cr_cosf_exact(x);
+}
+
+# sin x correctly rounded to binary32 by the exact path alone: kimiya's correctly rounded binary64 sin, narrowed, the
+# midpoint settled by the accurate path's sign (sin x = −sin|x|, so the side is taken at |x|). _jnt_cr_sinf before its
+# fast path, kept as the reference the scan compares it with (scripts/probes/p15_sincosf.cyr) and as its fallback's
+# definition.
+#must_use
+fn _jnt_cr_sinf_exact(x: f32): i64 {
     var xd: f64 = f32_to(x);
     var y: f64 = _jnt_km_cr_sin(xd);
     if (_jnt_f32_is_mid(y) == 0) { return f32_from(y); }
@@ -400,9 +521,10 @@ fn _jnt_cr_sinf(x: f32): i64 {
     return _jnt_f32_pick(y, s);
 }
 
-# cos x, correctly rounded to binary32, as bits (soorat's `_sr_cr_cosf`, on the shared helpers). Mirrors `f32::cos`.
+# cos x correctly rounded to binary32 by the exact path alone (soorat's `_sr_cr_cosf`, on the shared helpers):
+# _jnt_cr_cosf before its fast path, kept as the scan's reference and its fallback's definition.
 #must_use
-fn _jnt_cr_cosf(x: f32): i64 {
+fn _jnt_cr_cosf_exact(x: f32): i64 {
     var xd: f64 = f32_to(x);
     var y: f64 = _jnt_km_cr_cos(xd);
     if (_jnt_f32_is_mid(y) == 0) { return f32_from(y); }

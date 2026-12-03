@@ -490,6 +490,52 @@ x at y = 0.75, and 10⁶ pairs): 0 differences, and the same lines on all three.
 rounds): `powf` at (70, 0.75) 88–89 ns against the exact path's 145 ns; lifecycle's three laws 96–97 ns against
 157–165 ns.
 
+### 4.11 P15: the binary32 sin's and cos's fast path (M5, 2026-12-03)
+
+`_jnt_cr_sinf` and `_jnt_cr_cosf` were kimiya's correctly rounded binary64 sin and cos, narrowed, with the rare
+midpoint settled by the accurate path: 94–96 ns a call, nearly all of circadian's `activity_level` (§31), and
+migration's urge takes `sin` at M5. kimiya's binary64 path works to about 2⁻⁶⁸ (a double-double reduction and
+evaluation, then its own rounding test). Both now take the method of §4.8 to §4.10 for 0 < |x| < 2²⁰, a result at
+least 2⁻¹²⁵ in size:
+- **The value** (`_jnt_sincosf_fast`, shared by both, the quadrant choosing).
+  - **Reduction:** kimiya's Cody–Waite reduction by π/2 in plain binary64. k = round(|x|·2/π) with |k| < 2²⁰, so k·P1
+    and k·P2 are exact (33 bits each) and |x| − k·P1 is exact. r rounds twice, to under 2⁻⁵² of it, and leaves out
+    k·(P4 + P5), under 2⁻¹⁰³.
+  - **The closest approach:** a search in exact arithmetic over every multiple of π/2 below 2²⁰ finds no binary32
+    within 2⁻²⁷·⁸ of one. The closest is 252.89820861816406, 4.19·10⁻⁹ from 161·π/2. So r is within 2⁻⁵¹·⁹ of
+    |x| − k·π/2.
+  - **Table:** r = i/256 + θ with |θ| ≤ 2⁻⁹, and kimiya's table gives sin(i/256) and cos(i/256) (A + B, each rounded
+    once to binary64).
+  - **Polynomials:** cos θ − 1 = θ²(θ²/24 − ½) and sin θ − θ = θ³(−⅙ + θ²/120), each truncating under 2⁻⁶³.
+  - **Combination:** U + (V·θ + (U·(cos θ − 1) + V·(sin θ − θ))). Cancellation costs at most a factor 2: |V·θ| ≤
+    |U|/2 off row 0, where U is 0 or ±1. In all, under 2⁻⁵⁰·⁴, stated as 2⁻⁴⁹ (16 binary64 ulps).
+- **The rounding test** is the exp's: a result more than `_JNT_SINCOSF_GUARD` = 1,024 ulps from the binary32
+  midpoint pattern narrows to the correctly rounded binary32 (sin's sign restored). Anything nearer takes the exact
+  path (`_jnt_cr_sinf_exact`, `_jnt_cr_cosf_exact`, the M0 functions), and so do ±0, |x| ≥ 2²⁰, ±inf, NaN and
+  results below 2⁻¹²⁵.
+- **Development check:** a binary64 transcription in Python of the same operations agreed with MPFR's binary32 sin and
+  cos on all 706,195 cases it answered. Its largest error was 2 and 3 ulps, over 450,000 arguments that include those
+  nearest every 37th multiple of π/2.
+
+**The proof is exhaustive.** `scripts/probes/p15_sincosf.py --scan` runs `scripts/probes/p15_sincosf.cyr` over all 2³²
+binary32 patterns for each function, in 64 chunks on 12 processes (18 minutes for both). It compares the fast
+functions with the exact paths bit for bit, and the fast value with kimiya's correctly rounded binary64 f(|x|):
+
+| What | sinf | cosf |
+|---|---|---|
+| patterns compared | 4,294,967,296, **0 differ** | 4,294,967,296, **0 differ** |
+| answered by the fast path | 2,432,694,240 | 2,466,248,704 |
+| fell back to the exact path | 2,080 (8.6 · 10⁻⁷) | 2,046 (8.3 · 10⁻⁷) |
+| the fast value's largest distance from the correctly rounded binary64 f(\|x\|) | 3 ulps | 3 ulps |
+
+The bound is 16 ulps and the guard 1,024. `run.sh --gate` runs a strided sample of each (every 4,099th pattern) on
+x86_64 ELF, aarch64 and PE: 0 differences, and the same lines on all three. Every golden row is unchanged: `f32::sin`'s
+and `f32::cos`'s 423 rows each, their 12 midpoint rows (each a fallback) and circadian's 3,104 class-C rows.
+
+**Cost** (pinned, three rounds, `expf` at its recorded 25 ns and memory's `reinforce` at 21 ns in the same rounds):
+`sinf` 45–46 ns and `cosf` 44–46 ns at 0.75 and at 100, against the exact paths' 94–96 ns; circadian's
+`activity_level` 70–71 ns against 123–128 ns.
+
 ## 5. Logging: `JANTU_LOG` against Rust's filter (M1 part 2, 2026-12-02)
 
 1.2.0's `try_init` installs `EnvFilter::try_from_env("JANTU_LOG").unwrap_or_else(|_| EnvFilter::new("warn"))` as the

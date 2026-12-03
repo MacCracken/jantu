@@ -301,6 +301,96 @@ fn bench_powf(): i64 {
     return 0;
 }
 
+# The binary32 sin and cos (src/crf32.cyr, M5): `_jnt_cr_sinf` and `_jnt_cr_cosf` at 0.75 (the reduction's k = 0) and
+# at 100 (k = 64), and each exact path alone at 100 (the functions before the fast path). A million calls each, in
+# batches of 1,000. Returns 0.
+fn bench_sincosf(): i64 {
+    var x: f32 = f32_from(0.75);
+    var big: f32 = f32_from(100.0);
+    var acc = 0;
+    var k = 0;
+    var b0 = bench_new("math/sinf (0.75)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(b0);
+        var i0 = 0;
+        while (i0 < 1000) {
+            acc = acc + _jnt_cr_sinf(x);
+            i0 = i0 + 1;
+        }
+        bench_batch_stop(b0, 1000);
+        k = k + 1;
+    }
+    bench_report(b0);
+    var b1 = bench_new("math/sinf (100)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(b1);
+        var i1 = 0;
+        while (i1 < 1000) {
+            acc = acc + _jnt_cr_sinf(big);
+            i1 = i1 + 1;
+        }
+        bench_batch_stop(b1, 1000);
+        k = k + 1;
+    }
+    bench_report(b1);
+    var b2 = bench_new("math/sinf, the exact path alone (100)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(b2);
+        var i2 = 0;
+        while (i2 < 1000) {
+            acc = acc + _jnt_cr_sinf_exact(big);
+            i2 = i2 + 1;
+        }
+        bench_batch_stop(b2, 1000);
+        k = k + 1;
+    }
+    bench_report(b2);
+    var b3 = bench_new("math/cosf (0.75)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(b3);
+        var i3 = 0;
+        while (i3 < 1000) {
+            acc = acc + _jnt_cr_cosf(x);
+            i3 = i3 + 1;
+        }
+        bench_batch_stop(b3, 1000);
+        k = k + 1;
+    }
+    bench_report(b3);
+    var b4 = bench_new("math/cosf (100)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(b4);
+        var i4 = 0;
+        while (i4 < 1000) {
+            acc = acc + _jnt_cr_cosf(big);
+            i4 = i4 + 1;
+        }
+        bench_batch_stop(b4, 1000);
+        k = k + 1;
+    }
+    bench_report(b4);
+    var b5 = bench_new("math/cosf, the exact path alone (100)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(b5);
+        var i5 = 0;
+        while (i5 < 1000) {
+            acc = acc + _jnt_cr_cosf_exact(big);
+            i5 = i5 + 1;
+        }
+        bench_batch_stop(b5, 1000);
+        k = k + 1;
+    }
+    bench_report(b5);
+    if (acc == 7) { println("bench: unreachable"); }
+    return 0;
+}
+
 # 1.2.0's criterion group `instinct` (rust-old/benches/benchmarks.rs `bench_instinct`), the same bodies:
 # DriveLevel::new(0.75); update_priority on a fear instinct at drive 0.8; dominant_instinct over the nine types, drive
 # i/9 each, priorities updated. A million calls each, in batches of 1,000. Returns 0.
@@ -1473,6 +1563,7 @@ fn main(): i64 {
     bench_expf();
     bench_log1pf();
     bench_powf();
+    bench_sincosf();
     bench_stress();
     bench_instinct();
     bench_survival();

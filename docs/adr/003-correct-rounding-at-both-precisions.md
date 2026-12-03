@@ -88,7 +88,17 @@ result, under 2⁻⁵⁰ of x^y, narrows unless it lies within 1,024 binary64 ul
 takes the exact path. With two arguments the proof cannot be exhaustive. Probe P14 (port-parity.md §4.10) compared
 every binary32 x at jantu's four exponents and at 0.5 and 2, and 2³⁰ seeded pairs, with the exact path: no
 difference, and the fast value's largest error 1 ulp. It cuts `powf` from 145 to 89 ns and lifecycle's three laws from
-about 160 to 97 ns. `sinf` and `cosf` keep the exact path.
+about 160 to 97 ns.
+
+## As built: the binary32 sin's and cos's fast path (M5, 2026-12-03)
+
+`_jnt_cr_sinf` and `_jnt_cr_cosf` take the same method for 0 < |x| < 2²⁰ with a result at least 2⁻¹²⁵ in size. The
+value comes from kimiya's Cody–Waite reduction by π/2 (no binary32 below 2²⁰ lies within 2⁻²⁷·⁸ of a multiple of π/2)
+and its sin/cos table at i/256 with short polynomials, in plain binary64, under 2⁻⁴⁹ of f(|x|). It narrows unless it
+lies within 1,024 binary64 ulps of a binary32 midpoint; everything else takes the exact path. Probe P15
+(port-parity.md §4.11) compared all 2³² binary32 arguments of each with the exact path: no difference, and the fast
+value's largest error 3 ulps. It cuts `sinf` and `cosf` from about 95 to 45 ns and circadian's `activity_level` from
+about 125 to 70 ns. Every binary32 transcendental of the f32 tier now has a proven fast path.
 
 ## Alternatives considered
 

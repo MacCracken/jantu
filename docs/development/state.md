@@ -48,8 +48,18 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 exit part 1: the contest scenarios (hawk–dove, bourgeois, attrition, producer–scrounger), Kleiber, Zahavi | done 2026-12-03 |
 | M4 exit part 2: the foraging scenarios (optimal diet, the marginal value theorem, giving-up densities and the landscape of fear, Holling) | done 2026-12-03: **M4 complete** |
 | M5 part 1: circadian (ActivityPattern, CircadianClock, the activity curve on the correctly rounded `cos`, the zeitgeber's exact wrap), bhava's alertness shape | done 2026-12-03 |
+| The binary32 sin's and cos's fast path (probe P15: all 2³² arguments of each) | done 2026-12-03 |
 | M5 part 2: migration (its strategies, seasons, phases and navigation, the urge on the correctly rounded `sin`, the energy cost on `powf`) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**The binary32 sin's and cos's fast path, 2026-12-03** (port-parity.md §4.11, ADR 003 as built), after M5 part 1:
+`_jnt_cr_sinf` and `_jnt_cr_cosf` evaluate f(|x|) in binary64 to 2⁻⁴⁹ for 0 < |x| < 2²⁰. That is kimiya's
+Cody–Waite reduction (no binary32 below 2²⁰ lies within 2⁻²⁷·⁸ of a multiple of π/2) and its sin/cos table with short
+polynomials. They narrow the value when it is more than 1,024 binary64 ulps from a binary32 midpoint, else take the
+exact path. Probe P15 compared all 2³² arguments of each with the exact path: 0 differ, largest error 3 ulps, about
+2,000 fallbacks each. `sinf` and `cosf` 94–96 → 44–46 ns; circadian's `activity_level` 123–128 → 70–71 ns. The probe
+gate runs a strided sample of each on three targets; every golden row is unchanged. Every binary32 transcendental now
+has a proven fast path. `scripts/gates.sh` exits 0 in 532 s.
 
 **M5 part 1, 2026-12-03** (port-parity.md §31):
 - **`src/circadian.cyr`** (the f32 tier), **`src/circadian_shared.cyr`** (ActivityPattern, its codec and Debug, the
