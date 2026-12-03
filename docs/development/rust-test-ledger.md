@@ -7,13 +7,13 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 230 ported; 66 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 250 ported; 46 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
 | `src/bridge.rs` | 11 | 0 | 0 | 0 | 0 | 11 (M5) |
 | `src/circadian.rs` | 15 | 4 | 0 | 0 | 0 | 19 (M5) |
-| `src/coevolution.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M4) |
+| `src/coevolution.rs` | 13 | 7 | 20 | 0 | 0 | — |
 | `src/contagion.rs` | 10 | 5 | 15 | 0 | 0 | — |
 | `src/error.rs` | 3 | 1 | 4 | 0 | 0 | — |
 | `src/foraging.rs` | 10 | 5 | 15 | 0 | 0 | — |
@@ -38,12 +38,32 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **230** | **0** | **0** | |
+| **Total** | **258** | **105** | **250** | **0** | **0** | |
 
 ## Where each is ported
 
 | Rust test | Cyrius test |
 |---|---|
+| `src/coevolution.rs` `doc ArmsRaceTrait` | `tests/coevolution.tcyr` `doc_arms_race_trait` |
+| `src/coevolution.rs` `doc EcologicalRole` | `tests/coevolution.tcyr` `doc_ecological_role` |
+| `src/coevolution.rs` `doc TraitMatchup` | `tests/coevolution.tcyr` `doc_trait_matchup` |
+| `src/coevolution.rs` `doc encounter_rate` | `tests/coevolution.tcyr` `doc_encounter_rate` |
+| `src/coevolution.rs` `doc functional_response_type2` | `tests/coevolution.tcyr` `doc_functional_response_type2` |
+| `src/coevolution.rs` `doc red_queen_balance` | `tests/coevolution.tcyr` `doc_red_queen_balance` |
+| `src/coevolution.rs` `doc trait_pressure` | `tests/coevolution.tcyr` `doc_trait_pressure` |
+| `src/coevolution.rs` `encounter_rate_proportional` | `tests/coevolution.tcyr` `encounter_rate_proportional` |
+| `src/coevolution.rs` `encounter_rate_zero_density` | `tests/coevolution.tcyr` `encounter_rate_zero_density` |
+| `src/coevolution.rs` `holling_type2_saturates` | `tests/coevolution.tcyr` `holling_type2_saturates` |
+| `src/coevolution.rs` `holling_type2_zero_safe` | `tests/coevolution.tcyr` `holling_type2_zero_safe` |
+| `src/coevolution.rs` `no_pressure_when_ahead` | `tests/coevolution.tcyr` `no_pressure_when_ahead` |
+| `src/coevolution.rs` `predator_advantage_when_faster` | `tests/coevolution.tcyr` `predator_advantage_when_faster` |
+| `src/coevolution.rs` `prey_advantage_when_better_camouflaged` | `tests/coevolution.tcyr` `prey_advantage_when_better_camouflaged` |
+| `src/coevolution.rs` `red_queen_predator_gaining` | `tests/coevolution.tcyr` `red_queen_predator_gaining` |
+| `src/coevolution.rs` `red_queen_stasis` | `tests/coevolution.tcyr` `red_queen_stasis` |
+| `src/coevolution.rs` `serde_roundtrip_arms_race_trait` | `tests/coevolution.tcyr` `serde_roundtrip_arms_race_trait` |
+| `src/coevolution.rs` `serde_roundtrip_ecological_role` | `tests/coevolution.tcyr` `serde_roundtrip_ecological_role` |
+| `src/coevolution.rs` `serde_roundtrip_trait_matchup` | `tests/coevolution.tcyr` `serde_roundtrip_trait_matchup` |
+| `src/coevolution.rs` `trait_pressure_increases_with_deficit` | `tests/coevolution.tcyr` `trait_pressure_increases_with_deficit` |
 | `src/contagion.rs` `aggregate_empty_returns_none` | `tests/contagion.tcyr` `aggregate_empty_returns_none` |
 | `src/contagion.rs` `aggregate_fear_dominates` | `tests/contagion.tcyr` `aggregate_fear_dominates` |
 | `src/contagion.rs` `beyond_range_no_influence` | `tests/contagion.tcyr` `beyond_range_no_influence` |

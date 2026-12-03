@@ -178,6 +178,13 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   and floored at 1, the scroungers floored by Rust's max), in gametheory.rs's order. The D11 change:
   `bourgeois_payoff` drops 1.2.0's unused `_contest_cost` (ADR 002 row 9). Its 3,157 rows pass at 0 ulp.
   `tests/gametheory.tcyr` holds gametheory.rs's 13 tests and 6 doc tests (50 assertions), and its f64 twin passes.
+- **coevolution** (M4 part 4, `src/coevolution.cyr` with `src/coevolution_shared.cyr`; port-parity.md §25):
+  EcologicalRole, ArmsRaceTrait, TraitMatchup (`new`'s clamps, `predator_advantage` and `prey_advantage` on Rust's
+  NaN-dropping max) with its codec and Debug, `trait_pressure`, `red_queen_balance`, `encounter_rate` (Lotka–Volterra)
+  and `functional_response_type2` (Holling's type II, its handling time floored by Rust's max), in coevolution.rs's
+  order. The D11 change: TraitMatchup's reader clamps both traits, as `new` does (ADR 002 row 11). Its 3,973 rows pass
+  at 0 ulp. `tests/coevolution.tcyr` holds coevolution.rs's 13 tests and 7 doc tests (89 assertions), and its f64
+  twin passes.
 - **Reference scenarios** (the M3 exit; port-parity.md §21): Hamilton's rule (Hamilton 1964, with Haldane's "two
   brothers or eight cousins" and Sherman's alarm calls), emotional contagion through a group (Hatfield et al. 1993),
   and pheromone choice and quorum sensing (the double bridge of Goss et al. 1989 and Deneubourg et al. 1990; Seeley &
@@ -203,7 +210,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `landscape`, 2,001; `gametheory`,
-  3,157; `bhava`, 2,083. The corpus is 149,960 rows, all ok on four targets.
+  3,157; `coevolution`, 3,973; `bhava`, 2,083. The corpus is 153,933 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

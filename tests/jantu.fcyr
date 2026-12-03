@@ -7,8 +7,8 @@
 # the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals, foraging, landscape, gametheory), with a round trip on what they take. The soorat builders' float
-# inputs join at M6.
+# territory, signals, foraging, landscape, gametheory, coevolution), with a round trip on what they take. The soorat
+# builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -56,6 +56,8 @@ include "src/landscape_shared.cyr"
 include "src/landscape.cyr"
 include "src/gametheory_shared.cyr"
 include "src/gametheory.cyr"
+include "src/coevolution_shared.cyr"
+include "src/coevolution.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -356,6 +358,7 @@ fn fuzz_modules(data, len) {
     fuzz_foraging(data, len);
     fuzz_landscape(data, len);
     fuzz_gametheory(data, len);
+    fuzz_coevolution(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -920,6 +923,56 @@ fn fuzz_gametheory(data, len) {
     return 0;
 }
 
+# The input as an EcologicalRole, an ArmsRaceTrait and a TraitMatchup (a matchup read is in [0, 1] and round-trips; a
+# refusal leaves *out untouched); then the pressure, the encounter rate and the functional response on its first 16
+# bytes (the pressure in [0, 1] or NaN, the others never negative).
+fn fuzz_coevolution(data, len) {
+    var tr, vr = jnt_ecological_role_from_json(data, len);
+    if (is_err_result(tr) == 0 && (vr < 0 || vr >= JNT_ECOLOGICAL_ROLE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var ta, va = jnt_arms_race_trait_from_json(data, len);
+    if (is_err_result(ta) == 0 && (va < 0 || va >= JNT_ARMS_RACE_TRAIT_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var tm: JntTraitMatchup;
+    jnt_trait_matchup_new(&tm, JNT_ARMS_RACE_TRAIT_ARMOR, f32_from(0.25), f32_from(0.75));
+    var t, v = jnt_trait_matchup_from_json(data, len, &tm);
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (is_err_result(t) == 1) {
+        var p0: f32 = tm.predator_trait;
+        if (v != JNT_ERR_DESERIALIZE || tm.trait_type != JNT_ARMS_RACE_TRAIT_ARMOR || p0 != f32_from(0.25)) {
+            _fz_bad = _fz_bad + 1;
+        }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var p: f32 = tm.predator_trait;
+        var q: f32 = tm.prey_trait;
+        var ok = 0;
+        if (p >= zero && p <= one && q >= zero && q <= one) { ok = 1; }
+        if (ok == 0) { _fz_bad = _fz_bad + 1; }
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_trait_matchup_to_json(sb, &tm);
+        var m2: JntTraitMatchup;
+        var t2, v2 = jnt_trait_matchup_from_json(_fz_json_out, w, &m2);
+        if (is_err_result(t2) == 1 || memeq(&tm, &m2, sizeof(JntTraitMatchup)) == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_trait_matchup_debug(sbd, &tm, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var pr: f32 = jnt_trait_pressure(a, b, c);
+        var er: f32 = jnt_encounter_rate(a, b, c);
+        var fr: f32 = jnt_functional_response_type2(a, b, c);
+        var bad = 0;
+        if (_jnt_is_nan(pr) == 0 && (pr < zero || pr > one)) { bad = 1; }
+        if (_jnt_is_nan(er) == 0 && er < zero) { bad = 1; }
+        if (_jnt_is_nan(fr) == 0 && fr < zero) { bad = 1; }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -928,7 +981,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 64;
+    var nseeds = 66;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -994,6 +1047,8 @@ fn main() {
     store64(seeds + 488, "{\"energy\":5.0,\"handling_time\":2.0}");
     store64(seeds + 496, "{\"OpenGrassland\":null}");
     store64(seeds + 504, "\"Bourgeois\"");
+    store64(seeds + 512, "{\"predator_trait\":0.8,\"prey_trait\":0.5,\"trait_type\":\"Speed\"}");
+    store64(seeds + 520, "[1.5,-0,{\"GroupDefense\":null}]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

@@ -37,10 +37,10 @@ root = Path(sys.argv[1]).resolve()
 # The modules whose milestone has come (math.rs is crate-private: it has no public item, and its tests are ported).
 PORTED = ["math", "error", "logging", "stress", "instinct", "survival", "habituation", "memory", "social",
           "contagion", "kin", "pack", "swarm", "territory", "signals", "foraging",
-          "landscape", "gametheory"]
+          "landscape", "gametheory", "coevolution"]
 # The rest, with their milestone (port plan §4.1).
 SCHEDULED = {
-    "coevolution": "M4", "mating": "M4", "genetics": "M4",
+    "mating": "M4", "genetics": "M4",
     "lifecycle": "M4",
     "circadian": "M5", "migration": "M5", "bridge": "M5",
     "integration/soorat": "M6",
@@ -82,6 +82,9 @@ TYPES = {
     "PreyItem": ("JntPreyItem", "prey_item"),
     "HabitatType": ("JntHabitatType", "habitat_type"),
     "ContestStrategy": ("JntContestStrategy", "contest_strategy"),
+    "EcologicalRole": ("JntEcologicalRole", "ecological_role"),
+    "ArmsRaceTrait": ("JntArmsRaceTrait", "arms_race_trait"),
+    "TraitMatchup": ("JntTraitMatchup", "trait_matchup"),
 }
 # Rust item -> the Cyrius names that carry it ("fn x", "const X", "enum X", "struct X"), where the rules give none.
 MAPPED = {

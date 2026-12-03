@@ -55,6 +55,8 @@ include "src/landscape_shared.cyr"
 include "src/landscape.cyr"
 include "src/gametheory_shared.cyr"
 include "src/gametheory.cyr"
+include "src/coevolution_shared.cyr"
+include "src/coevolution.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -954,6 +956,49 @@ fn bench_gametheory(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `coevolution` (rust-old/benches/benchmarks.rs `bench_coevolution`), the same bodies:
+# trait_pressure(0.5, 0.8, 0.7); functional_response_type2(50, 0.5, 0.2). A million calls each, in batches of 1,000.
+# Returns 0.
+fn bench_coevolution(): i64 {
+    var own: f32 = f32_from(0.5);
+    var opp: f32 = f32_from(0.8);
+    var sel: f32 = f32_from(0.7);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("coevolution/trait_pressure");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var p: f32 = jnt_trait_pressure(own, opp, sel);
+            acc = acc + p;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var n: f32 = f32_from(50.0);
+    var a: f32 = f32_from(0.5);
+    var h: f32 = f32_from(0.2);
+    var f = bench_new("coevolution/functional_response_type2");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(f);
+        var j = 0;
+        while (j < 1000) {
+            var r: f32 = jnt_functional_response_type2(n, a, h);
+            acc = acc + r;
+            j = j + 1;
+        }
+        bench_batch_stop(f, 1000);
+        k = k + 1;
+    }
+    bench_report(f);
+    if (acc < f32_from(0.0)) { println("bench: a coevolution answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1154,6 +1199,7 @@ fn main(): i64 {
     bench_foraging();
     bench_landscape();
     bench_gametheory();
+    bench_coevolution();
     return 0;
 }
 

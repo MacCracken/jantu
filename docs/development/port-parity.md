@@ -1271,3 +1271,45 @@ kept by the owner, the attrition with a NaN strength (Rust's min drops it) and c
 of 0 counting as 1, one scrounger taking half the remainder, a NaN fraction counting as none, 2⁴⁰ as u32's maximum and
 a thousand scroungers, and ContestStrategy's codec. The fuzz harness reads every input as a ContestStrategy and runs
 the ESS and the producer's payoff on its bits (each in [0, 1] or NaN for any bits and any group).
+
+## 25. coevolution (M4 part 4, 2026-12-03)
+
+`src/coevolution.cyr`, the f32 tier, with `src/coevolution_shared.cyr` (EcologicalRole and ArmsRaceTrait, their codecs
+and Debug, and TraitMatchup's field names). coevolution.rs has no `Default` or `new` literal. Its f64 twin and suite
+are generated, and the suite passes.
+
+**Transcribed in coevolution.rs's order.** `TraitMatchup::new` clamps both traits with Rust's clamp (a NaN passes
+through); `predator_advantage` and `prey_advantage` are the difference floored at 0 by Rust's max, which drops a NaN,
+and take a field written directly as it is. `trait_pressure` clamps its three inputs, then is
+`max(opponent − own, 0) · intensity · (1 − own·0.5)`: a NaN own trait or intensity gives NaN (0 times NaN, or NaN
+times the rest), a NaN opponent none (max drops the NaN lead). `red_queen_balance` is the difference. `encounter_rate`
+(Lotka–Volterra) is 0 when either density is ≤ 0 (a NaN passes that test), else `predator · prey · efficiency`, the
+efficiency clamped. `functional_response_type2` (Holling 1959, type II) is 0 when the density or the attack rate is
+≤ 0 (a NaN passes), else `a·n / (1 + a·h·n)` with h floored at 0 by Rust's max (a NaN handling time counts as 0); at
+an infinite density it is inf / inf, NaN, as in 1.2.0.
+
+**The D11 change** (ADR 002 row 11, as built). 1.2.0's derived reader took any trait; the port's reads all three
+fields, then clamps both traits to [0, 1] through `new`, so `1.5` reads as 1 and `-0.0` stays −0 (Rust's clamp keeps
+it). TraitMatchup derives no PartialEq in 1.2.0, and its serde_roundtrip test compares the fields.
+
+| Rows (`tests/golden/coevolution.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `TraitMatchup::new`: 15 × 15 traits (NaN, ±inf, −1, ±0, the smallest subnormal, 0.3 to 1, 2), the trait cycling | A | 225 |
+| `predator_advantage`, `prey_advantage`: the same pairs as raw states | B | 225 + 225 |
+| `trait_pressure`: 15 × 15 × a third of 15 intensities; 150 drawn | B | 1,275 |
+| `red_queen_balance`: 13 × 13 rates (NaN, ±inf, −1, ±0, the smallest subnormal, 0.03 to 1, 3·10³⁸) | B | 169 |
+| `encounter_rate`: 14 × 14 densities (to 10³⁰ and inf) × a third of 15 efficiencies; 150 drawn | B | 1,130 |
+| `functional_response_type2`: 13 densities × 9 attack rates × a third of 10 handling times; Holling's curve at 60 densities from 2⁻⁴ to 2¹⁵·⁷ (a = 0.5, h = 0.2); 150 drawn | B | 600 |
+| EcologicalRole's and ArmsRaceTrait's codecs and Debug | A | 4 + 16 + 4, 6 + 20 + 6 |
+| TraitMatchup's writer and Debug (19 matchups, NaN and inf among them) and reader (30 documents: field order, the array form, out-of-range and infinite traits clamped, −0, a lowercase or unknown trait, a null or missing field, an unknown field) | A | 19 + 19 + 30 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/coevolution.tcyr` has 89 assertions: coevolution.rs's thirteen tests and seven doc tests as written,
+the constructor's clamps and its NaN, the advantages with a NaN trait (none either way) and on a raw state, the
+reader's clamps, −0, field order, array form and refusal (the matchup untouched), the pressure's clamps, diminishing
+return and NaN paths, a negative balance and inf − inf, the encounter rate's clamp, floor and NaN paths, the functional
+response's floored handling time, its guards and its NaN at an infinite density, and the codecs and Debug. The fuzz
+harness reads every input as an EcologicalRole, an ArmsRaceTrait and a TraitMatchup (a matchup read is in [0, 1],
+round-trips, and a refusal leaves it untouched), and runs the pressure (in [0, 1] or NaN), the encounter rate and the
+functional response (never negative) on its bits.

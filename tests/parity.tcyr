@@ -70,6 +70,10 @@
 # - `gametheory` rows (M4 part 3): src/gametheory.cyr, the f32 tier: the hawk–dove ESS and payoffs, the bourgeois
 #   payoff (D11's two parameters), the war of attrition, the producer's payoff (its group size an `i:` token), and
 #   ContestStrategy's codec and Debug;
+# - `coevolution` rows (M4 part 4): src/coevolution.cyr, the f32 tier: TraitMatchup's constructor and advantages (on
+#   raw states, as a struct literal would hold them), trait_pressure, red_queen_balance, encounter_rate,
+#   functional_response_type2, and the codecs and Debug of EcologicalRole, ArmsRaceTrait and TraitMatchup (its reader
+#   clamping, ADR 002 row 11);
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -121,6 +125,8 @@ include "src/landscape_shared.cyr"
 include "src/landscape.cyr"
 include "src/gametheory_shared.cyr"
 include "src/gametheory.cyr"
+include "src/coevolution_shared.cyr"
+include "src/coevolution.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2106,6 +2112,101 @@ fn _par_gametheory(fp, fl): i64 {
       &jnt_contest_strategy_from_json);
 }
 
+# ── coevolution rows ────────────────────────────────────────────────────────────────
+
+# Fills *p from the inputs k … k + 2: `g:` the predator's and prey's traits, `e:` the trait. 1, or -1.
+fn _par_tm_in(p: *JntTraitMatchup, k): i64 {
+    var tt = _par_variant_in(k + 2, _JNT_ARMS_RACE_TRAIT_NAMES, JNT_ARMS_RACE_TRAIT_COUNT);
+    if (tt < 0) { return 0 - 1; }
+    var pred: f32 = _par_in(k);
+    var prey: f32 = _par_in(k + 1);
+    p.trait_type = tt;
+    p.predator_trait = pred;
+    p.prey_trait = prey;
+    return 1;
+}
+
+# Appends the matchup's predator trait, prey trait and trait. 1, or -1.
+fn _par_got_tm(p: *JntTraitMatchup): i64 {
+    var tn = _jnt_name_at(_JNT_ARMS_RACE_TRAIT_NAMES, JNT_ARMS_RACE_TRAIT_COUNT, p.trait_type);
+    if (tn == 0) { return 0 - 1; }
+    var pred: f32 = p.predator_trait;
+    var prey: f32 = p.prey_trait;
+    _par_got_g(load32(&pred));
+    _par_got_g(load32(&prey));
+    _par_got_e(_par_variant_tok_of("ArmsRaceTrait.", tn));
+    return 1;
+}
+
+# One `coevolution` row (src/coevolution.cyr and src/coevolution_shared.cyr).
+fn _par_coevolution(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var tm: JntTraitMatchup;
+    if (_par_eq(fp, fl, "coevolution::TraitMatchup::new") == 1) {
+        var tt = _par_variant_in(0, _JNT_ARMS_RACE_TRAIT_NAMES, JNT_ARMS_RACE_TRAIT_COUNT);
+        if (tt < 0) { return 0 - 1; }
+        var p0: f32 = _par_in(1);
+        var q0: f32 = _par_in(2);
+        jnt_trait_matchup_new(&tm, tt, p0, q0);
+        return _par_got_tm(&tm);
+    }
+    if (_par_eq(fp, fl, "coevolution::TraitMatchup::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_trait_matchup_from_json(np, load64(&lw), &tm);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        return _par_got_tm(&tm);
+    }
+    if (_par_eq(fp, fl, "coevolution::red_queen_balance") == 1) {
+        var rp: f32 = _par_in(0);
+        var rq: f32 = _par_in(1);
+        _par_got_g(jnt_red_queen_balance(rp, rq));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "coevolution::trait_pressure") == 1
+      || _par_eq(fp, fl, "coevolution::encounter_rate") == 1
+      || _par_eq(fp, fl, "coevolution::functional_response_type2") == 1) {
+        var a: f32 = _par_in(0);
+        var b: f32 = _par_in(1);
+        var c: f32 = _par_in(2);
+        if (_par_eq(fp, fl, "coevolution::trait_pressure") == 1) {
+            _par_got_g(jnt_trait_pressure(a, b, c));
+        } elif (_par_eq(fp, fl, "coevolution::encounter_rate") == 1) {
+            _par_got_g(jnt_encounter_rate(a, b, c));
+        } else {
+            _par_got_g(jnt_functional_response_type2(a, b, c));
+        }
+        return 1;
+    }
+    var r = _par_unit_enum(fp, fl, "coevolution::EcologicalRole::", "EcologicalRole.", _JNT_ECOLOGICAL_ROLE_NAMES,
+      JNT_ECOLOGICAL_ROLE_COUNT, &jnt_ecological_role_to_json, &jnt_ecological_role_debug,
+      &jnt_ecological_role_from_json);
+    if (r != 0) { return r; }
+    r = _par_unit_enum(fp, fl, "coevolution::ArmsRaceTrait::", "ArmsRaceTrait.", _JNT_ARMS_RACE_TRAIT_NAMES,
+      JNT_ARMS_RACE_TRAIT_COUNT, &jnt_arms_race_trait_to_json, &jnt_arms_race_trait_debug,
+      &jnt_arms_race_trait_from_json);
+    if (r != 0) { return r; }
+    if (_par_tm_in(&tm, 0) != 1) { return 0 - 1; }
+    if (_par_eq(fp, fl, "coevolution::TraitMatchup::predator_advantage") == 1) {
+        _par_got_g(jnt_trait_matchup_predator_advantage(&tm));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "coevolution::TraitMatchup::prey_advantage") == 1) {
+        _par_got_g(jnt_trait_matchup_prey_advantage(&tm));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "coevolution::TraitMatchup::to_json") == 1) {
+        return _par_text(sb, jnt_trait_matchup_to_json(sb, &tm));
+    }
+    if (_par_eq(fp, fl, "coevolution::TraitMatchup::debug") == 1) {
+        return _par_debug_both(&jnt_trait_matchup_debug, &tm);
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2350,6 +2451,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "foraging") == 1) { return _par_foraging(fp, fl); }
     if (_par_eq(mp, ml, "landscape") == 1) { return _par_landscape(fp, fl); }
     if (_par_eq(mp, ml, "gametheory") == 1) { return _par_gametheory(fp, fl); }
+    if (_par_eq(mp, ml, "coevolution") == 1) { return _par_coevolution(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

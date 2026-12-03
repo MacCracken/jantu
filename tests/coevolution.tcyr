@@ -1,0 +1,467 @@
+# jantu — src/coevolution.cyr: Rust 1.2.0's coevolution tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# coevolution.rs's thirteen #[test]s and seven doc tests run here as they are written. tests/golden/coevolution.tsv
+# pins every function against the model at 0 ulp. Beside them: TraitMatchup's constructor (a NaN kept) against its
+# reader (the D11 clamp, ADR 002 row 11), the advantages on raw states and with a NaN (Rust's max drops it), the
+# pressure's clamps and its NaN paths, the encounter rate's and the functional response's guards and floors, and the
+# codecs and Debug. (Comments here name no precision: the f64 transform rewrites the word in comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/coevolution_shared.cyr"
+include "src/coevolution.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C strings a then b (b may be "").
+fn holds2(sb, a, b) {
+    var na = strlen(a);
+    var nb = strlen(b);
+    if (load64(sb + 8) != na + nb) { return 0; }
+    if (memeq(load64(sb), a, na) != 1) { return 0; }
+    return memeq(load64(sb) + na, b, nb);
+}
+
+# |a - b| < EPSILON (2^-23), the Rust tests' bound.
+fn close(a: f32, b: f32): i64 {
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < eps) { return 1; }
+    return 0;
+}
+
+# A faster predator has the advantage.
+# rust src/coevolution.rs: predator_advantage_when_faster
+fn predator_advantage_when_faster() {
+    test_group("coevolution: predator_advantage_when_faster");
+    var m: JntTraitMatchup;
+    jnt_trait_matchup_new(&m, JNT_ARMS_RACE_TRAIT_SPEED, f32_from(0.8), f32_from(0.5));
+    var pa: f32 = jnt_trait_matchup_predator_advantage(&m);
+    assert(close(pa, f32_from(0.3)), "(m.predator_advantage() - 0.3).abs() < f32::EPSILON");
+    var qa: f32 = jnt_trait_matchup_prey_advantage(&m);
+    assert(qa == f32_from(0.0), "assert_eq!(m.prey_advantage(), 0.0)");
+    return 0;
+}
+
+# Better camouflage is the prey's advantage.
+# rust src/coevolution.rs: prey_advantage_when_better_camouflaged
+fn prey_advantage_when_better_camouflaged() {
+    test_group("coevolution: prey_advantage_when_better_camouflaged");
+    var m: JntTraitMatchup;
+    jnt_trait_matchup_new(&m, JNT_ARMS_RACE_TRAIT_DETECTION, f32_from(0.4), f32_from(0.7));
+    var qa: f32 = jnt_trait_matchup_prey_advantage(&m);
+    assert(close(qa, f32_from(0.3)), "(m.prey_advantage() - 0.3).abs() < f32::EPSILON");
+    return 0;
+}
+
+# A bigger deficit is more pressure.
+# rust src/coevolution.rs: trait_pressure_increases_with_deficit
+fn trait_pressure_increases_with_deficit() {
+    test_group("coevolution: trait_pressure_increases_with_deficit");
+    var low: f32 = jnt_trait_pressure(f32_from(0.7), f32_from(0.8), f32_from(0.5));
+    var high: f32 = jnt_trait_pressure(f32_from(0.3), f32_from(0.8), f32_from(0.5));
+    assert(high > low, "bigger deficit = more pressure");
+    return 0;
+}
+
+# Ahead of the opponent: no pressure.
+# rust src/coevolution.rs: no_pressure_when_ahead
+fn no_pressure_when_ahead() {
+    test_group("coevolution: no_pressure_when_ahead");
+    var pressure: f32 = jnt_trait_pressure(f32_from(0.9), f32_from(0.5), f32_from(1.0));
+    assert(pressure == f32_from(0.0), "assert_eq!(pressure, 0.0)");
+    return 0;
+}
+
+# Equal rates: stasis.
+# rust src/coevolution.rs: red_queen_stasis
+fn red_queen_stasis() {
+    test_group("coevolution: red_queen_stasis");
+    var balance: f32 = jnt_red_queen_balance(f32_from(0.05), f32_from(0.05));
+    assert(close(balance, f32_from(0.0)), "balance.abs() < f32::EPSILON");
+    return 0;
+}
+
+# The predator evolving faster gains.
+# rust src/coevolution.rs: red_queen_predator_gaining
+fn red_queen_predator_gaining() {
+    test_group("coevolution: red_queen_predator_gaining");
+    var balance: f32 = jnt_red_queen_balance(f32_from(0.08), f32_from(0.03));
+    assert(balance > f32_from(0.0), "red_queen_balance(0.08, 0.03) > 0.0");
+    return 0;
+}
+
+# Twice the predators, twice the encounters.
+# rust src/coevolution.rs: encounter_rate_proportional
+fn encounter_rate_proportional() {
+    test_group("coevolution: encounter_rate_proportional");
+    var r1: f32 = jnt_encounter_rate(f32_from(10.0), f32_from(50.0), f32_from(0.5));
+    var r2: f32 = jnt_encounter_rate(f32_from(20.0), f32_from(50.0), f32_from(0.5));
+    var twice: f32 = r1 * f32_from(2.0);
+    assert(close(r2, twice), "(r2 - r1 * 2.0).abs() < f32::EPSILON");
+    return 0;
+}
+
+# No predators or no prey: no encounters.
+# rust src/coevolution.rs: encounter_rate_zero_density
+fn encounter_rate_zero_density() {
+    test_group("coevolution: encounter_rate_zero_density");
+    var a: f32 = jnt_encounter_rate(f32_from(0.0), f32_from(50.0), f32_from(0.5));
+    assert(a == f32_from(0.0), "assert_eq!(encounter_rate(0.0, 50.0, 0.5), 0.0)");
+    var b: f32 = jnt_encounter_rate(f32_from(10.0), f32_from(0.0), f32_from(0.5));
+    assert(b == f32_from(0.0), "assert_eq!(encounter_rate(10.0, 0.0, 0.5), 0.0)");
+    return 0;
+}
+
+# Consumption rises with prey density and stays under 1/handling time.
+# rust src/coevolution.rs: holling_type2_saturates
+fn holling_type2_saturates() {
+    test_group("coevolution: holling_type2_saturates");
+    var low_prey: f32 = jnt_functional_response_type2(f32_from(1.0), f32_from(0.5), f32_from(0.2));
+    var high_prey: f32 = jnt_functional_response_type2(f32_from(100.0), f32_from(0.5), f32_from(0.2));
+    assert(high_prey > low_prey, "high_prey > low_prey");
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var cap: f32 = f32_from(5.0) + eps;
+    assert(high_prey < cap, "high_prey < 5.0 + f32::EPSILON");
+    return 0;
+}
+
+# No prey or no attack: nothing taken.
+# rust src/coevolution.rs: holling_type2_zero_safe
+fn holling_type2_zero_safe() {
+    test_group("coevolution: holling_type2_zero_safe");
+    var a: f32 = jnt_functional_response_type2(f32_from(0.0), f32_from(0.5), f32_from(0.2));
+    assert(a == f32_from(0.0), "assert_eq!(functional_response_type2(0.0, 0.5, 0.2), 0.0)");
+    var b: f32 = jnt_functional_response_type2(f32_from(10.0), f32_from(0.0), f32_from(0.2));
+    assert(b == f32_from(0.0), "assert_eq!(functional_response_type2(10.0, 0.0, 0.2), 0.0)");
+    return 0;
+}
+
+# Every role, written by serde_json and read back, is the same variant.
+# rust src/coevolution.rs: serde_roundtrip_ecological_role
+fn serde_roundtrip_ecological_role() {
+    test_group("coevolution: serde_roundtrip_ecological_role");
+    var k = 0;
+    while (k < JNT_ECOLOGICAL_ROLE_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_ecological_role_to_json(sb, k);
+        var t, v = jnt_ecological_role_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(r, r2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Every trait, written by serde_json and read back, is the same variant.
+# rust src/coevolution.rs: serde_roundtrip_arms_race_trait
+fn serde_roundtrip_arms_race_trait() {
+    test_group("coevolution: serde_roundtrip_arms_race_trait");
+    var k = 0;
+    while (k < JNT_ARMS_RACE_TRAIT_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_arms_race_trait_to_json(sb, k);
+        var t, v = jnt_arms_race_trait_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(t, t2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A matchup, written and read back, keeps its traits and its trait type.
+# rust src/coevolution.rs: serde_roundtrip_trait_matchup
+fn serde_roundtrip_trait_matchup() {
+    test_group("coevolution: serde_roundtrip_trait_matchup");
+    var m: JntTraitMatchup;
+    jnt_trait_matchup_new(&m, JNT_ARMS_RACE_TRAIT_SPEED, f32_from(0.7), f32_from(0.6));
+    var sb = sbuf(512);
+    var n = jnt_trait_matchup_to_json(sb, &m);
+    var m2: JntTraitMatchup;
+    var t, v = jnt_trait_matchup_from_json(load64(sb), n, &m2);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+    var p: f32 = m.predator_trait;
+    var p2: f32 = m2.predator_trait;
+    assert(close(p, p2), "(m.predator_trait - m2.predator_trait).abs() < f32::EPSILON");
+    assert_eq(m2.trait_type, m.trait_type, "assert_eq!(m.trait_type, m2.trait_type)");
+    return 0;
+}
+
+# EcologicalRole's doc example.
+# rust src/coevolution.rs: doc EcologicalRole
+fn doc_ecological_role() {
+    test_group("coevolution: the EcologicalRole doc example");
+    var role = JNT_ECOLOGICAL_ROLE_APEX_PREDATOR;
+    assert(role != JNT_ECOLOGICAL_ROLE_PREY, "assert_ne!(role, EcologicalRole::Prey)");
+    return 0;
+}
+
+# ArmsRaceTrait's doc example.
+# rust src/coevolution.rs: doc ArmsRaceTrait
+fn doc_arms_race_trait() {
+    test_group("coevolution: the ArmsRaceTrait doc example");
+    var trait_type = JNT_ARMS_RACE_TRAIT_SPEED;
+    assert(trait_type != JNT_ARMS_RACE_TRAIT_TOXICITY, "assert_ne!(trait_type, ArmsRaceTrait::Toxicity)");
+    return 0;
+}
+
+# TraitMatchup's doc example.
+# rust src/coevolution.rs: doc TraitMatchup
+fn doc_trait_matchup() {
+    test_group("coevolution: the TraitMatchup doc example");
+    var m: JntTraitMatchup;
+    jnt_trait_matchup_new(&m, JNT_ARMS_RACE_TRAIT_SPEED, f32_from(0.8), f32_from(0.5));
+    var pa: f32 = jnt_trait_matchup_predator_advantage(&m);
+    assert(close(pa, f32_from(0.3)), "(m.predator_advantage() - 0.3).abs() < f32::EPSILON");
+    var qa: f32 = jnt_trait_matchup_prey_advantage(&m);
+    assert(qa == f32_from(0.0), "assert_eq!(m.prey_advantage(), 0.0)");
+    return 0;
+}
+
+# trait_pressure's doc example.
+# rust src/coevolution.rs: doc trait_pressure
+fn doc_trait_pressure() {
+    test_group("coevolution: the trait_pressure doc example");
+    var pressure: f32 = jnt_trait_pressure(f32_from(0.3), f32_from(0.8), f32_from(0.5));
+    assert(pressure > f32_from(0.0), "pressure > 0.0");
+    var ahead: f32 = jnt_trait_pressure(f32_from(0.9), f32_from(0.5), f32_from(1.0));
+    assert(ahead == f32_from(0.0), "no pressure when ahead");
+    return 0;
+}
+
+# red_queen_balance's doc example.
+# rust src/coevolution.rs: doc red_queen_balance
+fn doc_red_queen_balance() {
+    test_group("coevolution: the red_queen_balance doc example");
+    var stasis: f32 = jnt_red_queen_balance(f32_from(0.3), f32_from(0.3));
+    assert(close(stasis, f32_from(0.0)), "stasis");
+    var gaining: f32 = jnt_red_queen_balance(f32_from(0.5), f32_from(0.2));
+    assert(gaining > f32_from(0.0), "predator gaining");
+    return 0;
+}
+
+# encounter_rate's doc example.
+# rust src/coevolution.rs: doc encounter_rate
+fn doc_encounter_rate() {
+    test_group("coevolution: the encounter_rate doc example");
+    var rate: f32 = jnt_encounter_rate(f32_from(5.0), f32_from(20.0), f32_from(0.5));
+    assert(close(rate, f32_from(50.0)), "(rate - 50.0).abs() < f32::EPSILON");
+    var none: f32 = jnt_encounter_rate(f32_from(0.0), f32_from(20.0), f32_from(0.5));
+    assert(none == f32_from(0.0), "assert_eq!(encounter_rate(0.0, 20.0, 0.5), 0.0)");
+    return 0;
+}
+
+# functional_response_type2's doc example.
+# rust src/coevolution.rs: doc functional_response_type2
+fn doc_functional_response_type2() {
+    test_group("coevolution: the functional_response_type2 doc example");
+    var rate: f32 = jnt_functional_response_type2(f32_from(50.0), f32_from(0.5), f32_from(0.2));
+    assert(rate > f32_from(0.0), "rate > 0.0");
+    var saturated: f32 = jnt_functional_response_type2(f32_from(10000.0), f32_from(0.5), f32_from(0.2));
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var cap: f32 = f32_from(5.0) + eps;
+    assert(saturated < cap, "consumption saturates at 1/handling_time");
+    return 0;
+}
+
+# The constructor clamps with Rust's clamp (a NaN kept); the advantages drop a NaN through Rust's max and take a raw
+# state as it is; the reader clamps both traits (D11) and keeps -0, refuses an unknown trait with *out untouched, and
+# reads serde's array form.
+fn matchup_surface() {
+    test_group("coevolution: TraitMatchup's constructor, advantages and reader");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var m: JntTraitMatchup;
+    jnt_trait_matchup_new(&m, JNT_ARMS_RACE_TRAIT_ARMOR, f32_from(1.5), f32_from(-0.5));
+    var p: f32 = m.predator_trait;
+    var q: f32 = m.prey_trait;
+    assert(p == one && q == zero, "1.5 clamps to 1, -0.5 to 0");
+    assert_eq(m.trait_type, JNT_ARMS_RACE_TRAIT_ARMOR, "the trait as given");
+    var nan: f32 = zero / zero;
+    jnt_trait_matchup_new(&m, JNT_ARMS_RACE_TRAIT_ARMOR, nan, f32_from(0.5));
+    var np: f32 = m.predator_trait;
+    assert_eq(_jnt_is_nan(np), 1, "new keeps a NaN, as 1.2.0's clamp does");
+    var pa: f32 = jnt_trait_matchup_predator_advantage(&m);
+    var qa: f32 = jnt_trait_matchup_prey_advantage(&m);
+    assert(pa == zero && qa == zero, "a NaN trait: max drops it, no advantage either way");
+    m.predator_trait = f32_from(2.0);
+    m.prey_trait = -one;
+    var raw: f32 = jnt_trait_matchup_predator_advantage(&m);
+    assert(raw == f32_from(3.0), "a raw state as it is: 2 - (-1)");
+    var doc = "{\"predator_trait\":1.5,\"prey_trait\":-0.5,\"trait_type\":\"Endurance\"}";
+    var t, v = jnt_trait_matchup_from_json(doc, strlen(doc), &m);
+    var rp: f32 = m.predator_trait;
+    var rq: f32 = m.prey_trait;
+    assert(is_err_result(t) == 0 && rp == one && rq == zero, "the reader clamps both");
+    assert_eq(m.trait_type, JNT_ARMS_RACE_TRAIT_ENDURANCE, "and reads the trait");
+    var neg = "{\"trait_type\":\"Speed\",\"prey_trait\":0.25,\"predator_trait\":-0.0}";
+    var t2, v2 = jnt_trait_matchup_from_json(neg, strlen(neg), &m);
+    var zp: f32 = m.predator_trait;
+    var rz: f32 = one / zp;
+    assert(is_err_result(t2) == 0 && zp == zero && rz < zero, "any field order; -0 kept (1/x is -inf)");
+    var arr = "[0.8,0.5,\"GroupDefense\"]";
+    var t3, v3 = jnt_trait_matchup_from_json(arr, strlen(arr), &m);
+    var ap: f32 = m.predator_trait;
+    assert(is_err_result(t3) == 0 && ap == f32_from(0.8), "serde's array form");
+    assert_eq(m.trait_type, JNT_ARMS_RACE_TRAIT_GROUP_DEFENSE, "its trait");
+    var bad = "{\"predator_trait\":0.5,\"prey_trait\":0.5,\"trait_type\":\"Venom\"}";
+    var t4, v4 = jnt_trait_matchup_from_json(bad, strlen(bad), &m);
+    assert_eq(v4, JNT_ERR_DESERIALIZE, "an unknown trait: Deserialize");
+    assert_eq(m.trait_type, JNT_ARMS_RACE_TRAIT_GROUP_DEFENSE, "and the matchup untouched");
+    return 0;
+}
+
+# The pressure clamps its three inputs and gives diminishing returns near the top; a NaN own trait or intensity gives
+# NaN (0 times a NaN), a NaN opponent none (Rust's max drops the NaN lead). The balance is signed; inf - inf is NaN.
+fn pressure_and_balance() {
+    test_group("coevolution: the pressure and the Red Queen");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var m1: f32 = -one;
+    var top: f32 = jnt_trait_pressure(m1, f32_from(2.0), f32_from(5.0));
+    assert(top == one, "every input clamps: (1 - 0) · 1 · (1 - 0)");
+    var half: f32 = f32_from(0.5);
+    var dim: f32 = jnt_trait_pressure(half, one, one);
+    assert(dim == f32_from(0.375), "own 0.5: 0.5 · (1 - 0.25)");
+    var nan: f32 = zero / zero;
+    var pn: f32 = jnt_trait_pressure(nan, half, one);
+    assert_eq(_jnt_is_nan(pn), 1, "a NaN own trait: NaN");
+    var po: f32 = jnt_trait_pressure(f32_from(0.2), nan, one);
+    assert(po == zero, "a NaN opponent: no pressure");
+    var pi: f32 = jnt_trait_pressure(f32_from(0.2), f32_from(0.6), nan);
+    assert_eq(_jnt_is_nan(pi), 1, "a NaN intensity: NaN");
+    var prey_gaining: f32 = jnt_red_queen_balance(f32_from(0.2), half);
+    assert(prey_gaining < zero, "the prey evolving faster: negative");
+    var inf: f32 = one / zero;
+    var ii: f32 = jnt_red_queen_balance(inf, inf);
+    assert_eq(_jnt_is_nan(ii), 1, "inf - inf: NaN");
+    return 0;
+}
+
+# The encounter rate clamps the efficiency, gives 0 for a negative density, and lets a NaN density or efficiency
+# through as NaN. The functional response floors a negative or NaN handling time at 0 (linear: a·n), gives 0 for a
+# negative density, lets a NaN density through, and gives NaN at an infinite density (inf / inf, 1.2.0's formula).
+fn encounter_and_response() {
+    test_group("coevolution: encounters and the functional response");
+    var zero: f32 = f32_from(0.0);
+    var five: f32 = f32_from(5.0);
+    var twenty: f32 = f32_from(20.0);
+    var half: f32 = f32_from(0.5);
+    var e2: f32 = jnt_encounter_rate(five, twenty, f32_from(2.0));
+    assert(e2 == f32_from(100.0), "an efficiency of 2 clamps to 1");
+    var m1: f32 = f32_from(-1.0);
+    var en: f32 = jnt_encounter_rate(m1, twenty, half);
+    assert(en == zero, "a negative density: 0");
+    var nan: f32 = zero / zero;
+    var ed: f32 = jnt_encounter_rate(nan, twenty, half);
+    var ee: f32 = jnt_encounter_rate(five, twenty, nan);
+    assert(_jnt_is_nan(ed) == 1 && _jnt_is_nan(ee) == 1, "a NaN density or efficiency: NaN");
+    var fifty: f32 = f32_from(50.0);
+    var lin: f32 = jnt_functional_response_type2(fifty, half, m1);
+    var hn: f32 = jnt_functional_response_type2(fifty, half, nan);
+    assert(lin == f32_from(25.0) && hn == lin, "a negative or NaN handling time floors at 0: 0.5 · 50");
+    var fneg: f32 = jnt_functional_response_type2(m1, half, f32_from(0.2));
+    assert(fneg == zero, "a negative density: 0");
+    var fnan: f32 = jnt_functional_response_type2(nan, half, f32_from(0.2));
+    assert_eq(_jnt_is_nan(fnan), 1, "a NaN density passes the guard: NaN");
+    var inf: f32 = f32_from(1.0) / zero;
+    var finf: f32 = jnt_functional_response_type2(inf, half, f32_from(0.2));
+    assert_eq(_jnt_is_nan(finf), 1, "an infinite density: inf / inf, NaN");
+    return 0;
+}
+
+# The codecs and Debug: TraitMatchup's document and both Debug forms, a short buffer, -1 for a trait that is no
+# variant; the enums by name.
+fn codec_surface() {
+    test_group("coevolution: the codecs and Debug");
+    var m: JntTraitMatchup;
+    jnt_trait_matchup_new(&m, JNT_ARMS_RACE_TRAIT_SPEED, f32_from(0.8), f32_from(0.5));
+    var sb = sbuf(512);
+    jnt_trait_matchup_to_json(sb, &m);
+    var doc = "{\"predator_trait\":0.8,\"prey_trait\":0.5,\"trait_type\":\"Speed\"}";
+    assert_eq(holds2(sb, doc, ""), 1, "the document");
+    sb = sbuf(512);
+    jnt_trait_matchup_debug(sb, &m, 0, 0);
+    var dd = "TraitMatchup { predator_trait: 0.8, prey_trait: 0.5, trait_type: Speed }";
+    assert_eq(holds2(sb, dd, ""), 1, "{:?}");
+    sb = sbuf(512);
+    jnt_trait_matchup_debug(sb, &m, 1, 0);
+    var da = "TraitMatchup {\n    predator_trait: 0.8,\n";
+    assert_eq(holds2(sb, da, "    prey_trait: 0.5,\n    trait_type: Speed,\n}"), 1, "{:#?}");
+    sb = sbuf(11);
+    assert_eq(jnt_trait_matchup_to_json(sb, &m), 60, "the whole length on a short buffer");
+    assert_eq(load64(sb + 8), 11, "cut at the room");
+    assert_eq(load8(&_t_buf + 11), 170, "nothing past it");
+    m.trait_type = JNT_ARMS_RACE_TRAIT_COUNT;
+    sb = sbuf(512);
+    assert_eq(jnt_trait_matchup_to_json(sb, &m), 0 - 1, "a trait that is no variant: -1");
+    assert_eq(jnt_trait_matchup_debug(sb, &m, 0, 0), 0 - 1, "for Debug too");
+    assert_eq(load64(sb + 8), 0, "and nothing written");
+    sb = sbuf(512);
+    jnt_ecological_role_to_json(sb, JNT_ECOLOGICAL_ROLE_MESOPREDATOR);
+    assert_eq(holds2(sb, "\"Mesopredator\"", ""), 1, "EcologicalRole's to_json");
+    sb = sbuf(512);
+    jnt_arms_race_trait_debug(sb, JNT_ARMS_RACE_TRAIT_GROUP_DEFENSE);
+    assert_eq(holds2(sb, "GroupDefense", ""), 1, "ArmsRaceTrait's Debug");
+    var t, v = jnt_ecological_role_from_json("{\"Parasite\":null}", 17);
+    assert_eq(v, JNT_ECOLOGICAL_ROLE_PARASITE, "EcologicalRole's map form");
+    var t2, v2 = jnt_arms_race_trait_from_json("\"Venom\"", 7);
+    assert_eq(v2, JNT_ERR_DESERIALIZE, "no such trait: Deserialize");
+    assert_eq(jnt_ecological_role_debug(sb, 0 - 1), 0 - 1, "a role that is no variant: -1");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    predator_advantage_when_faster();
+    prey_advantage_when_better_camouflaged();
+    trait_pressure_increases_with_deficit();
+    no_pressure_when_ahead();
+    red_queen_stasis();
+    red_queen_predator_gaining();
+    encounter_rate_proportional();
+    encounter_rate_zero_density();
+    holling_type2_saturates();
+    holling_type2_zero_safe();
+    serde_roundtrip_ecological_role();
+    serde_roundtrip_arms_race_trait();
+    serde_roundtrip_trait_matchup();
+    doc_ecological_role();
+    doc_arms_race_trait();
+    doc_trait_matchup();
+    doc_trait_pressure();
+    doc_red_queen_balance();
+    doc_encounter_rate();
+    doc_functional_response_type2();
+    matchup_surface();
+    pressure_and_balance();
+    encounter_and_response();
+    codec_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

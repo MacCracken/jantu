@@ -1,0 +1,169 @@
+# coevolution.cyr — the predator–prey arms race: trait matchups, selection pressure, the Red Queen, encounter rates and
+# Holling's type II functional response (Rust 1.2.0's `coevolution.rs`), the f32 tier. scripts/gen_f64.py writes its
+# f64 twin, src/f64/coevolution.cyr; EcologicalRole, ArmsRaceTrait and TraitMatchup's field names are shared
+# (src/coevolution_shared.cyr).
+#
+# Each function is transcribed in coevolution.rs's operation order. One change from 1.2.0 (ADR 002 row 11, D11):
+# TraitMatchup's reader clamps both traits to [0, 1], as `new` does, where 1.2.0's derived reader took any value; `new`
+# keeps 1.2.0's clamps. The model is scripts/oracle/gen.py's, and tests/golden/coevolution.tsv pins it.
+
+# A predator–prey matchup in one trait: the trait (a JNT_ARMS_RACE_TRAIT_* value), the predator's level and the prey's
+# counter-level, each in [0, 1] as `new` and the reader leave them. Rust: `TraitMatchup`, its 8-byte field first;
+# serde and Debug keep 1.2.0's field order.
+struct JntTraitMatchup { trait_type: i64; predator_trait: f32; prey_trait: f32; }
+
+# ── TraitMatchup ──
+
+# Fills *out with a matchup in trait_type, both levels clamped to [0, 1] by Rust's clamp (a NaN passes through).
+# Returns 0. Rust: `TraitMatchup::new`.
+fn jnt_trait_matchup_new(out: *JntTraitMatchup, trait_type, predator_trait: f32, prey_trait: f32): i64 {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var pred: f32 = _jnt_clamp(predator_trait, zero, one);
+    var prey: f32 = _jnt_clamp(prey_trait, zero, one);
+    out.trait_type = trait_type;
+    out.predator_trait = pred;
+    out.prey_trait = prey;
+    return 0;
+}
+
+# How far the predator's trait exceeds the prey's, 0 if it does not (Rust's max drops a NaN). Returns the bits. Rust:
+# `TraitMatchup::predator_advantage`.
+#must_use
+fn jnt_trait_matchup_predator_advantage(p: *JntTraitMatchup): i64 {  # f32
+    var d: f32 = p.predator_trait - p.prey_trait;
+    var r: f32 = _jnt_max(d, f32_from(0.0));
+    return r;
+}
+
+# How far the prey's trait exceeds the predator's, 0 if it does not (Rust's max drops a NaN). Returns the bits. Rust:
+# `TraitMatchup::prey_advantage`.
+#must_use
+fn jnt_trait_matchup_prey_advantage(p: *JntTraitMatchup): i64 {  # f32
+    var d: f32 = p.prey_trait - p.predator_trait;
+    var r: f32 = _jnt_max(d, f32_from(0.0));
+    return r;
+}
+
+# Appends the matchup as serde_json writes it: `{"predator_trait":0.8,"prey_trait":0.5,"trait_type":"Speed"}`.
+# Returns its length; -1, writing nothing, when its trait is no variant. Rust: `serde_json::to_string(&m)`.
+fn jnt_trait_matchup_to_json(sb, p: *JntTraitMatchup): i64 {
+    if (p.trait_type < 0 || p.trait_type >= JNT_ARMS_RACE_TRAIT_COUNT) { return 0 - 1; }
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "predator_trait", 1);
+    var pred: f32 = p.predator_trait;
+    w = w + _jnt_jw_num(sb, pred);
+    w = w + _jnt_jw_key(sb, "prey_trait", 0);
+    var prey: f32 = p.prey_trait;
+    w = w + _jnt_jw_num(sb, prey);
+    w = w + _jnt_jw_key(sb, "trait_type", 0);
+    w = w + jnt_arms_race_trait_to_json(sb, p.trait_type);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a matchup from the node v of the open document doc by serde's derive rules, then clamps both traits to [0, 1]
+# (D11, ADR 002 row 11). 1 with *out set, or 0 with *out untouched. Every field is read before any is stored.
+#must_use
+fn _jnt_trait_matchup_read(doc, v, out: *JntTraitMatchup): i64 {
+    var slots[24];
+    if (_jnt_jr_struct(v, _JNT_TRAIT_MATCHUP_FIELDS, 3, &slots) == 0) { return 0; }
+    var pred: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots), &pred) == 0) { return 0; }
+    var prey: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 8), &prey) == 0) { return 0; }
+    var k[8];
+    if (_jnt_jr_unit(load64(&slots + 16), _JNT_ARMS_RACE_TRAIT_NAMES, JNT_ARMS_RACE_TRAIT_COUNT, &k) == 0) { return 0; }
+    return jnt_trait_matchup_new(out, load64(&k), pred, prey) + 1;
+}
+
+# Reads a TraitMatchup document, the n bytes at text, as serde's derive reads one (an object of its three fields, in any
+# order, unknown fields skipped, or an array of three), then clamps both traits to [0, 1] (`1.5` reads as 1; D11).
+# Ok(0) with *out filled; Err(JNT_ERR_DESERIALIZE) for a document serde refuses, Err(JNT_ERR_OUT_OF_MEMORY) when its
+# tree can't be had, *out untouched. Rust: `serde_json::from_slice::<TraitMatchup>(text)`.
+fn jnt_trait_matchup_from_json(text, n, out: *JntTraitMatchup): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE && _jnt_trait_matchup_read(&doc, _jnt_json_root(&doc), out) == 0) {
+        e = JNT_ERR_DESERIALIZE;
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the matchup as Rust's derived Debug writes it at depth: `TraitMatchup { predator_trait: 0.8, prey_trait: 0.5,
+# trait_type: Speed }`, or with alt 1 one field a line. Returns its length; -1, writing nothing, when its trait is no
+# variant.
+fn jnt_trait_matchup_debug(sb, p: *JntTraitMatchup, alt, depth): i64 {
+    if (p.trait_type < 0 || p.trait_type >= JNT_ARMS_RACE_TRAIT_COUNT) { return 0 - 1; }
+    var w = _jnt_dbg_text(sb, "TraitMatchup");
+    w = w + _jnt_dbg_field(sb, alt, depth, "predator_trait", 1);
+    var pred: f32 = p.predator_trait;
+    w = w + _jnt_dbg_num(sb, pred);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "prey_trait", 0);
+    var prey: f32 = p.prey_trait;
+    w = w + _jnt_dbg_num(sb, prey);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "trait_type", 0);
+    w = w + jnt_arms_race_trait_debug(sb, p.trait_type);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 3);
+}
+
+# ── selection, the Red Queen, encounters ──
+
+# The selection pressure on a trait: the opponent's lead (floored at 0 by Rust's max) times the selection intensity,
+# times 1 − own·0.5 (diminishing returns near the maximum), every input clamped to [0, 1]. Returns the bits. Rust:
+# `trait_pressure`.
+#must_use
+fn jnt_trait_pressure(own_trait: f32, opponent_trait: f32, selection_intensity: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var own: f32 = _jnt_clamp(own_trait, zero, one);
+    var opp: f32 = _jnt_clamp(opponent_trait, zero, one);
+    var intensity: f32 = _jnt_clamp(selection_intensity, zero, one);
+    var lead: f32 = opp - own;
+    var deficit: f32 = _jnt_max(lead, zero);
+    var raw: f32 = deficit * intensity;
+    var half: f32 = own * f32_from(0.5);
+    var room: f32 = one - half;
+    var r: f32 = raw * room;
+    return r;
+}
+
+# The Red Queen balance: the predator's rate of trait change less the prey's (positive, the predator gaining). Returns
+# the bits. Rust: `red_queen_balance`.
+#must_use
+fn jnt_red_queen_balance(predator_rate: f32, prey_rate: f32): i64 {  # f32
+    var r: f32 = predator_rate - prey_rate;
+    return r;
+}
+
+# The Lotka–Volterra encounter rate: predator density times prey density times the search efficiency (clamped to
+# [0, 1]), or 0 when either density is ≤ 0 (a NaN passes that test). Returns the bits. Rust: `encounter_rate`.
+#must_use
+fn jnt_encounter_rate(predator_density: f32, prey_density: f32, search_efficiency: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    if (predator_density <= zero || prey_density <= zero) { return zero; }
+    var eff: f32 = _jnt_clamp(search_efficiency, zero, f32_from(1.0));
+    var pq: f32 = predator_density * prey_density;
+    var r: f32 = pq * eff;
+    return r;
+}
+
+# Holling's type II functional response, the prey a predator takes per unit time: a·n / (1 + a·h·n) for prey density
+# n, attack rate a and handling time h (floored at 0 by Rust's max), saturating at 1/h; 0 when n or a is ≤ 0 (a NaN
+# passes that test). Returns the bits. Rust: `functional_response_type2`.
+#must_use
+fn jnt_functional_response_type2(prey_density: f32, attack_rate: f32, handling_time: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    if (prey_density <= zero || attack_rate <= zero) { return zero; }
+    var h: f32 = _jnt_max(handling_time, zero);
+    var an: f32 = attack_rate * prey_density;
+    var ah: f32 = attack_rate * h;
+    var ahn: f32 = ah * prey_density;
+    var den: f32 = f32_from(1.0) + ahn;
+    var r: f32 = an / den;
+    return r;
+}

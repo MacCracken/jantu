@@ -40,8 +40,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 2: landscape (HabitatType, perceived risk, the fear–foraging trade-off, dilution, habitat value), bhava's landscape shape | done 2026-12-03 |
 | The binary32 log1p's fast path (probe P13, an exhaustive proof) | done 2026-12-03 |
 | M4 part 3: gametheory (ContestStrategy, hawk–dove, bourgeois with D11's dropped parameter, war of attrition, producer–scrounger) | done 2026-12-03 |
-| M4 part 4: coevolution (EcologicalRole, ArmsRaceTrait, TraitMatchup with its D11 clamp on read, the arms-race terms, Holling type II) | next |
+| M4 part 4: coevolution (EcologicalRole, ArmsRaceTrait, TraitMatchup with its D11 clamp on read, the arms-race terms, Holling type II) | done 2026-12-03 |
+| M4 part 5: mating (mate choice, sexual selection, the competition terms on the binary32 log1p) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 part 4, 2026-12-03** (port-parity.md §25, ADR 002 row 11 as built):
+- **`src/coevolution.cyr`** (the f32 tier) and **`src/coevolution_shared.cyr`** (EcologicalRole and ArmsRaceTrait,
+  their codecs and Debug, TraitMatchup's field names): TraitMatchup (`new`'s clamps, the two advantages on Rust's
+  NaN-dropping max) with its codec and Debug, `trait_pressure`, `red_queen_balance`, `encounter_rate` and
+  `functional_response_type2` (the handling time floored by Rust's max), in coevolution.rs's order.
+- **The D11 change:** TraitMatchup's reader clamps both traits to [0, 1] after reading all three fields (row 11).
+- **Rows:** `coevolution` has 3,973, all at 0 ulp: `trait_pressure` 1,275, `encounter_rate` 1,130,
+  `functional_response_type2` 600 (B, Holling's curve to saturation), TraitMatchup's `new` 225 (A) and advantages
+  225 + 225 (B), `red_queen_balance` 169 (B), the three types' codecs and Debug (A). The corpus is 153,933 rows on
+  four targets.
+- **Tests:** `tests/coevolution.tcyr`, 89 assertions: coevolution.rs's thirteen tests and seven doc tests, the
+  constructor and reader clamps, −0, the NaN paths of every function, the infinite-density NaN of Holling's formula,
+  and the codecs; its f64 twin passes.
+- **Bookkeeping:** coevolution has 29 of 29 items; the ledger has 250 of 363 tests ported.
+- **Bench** (load 4): `trait_pressure` 24–26 ns (Rust 1), `functional_response_type2` 14–15 ns (Rust 1).
+- **Gates:** `scripts/gates.sh` exits 0 in 474 s; coverage 331 of 334 functions (99%).
 
 **M4 part 3, 2026-12-03** (port-parity.md §24, ADR 002 row 9 as built):
 - **`src/gametheory.cyr`** (the f32 tier) and **`src/gametheory_shared.cyr`** (ContestStrategy, its codec and Debug):
@@ -606,6 +624,5 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M4 part 4: `coevolution` (EcologicalRole, ArmsRaceTrait, TraitMatchup with `new`'s clamps and the D11 clamp on
-read (ADR 002 row 11), `trait_pressure`, `red_queen_balance`, `encounter_rate`, `functional_response_type2`). Then
-mating, genetics and lifecycle (the last integration test), and the M4 exit's reference scenarios.
+M4 part 5: `mating` (its competition terms on the binary32 log1p, whose fast path is proven). Then genetics and
+lifecycle (the last integration test), and the M4 exit's reference scenarios.

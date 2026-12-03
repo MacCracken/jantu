@@ -4157,6 +4157,186 @@ def gametheory_rows():
     return m
 
 
+# ── coevolution (M4 part 4) ──
+#
+# coevolution.rs read as text: TraitMatchup's `new` clamps both traits with Rust's clamp (a NaN passes through) and its
+# advantages are the differences floored at 0 by Rust's NaN-dropping max; trait_pressure is
+# `max(opp − own, 0)·intensity·(1 − own·0.5)`, every input clamped; red_queen_balance is `pred − prey`; encounter_rate is
+# 0 for a density ≤ 0 and else `pred · prey · efficiency`; functional_response_type2 (Holling's type II) is 0 for a prey
+# density or attack rate ≤ 0 and else `a·n / (1 + a·h·n)` with the handling time floored at 0. One D11 change (ADR 002
+# row 11): TraitMatchup's reader clamps both traits to [0, 1], as `new` does.
+
+ECOLOGICAL_ROLES = ["ApexPredator", "Mesopredator", "Prey", "Parasite"]
+ARMS_RACE_TRAITS = ["Speed", "Detection", "Toxicity", "Armor", "Endurance", "GroupDefense"]
+TM_MATCHUP_FIELDS = ["predator_trait", "prey_trait", "trait_type"]
+
+
+class CoevolutionModel:
+    """coevolution.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def new(self, pred, prey):
+        return rclamp(pred, 0.0, 1.0), rclamp(prey, 0.0, 1.0)
+
+    def advantage(self, a, b):
+        return rmax(self.R(a - b), 0.0)
+
+    def pressure(self, own, opp, intensity):
+        R, L = self.R, self.L
+        own, opp, intensity = (rclamp(x, 0.0, 1.0) for x in (own, opp, intensity))
+        deficit = rmax(R(opp - own), 0.0)
+        return R(R(deficit * intensity) * R(L("1.0") - R(own * L("0.5"))))
+
+    def red_queen(self, pred, prey):
+        return self.R(pred - prey)
+
+    def encounter(self, pd, qd, eff):
+        if pd <= 0.0 or qd <= 0.0:
+            return 0.0
+        return self.R(self.R(pd * qd) * rclamp(eff, 0.0, 1.0))
+
+    def holling(self, n, a, h):
+        R, L = self.R, self.L
+        if n <= 0.0 or a <= 0.0:
+            return 0.0
+        h = rmax(h, 0.0)
+        return R(R(a * n) / R(L("1.0") + R(R(a * h) * n)))
+
+
+def coevolution_rows():
+    """coevolution.rs (M4 part 4), the f32 tier: TraitMatchup's new (A) and its two advantages (B) over traits at their
+    edges (NaN, ±inf, ±0, past [0, 1]); trait_pressure, red_queen_balance, encounter_rate and
+    functional_response_type2 (B) over their inputs' edges and draws, Holling's curve up to saturation; the serde
+    codecs and Debug of EcologicalRole, ArmsRaceTrait and TraitMatchup, the reader clamping (A, ADR 002 row 11)."""
+    m = g.Module("coevolution")
+    rng = Rng(0x636F6576)  # "coev"
+    cm = CoevolutionModel(T32)
+    tok, R, L = T32.tok, cm.R, cm.L
+    roles = enum_variants("coevolution", "EcologicalRole")
+    traits = enum_variants("coevolution", "ArmsRaceTrait")
+    if roles != ECOLOGICAL_ROLES or traits != ARMS_RACE_TRAITS:
+        raise SystemExit(f"gen: coevolution's enums changed: {roles} {traits}")
+    if rs.struct_names(rs.module_src("coevolution"), "TraitMatchup") != TM_MATCHUP_FIELDS:
+        raise SystemExit("gen: TraitMatchup's fields changed")
+
+    def mt_toks(mt):
+        pred, prey, k = mt
+        return [tok(pred), tok(prey), g.e("ArmsRaceTrait", traits[k])]
+
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 2.0, INF)]
+    for i, pred in enumerate(unit):
+        for j, prey in enumerate(unit):
+            k = (i + j) % len(traits)
+            mt = cm.new(pred, prey) + (k,)
+            m.row("coevolution::TraitMatchup::new", "A", [g.e("ArmsRaceTrait", traits[k]), tok(pred), tok(prey)],
+                  mt_toks(mt))
+            raw = (pred, prey, k)
+            m.row("coevolution::TraitMatchup::predator_advantage", "B", mt_toks(raw), [tok(cm.advantage(pred, prey))])
+            m.row("coevolution::TraitMatchup::prey_advantage", "B", mt_toks(raw), [tok(cm.advantage(prey, pred))])
+    for i, own in enumerate(unit):
+        for j, opp in enumerate(unit):
+            for inten in unit[(i + j) % 3::3]:
+                m.row("coevolution::trait_pressure", "B", [tok(own), tok(opp), tok(inten)],
+                      [tok(cm.pressure(own, opp, inten))])
+    for _ in range(150):
+        own, opp, inten = R(rng.unit()), R(rng.unit()), R(rng.unit())
+        m.row("coevolution::trait_pressure", "B", [tok(own), tok(opp), tok(inten)], [tok(cm.pressure(own, opp, inten))])
+    rates = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.03, 0.05, 0.08, 0.3, 1.0, 3e38, INF)]
+    for a in rates:
+        for b in rates:
+            m.row("coevolution::red_queen_balance", "B", [tok(a), tok(b)], [tok(cm.red_queen(a, b))])
+    dens = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 5.0, 10.0, 20.0, 50.0, 1e20, 1e30, INF)]
+    for i, pd in enumerate(dens):
+        for j, qd in enumerate(dens):
+            for eff in unit[(i + j) % 3::3]:
+                m.row("coevolution::encounter_rate", "B", [tok(pd), tok(qd), tok(eff)], [tok(cm.encounter(pd, qd, eff))])
+    for _ in range(150):
+        pd, qd, eff = R(rng.uniform(0.0, 50.0)), R(rng.uniform(0.0, 100.0)), R(rng.unit())
+        m.row("coevolution::encounter_rate", "B", [tok(pd), tok(qd), tok(eff)], [tok(cm.encounter(pd, qd, eff))])
+    ns = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1.0, 50.0, 100.0, 10000.0, 1e20, 1e30, INF)]
+    attacks = [R(x) for x in (NAN, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.5, 2.0, INF)]
+    handles = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.2, 1.0, 1e30, INF)]
+    for i, n in enumerate(ns):
+        for j, a in enumerate(attacks):
+            for h in handles[(i + j) % 3::3]:
+                m.row("coevolution::functional_response_type2", "B", [tok(n), tok(a), tok(h)], [tok(cm.holling(n, a, h))])
+    for k in range(0, 60):
+        n = R(2.0 ** (k / 3.0 - 4.0))
+        m.row("coevolution::functional_response_type2", "B", [tok(n), tok(R(0.5)), tok(R(0.2))],
+              [tok(cm.holling(n, R(0.5), R(0.2)))])
+    for _ in range(150):
+        n, a, h = R(rng.uniform(0.0, 200.0)), R(rng.uniform(0.0, 2.0)), R(rng.uniform(0.0, 1.0))
+        m.row("coevolution::functional_response_type2", "B", [tok(n), tok(a), tok(h)], [tok(cm.holling(n, a, h))])
+
+    # serde and Debug.
+    for name, values in (("EcologicalRole", roles), ("ArmsRaceTrait", traits)):
+        for n in values:
+            m.row(f"coevolution::{name}::to_json", "A", [g.e(name, n)], [g.s(f'"{n}"')])
+            m.row(f"coevolution::{name}::debug", "A", [g.e(name, n)], [g.s(n)])
+        docs = [f'"{n}"'.encode() for n in values] + [f'{{"{n}":null}}'.encode() for n in values]
+        docs += [f'"{values[0].lower()}"'.encode(), b"0", f'{{"{values[1]}":0}}'.encode(), b"null",
+                 f'["{values[2]}"]'.encode(), f' "{values[-1]}" '.encode(), b'"Unknown"', b'""']
+        for doc in docs:
+            try:
+                k = serde_unit(json_value(doc), values)
+            except JsonRefused:
+                k = None
+            m.row(f"coevolution::{name}::from_json", "A", [g.sb(doc)],
+                  [g.err("Deserialize") if k is None else g.e(name, values[k])])
+
+    def mt_doc(mt):
+        pred, prey, k = mt
+        return (f'{{"predator_trait":{rs.json_float(pred, 32)},"prey_trait":{rs.json_float(prey, 32)},'
+                f'"trait_type":"{traits[k]}"}}')
+
+    def mt_value(mt):
+        pred, prey, k = mt
+        return ("struct", "TraitMatchup", [("predator_trait", ("f32", pred)), ("prey_trait", ("f32", prey)),
+                                           ("trait_type", ("unit", traits[k]))])
+
+    seen = [cm.new(L("0.8"), L("0.5")) + (0,), cm.new(L("0.7"), L("0.6")) + (0,), (NAN, -1.0, 2), (INF, F32_SUB, 5),
+            (-0.0, 2.0, 3)]
+    seen += [(R(rng.unit()), R(rng.unit()), rng.int(0, 5)) for _ in range(14)]
+    docs = []
+    for mt in seen:
+        doc = mt_doc(mt)
+        m.row("coevolution::TraitMatchup::to_json", "A", mt_toks(mt), [g.s(doc)])
+        v = mt_value(mt)
+        m.row("coevolution::TraitMatchup::debug", "A", mt_toks(mt),
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in mt[:2]):
+            docs.append(doc.encode())
+    docs += [b'{"trait_type":"Armor","prey_trait":0.25,"predator_trait":0.5}', b'[0.5,0.25,"Toxicity"]',
+             b'{"predator_trait":1.5,"prey_trait":-0.5,"trait_type":"Speed"}',
+             b'{"predator_trait":1e39,"prey_trait":-1e39,"trait_type":"Speed"}',
+             b'{"predator_trait":1e400,"prey_trait":0,"trait_type":"Speed"}',
+             b'{"predator_trait":-0,"prey_trait":-0.0,"trait_type":{"Endurance":null}}',
+             b'{"predator_trait":0.5,"prey_trait":0.5,"trait_type":"speed"}',
+             b'{"predator_trait":null,"prey_trait":0.5,"trait_type":"Speed"}',
+             b'{"predator_trait":0.5,"prey_trait":0.5}', b'{"predator_trait":0.5,"prey_trait":0.5,"trait_type":"Armor","x":1}',
+             b"{}", b"null", b'"Speed"']
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), TM_MATCHUP_FIELDS)
+        except JsonRefused:
+            nodes = None
+        out = None
+        if nodes is not None:
+            pred = json_node_float(nodes[0], 32)
+            prey = json_node_float(nodes[1], 32)
+            k = serde_unit(nodes[2], traits)
+            if None not in (pred, prey, k):
+                out = mt_toks((rclamp(pred, 0.0, 1.0), rclamp(prey, 0.0, 1.0), k))
+        m.row("coevolution::TraitMatchup::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -4569,7 +4749,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("kin", kin_rows), ("pack", pack_rows), ("swarm", swarm_rows),
            ("territory", territory_rows), ("signals", signals_rows),
            ("foraging", foraging_rows), ("landscape", landscape_rows),
-           ("gametheory", gametheory_rows), ("bhava", bhava_rows)]
+           ("gametheory", gametheory_rows), ("coevolution", coevolution_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

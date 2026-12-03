@@ -1,0 +1,76 @@
+# coevolution_shared.cyr — coevolution.rs's precision-free part, shared by both tiers (ADR 005, as built):
+# EcologicalRole and ArmsRaceTrait, with their JSON codecs and Debug, and TraitMatchup's field names.
+# src/coevolution.cyr (the f32 tier) and its generated f64 twin both use them; scripts/gen_f64.py never transforms this
+# file and keeps its names, so `[lib.dual]` defines them once.
+
+# A species' role in a predator–prey relationship. Rust: `EcologicalRole`. Append-only: the Cyrius form of
+# #[non_exhaustive].
+enum JntEcologicalRole {
+    JNT_ECOLOGICAL_ROLE_APEX_PREDATOR = 0;
+    JNT_ECOLOGICAL_ROLE_MESOPREDATOR = 1;
+    JNT_ECOLOGICAL_ROLE_PREY = 2;
+    JNT_ECOLOGICAL_ROLE_PARASITE = 3;
+}
+
+# The number of EcologicalRole variants: every value is in 0 .. JNT_ECOLOGICAL_ROLE_COUNT - 1.
+const JNT_ECOLOGICAL_ROLE_COUNT = 4;
+
+# EcologicalRole's variants in declaration order, as serde and Debug name them.
+var _JNT_ECOLOGICAL_ROLE_NAMES = "ApexPredator\0Mesopredator\0Prey\0Parasite\0";
+
+# The trait an arms race is fought over. Rust: `ArmsRaceTrait`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntArmsRaceTrait {
+    JNT_ARMS_RACE_TRAIT_SPEED = 0;
+    JNT_ARMS_RACE_TRAIT_DETECTION = 1;
+    JNT_ARMS_RACE_TRAIT_TOXICITY = 2;
+    JNT_ARMS_RACE_TRAIT_ARMOR = 3;
+    JNT_ARMS_RACE_TRAIT_ENDURANCE = 4;
+    JNT_ARMS_RACE_TRAIT_GROUP_DEFENSE = 5;
+}
+
+# The number of ArmsRaceTrait variants: every value is in 0 .. JNT_ARMS_RACE_TRAIT_COUNT - 1.
+const JNT_ARMS_RACE_TRAIT_COUNT = 6;
+
+# ArmsRaceTrait's variants in declaration order, as serde and Debug name them.
+var _JNT_ARMS_RACE_TRAIT_NAMES = "Speed\0Detection\0Toxicity\0Armor\0Endurance\0GroupDefense\0";
+
+# TraitMatchup's fields in declaration order, as serde and Debug name them.
+var _JNT_TRAIT_MATCHUP_FIELDS = "predator_trait\0prey_trait\0trait_type\0";
+
+# Appends the role k as serde_json writes it: its name in quotes (`"Prey"`). Returns its length; -1, writing nothing,
+# for a value that is no variant. Rust: `serde_json::to_string(&r)`.
+fn jnt_ecological_role_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_ECOLOGICAL_ROLE_NAMES, JNT_ECOLOGICAL_ROLE_COUNT, k);
+}
+
+# Reads an EcologicalRole document, the n bytes at text (`"Parasite"`, or serde's map form `{"Parasite":null}`):
+# Ok(the variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be
+# had. Rust: `serde_json::from_slice::<EcologicalRole>(text)`.
+fn jnt_ecological_role_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_ECOLOGICAL_ROLE_NAMES, JNT_ECOLOGICAL_ROLE_COUNT);
+}
+
+# Appends the role k as Rust's derived Debug writes it: its name (`Prey`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_ecological_role_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_ECOLOGICAL_ROLE_NAMES, JNT_ECOLOGICAL_ROLE_COUNT, k);
+}
+
+# Appends the trait k as serde_json writes it: its name in quotes (`"Speed"`). Returns its length; -1, writing nothing,
+# for a value that is no variant. Rust: `serde_json::to_string(&t)`.
+fn jnt_arms_race_trait_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_ARMS_RACE_TRAIT_NAMES, JNT_ARMS_RACE_TRAIT_COUNT, k);
+}
+
+# Reads an ArmsRaceTrait document, the n bytes at text (`"Armor"`, or serde's map form `{"Armor":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<ArmsRaceTrait>(text)`.
+fn jnt_arms_race_trait_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_ARMS_RACE_TRAIT_NAMES, JNT_ARMS_RACE_TRAIT_COUNT);
+}
+
+# Appends the trait k as Rust's derived Debug writes it: its name (`Speed`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_arms_race_trait_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_ARMS_RACE_TRAIT_NAMES, JNT_ARMS_RACE_TRAIT_COUNT, k);
+}

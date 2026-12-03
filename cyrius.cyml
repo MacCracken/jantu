@@ -77,4 +77,6 @@ modules = [
     "src/landscape.cyr",
     "src/gametheory_shared.cyr",
     "src/gametheory.cyr",
+    "src/coevolution_shared.cyr",
+    "src/coevolution.cyr",
 ]

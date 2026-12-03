@@ -361,3 +361,18 @@ to core 5, at a load average of 3 (memory's `reinforce` at 21–22 ns in the sam
 **Findings.** `hawk_dove_ess` is two comparisons, a division and a clamp. `war_of_attrition_duration` is two clamps,
 a NaN-dropping min and a multiplication. `producer_payoff` adds to two clamps and a max the group size's saturation and
 conversion and seven operations, each call one Rust inlines.
+
+## M4 part 4: coevolution (2026-12-03)
+
+1.2.0's criterion group `coevolution`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned
+to core 5, at a load average of 4 (memory's `reinforce` at 21 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `coevolution/trait_pressure` (0.5, 0.8, 0.7) | 1 ns | 24–26 ns |
+| `coevolution/functional_response_type2` (50, 0.5, 0.2) | 1 ns | 14–15 ns |
+
+**Findings.** `trait_pressure` is three clamps and a NaN-dropping max, each a call, and five operations;
+`functional_response_type2` is two comparisons, one max and five operations. Rust inlines all of them. `_jnt_clamp` and
+`_jnt_max` are not `#inline`. Whether inlining them pays is a cross-module question for `src/mathx.cyr`, to be measured
+over every module's benches at once, not decided for one module.
