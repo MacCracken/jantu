@@ -2,8 +2,8 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # Each test crosses modules. scripts/rust_test_ledger.py dates each one by the latest module it uses: M2 brings
-# `fearful_fast_creature_flees` (instinct and survival); the rest join at M3 and M4. (Comments here name no precision:
-# the f64 transform rewrites the word in comments too.)
+# `fearful_fast_creature_flees` (instinct and survival), M3 part 1 `social_dynamics` (social); the rest join at M3's
+# later parts and M4. (Comments here name no precision: the f64 transform rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -20,6 +20,8 @@ include "src/instinct_shared.cyr"
 include "src/instinct.cyr"
 include "src/survival_shared.cyr"
 include "src/survival.cyr"
+include "src/social_shared.cyr"
+include "src/social.cyr"
 
 # A creature with a high fear drive selects fear as its dominant instinct, and flees when it has the speed.
 # rust tests/integration.rs: fearful_fast_creature_flees
@@ -46,10 +48,41 @@ fn fearful_fast_creature_flees() {
     return 0;
 }
 
+# group_cohesion over the three distances a, b and c within max_distance.
+fn cohesion3(a: f32, b: f32, c: f32, max_distance: f32): i64 {  # f32
+    var ds: f32[3];
+    _jnt_put(&ds, 0, a);
+    _jnt_put(&ds, 1, b);
+    _jnt_put(&ds, 2, c);
+    var r: f32 = jnt_group_cohesion(&ds, 3, max_distance);
+    return r;
+}
+
+# Social hierarchy decides contests, aggression can overturn rank, and a tight group is more cohesive.
+# rust tests/integration.rs: social_dynamics
+fn social_dynamics() {
+    test_group("integration: social_dynamics");
+    var alpha: JntHierarchyPosition;
+    var omega: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&alpha, f32_from(0.9));
+    jnt_hierarchy_position_new(&omega, f32_from(0.2));
+    assert_eq(jnt_hierarchy_position_is_dominant(&alpha), 1, "alpha.is_dominant()");
+    assert_eq(jnt_hierarchy_position_is_subordinate(&omega), 1, "omega.is_subordinate()");
+    var w = jnt_hierarchy_position_contest(&alpha, &omega, f32_from(0.8), f32_from(0.8));
+    assert_eq(w, 1, "alpha.contest(&omega, 0.8, 0.8)");
+    var w2 = jnt_hierarchy_position_contest(&omega, &alpha, f32_from(1.0), f32_from(0.1));
+    assert_eq(w2, 1, "omega.contest(&alpha, 1.0, 0.1): high aggression overcomes low rank");
+    var tight: f32 = cohesion3(f32_from(2.0), f32_from(3.0), f32_from(1.5), f32_from(100.0));
+    var scattered: f32 = cohesion3(f32_from(80.0), f32_from(90.0), f32_from(95.0), f32_from(100.0));
+    assert(tight > scattered, "tight > scattered");
+    return 0;
+}
+
 # Runs every ported test; returns the number of failed assertions.
 fn main() {
     alloc_init();
     fearful_fast_creature_flees();
+    social_dynamics();
     return assert_summary();
 }
 

@@ -104,6 +104,18 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   habituation and memory, transcribed in `gen.py` and `tests/bhava_compat.cyr`, pinned by 1,320 rows in a new
   `tests/golden/bhava.tsv` (bhava's sessions among them, as 60-Hz game loops). `tests/bhava.tcyr` runs bhava's own 13
   tests and 6 doc examples of them on the port.
+- **social** (M3 part 1, `src/social.cyr` with `src/social_shared.cyr`; port-parity.md §14): HierarchyPosition
+  (clamped by its constructor and its validating reader, with `value`, `is_dominant`, `is_subordinate`, `contest`, the
+  derived `eq` and `cmp`), SocialRole, and `group_cohesion`, with the serde codecs and Debug of both types.
+  `group_cohesion` sums left to right from the −0.0 seed of Rust's float `Sum`, as social.rs does, over a `&[f32]`
+  read through `_jnt_at`. Its 6,207 rows pass at 0 ulp. No D11 change: nothing in social.rs panics.
+  `tests/social.tcyr` holds social.rs's 8 tests and 3 doc tests (82 assertions, the sum's order shown in either
+  tier), and its f64 twin passes. `tests/integration.tcyr` gains `social_dynamics`. bhava's `dominance_from_rank`
+  joins its call shapes: 59 rows appended to `bhava.tsv`, the earlier rows unchanged, and its 2 tests and doc example
+  in `tests/bhava.tcyr`.
+- **Slices**: `_jnt_at` / `_jnt64_at` read element i of a `&[f32]` / `&[f64]` and `_jnt_put` / `_jnt64_put` set one
+  (`src/mathx.cyr`). A tier module reads a slice only through `_jnt_at`, which `gen_f64.py` renames, as no 32-bit load
+  may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
 - **Generated constructor literals**: `gen.py` writes each module's `Default` and `new` literals as
   `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand;
   habituation's, with the first integer literal as a shared `const`).
@@ -116,8 +128,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
-  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `bhava`, 1,320. The corpus is 113,916 rows, all ok on
-  four targets.
+  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `bhava`, 1,379. The corpus is 120,182
+  rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.
@@ -206,6 +218,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   differ, and the fast value's largest error is 165 binary64 ulps against a guard of 1,024. `expf` goes from 52 to
   26 ns and `stress/recover` from 148 to 92 ns (Rust: 20 ns), pinned, at a load average of 8. A strided sample of the
   scan runs in the gates on x86_64 ELF, aarch64 and PE.
+- **`_jnt_at` inlined** (M3 part 1): `#inline` on the slice reader takes `social/group_cohesion_100` from 461–474 ns
+  to 278–284 ns (Rust: 40 ns), pinned, three rounds each at a load average of 5.
 - **`_jnt_f32_is_mid`** decides with two integer tests on the bits for every normal binary32 result. That cut the
   binary32 tie-break's overhead from about 50 ns to about 6 ns a call (P9: `_jnt_cr_expf` 65 ns, against 59 ns for
   the binary64 primitive, loop floor included).

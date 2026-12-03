@@ -56,4 +56,6 @@ modules = [
     "src/memory_data.cyr",
     "src/memory_shared.cyr",
     "src/memory.cyr",
+    "src/social_shared.cyr",
+    "src/social.cyr",
 ]

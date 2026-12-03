@@ -28,8 +28,30 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M2 part 4: habituation (StimulusResponse, HabituationParams, expose and decay with their sessions) | done 2026-12-02 |
 | M2 part 5: memory (MemoryTrace, MemoryType, the free functions; the reader's D11 clamp) | done 2026-12-02 |
 | M2 exit: the reference scenarios (allostatic load, dual-process habituation) and bhava's call shapes | done 2026-12-02: **M2 complete** |
-| M3 part 1: social (HierarchyPosition, the contests and cohesion) | next |
+| M3 part 1: social (HierarchyPosition, the contests and cohesion), bhava's `dominance_from_rank` | done 2026-12-03 |
+| M3 part 2: contagion (EmotionalState, the contagion arithmetic, `aggregate_pressure`) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 part 1, 2026-12-03** (port-parity.md §14):
+- **`src/social.cyr`** (the f32 tier) and **`src/social_shared.cyr`** (SocialRole, its codec and Debug):
+  HierarchyPosition, clamped by its constructor and its validating reader, with `value`, the two predicates,
+  `contest`, `eq` and `cmp`; `group_cohesion`, its sum left to right from Rust's −0.0 seed. No D11 change.
+- **Slices:** `_jnt_at` / `_jnt64_at` and `_jnt_put` / `_jnt64_put` (`src/mathx.cyr`) read and set a slice's element.
+  A tier module reads through `_jnt_at` (no 32-bit load may appear in one), and a caller's `var a: f32[N]` becomes
+  `f64[N]` in the transform. `_jnt_at` is `#inline`, which makes `group_cohesion_100` 1.65 times faster.
+- **Rows:** `social` has 6,207, all at 0 ulp: `contest` 4,879 (B, near ties among them), `group_cohesion` 697 (B,
+  slices up to 1,000 long, sums whose order shows), the comparisons, the codecs and Debug. bhava's
+  `dominance_from_rank` adds 59 rows, appended to `bhava.tsv` (1,379), its earlier rows unchanged. The corpus is
+  120,182 rows on four targets.
+- **Tests:** `tests/social.tcyr`, 82 assertions: social.rs's eight tests and three doc tests, the thresholds, the
+  comparisons, the codecs on short buffers and refused documents, the contest's ties and NaN, the cohesion's edges,
+  and a sum whose order shows in either tier; its f64 twin passes. `tests/integration.tcyr` gains `social_dynamics`;
+  `tests/bhava.tcyr` gains bhava's 2 rank tests and doc example (30 assertions). The fuzz harness reads every input as
+  both types and runs the cohesion and the contest on its bits.
+- **Bookkeeping:** social has 25 of 25 items; the ledger has 101 of 363 tests ported.
+- **Bench** (load 5): `hierarchy_contest` 7 ns (Rust 1), `group_cohesion_100` 278–284 ns (Rust 40; 461–474 ns before
+  `_jnt_at` was inlined).
+- **Gates:** `scripts/gates.sh` exits 0 in 455 s; coverage 176 of 179 functions (98%).
 
 **M2 exit, 2026-12-02** (port-parity.md §13):
 - **Reference scenarios** (port plan §6.2): allostatic load (McEwen & Stellar) as `stress::scenario::allostatic_load`,
@@ -365,6 +387,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M3 part 1: `social` (HierarchyPosition, a clamped newtype with a validating reader and `cmp`, the dominance contests
-and `group_cohesion`), then contagion, kin, pack, swarm, territory and signals, each with bhava's shapes over its
-types where bhava has one (hierarchy, contagion, territory, signals).
+M3 part 2: `contagion` (EmotionalState, Susceptibility, `emotional_influence`, `contagion_transfer`, and
+`aggregate_pressure` over a slice of (magnitude, state) pairs, which P4 probed), with bhava's contagion shape. Then
+kin, pack, swarm, territory and signals, each with bhava's shapes over its types where bhava has one (territory,
+signals).

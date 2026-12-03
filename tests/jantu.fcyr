@@ -5,9 +5,9 @@
 # insertions, deletions, truncations, case flips). M1 part 2: JANTU_LOG, which comes from the environment, and the
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
-# a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2:
-# each module's readers (stress, instinct, survival, habituation, memory), with a round trip on what they take. The
-# soorat builders' float inputs join at M6.
+# a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
+# M3: each module's readers (stress, instinct, survival, habituation, memory, social), with a round trip on what they
+# take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -34,6 +34,8 @@ include "src/habituation.cyr"
 include "src/memory_data.cyr"
 include "src/memory_shared.cyr"
 include "src/memory.cyr"
+include "src/social_shared.cyr"
+include "src/social.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -324,6 +326,7 @@ fn fuzz_modules(data, len) {
     fuzz_instinct(data, len);
     fuzz_habituation(data, len);
     fuzz_memory(data, len);
+    fuzz_social(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -484,6 +487,58 @@ fn fuzz_memory(data, len) {
     return 0;
 }
 
+# The input as a SocialRole and a HierarchyPosition: a position read is in [0, 1] and round-trips, a refusal leaves
+# *out untouched; then group_cohesion over the input's bytes as distances (4 at a time) and the contest over its first
+# 16, whose answers are 0 or 1 and in [0, 1] or NaN.
+fn fuzz_social(data, len) {
+    var tk, vk = jnt_social_role_from_json(data, len);
+    if (is_err_result(tk) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vk < 0 || vk >= JNT_SOCIAL_ROLE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    var h: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&h, f32_from(0.25));
+    var t, v = jnt_hierarchy_position_from_json(data, len, &h);
+    var hv: f32 = h.value;
+    if (is_err_result(t) == 1) {
+        if (v != JNT_ERR_DESERIALIZE || hv != f32_from(0.25)) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var ok = 0;
+        if (hv >= f32_from(0.0) && hv <= f32_from(1.0)) { ok = 1; }
+        if (ok == 0) { _fz_bad = _fz_bad + 1; }
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_hierarchy_position_to_json(sb, &h);
+        var h2: JntHierarchyPosition;
+        var t2, v2 = jnt_hierarchy_position_from_json(_fz_json_out, w, &h2);
+        if (is_err_result(t2) == 1 || jnt_hierarchy_position_eq(&h, &h2) == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_hierarchy_position_debug(sbd, &h, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 8) {
+        var mx: f32 = load32(data) & 0xFFFFFFFF;
+        var c: f32 = jnt_group_cohesion(data + 4, (len - 4) / 4, mx);
+        var c_ok = 0;
+        if (_jnt_is_nan(c) == 1 || (c >= f32_from(0.0) && c <= f32_from(1.0))) { c_ok = 1; }
+        if (c_ok == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var a: JntHierarchyPosition;
+        var b: JntHierarchyPosition;
+        var x: f32 = load32(data) & 0xFFFFFFFF;
+        var y: f32 = load32(data + 4) & 0xFFFFFFFF;
+        jnt_hierarchy_position_new(&a, x);
+        jnt_hierarchy_position_new(&b, y);
+        var sa: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var oa: f32 = load32(data + 12) & 0xFFFFFFFF;
+        var won = jnt_hierarchy_position_contest(&a, &b, sa, oa);
+        var lost = jnt_hierarchy_position_contest(&b, &a, oa, sa);
+        if (won < 0 || won > 1 || (won == 1 && lost == 1)) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -492,7 +547,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 46;
+    var nseeds = 50;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -540,6 +595,10 @@ fn main() {
     store64(seeds + 344, "{\"memory_type\":\"Threat\",\"strength\":0.7,\"reinforcement_count\":1,\"valence\":-0.5}");
     store64(seeds + 352, "[\"Waypoint\",1.5,4294967295,-3]");
     store64(seeds + 360, "{\"Individual\":null}");
+    store64(seeds + 368, "0.85");
+    store64(seeds + 376, "42.0");
+    store64(seeds + 384, "\"Queen\"");
+    store64(seeds + 392, "{\"Solitary\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

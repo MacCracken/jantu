@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 89 ported; 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 101 ported; 81 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -32,13 +32,13 @@
 | `src/migration.rs` | 15 | 6 | 0 | 0 | 0 | 21 (M5) |
 | `src/pack.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
 | `src/signals.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M3) |
-| `src/social.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
+| `src/social.rs` | 8 | 3 | 11 | 0 | 0 | — |
 | `src/stress.rs` | 12 | 4 | 16 | 0 | 0 | — |
 | `src/survival.rs` | 6 | 3 | 9 | 0 | 0 | — |
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
-| `tests/integration.rs` | 6 | 0 | 1 | 0 | 0 | 4 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **89** | **0** | **0** | |
+| `tests/integration.rs` | 6 | 0 | 2 | 0 | 0 | 3 (M3), 1 (M4) |
+| **Total** | **258** | **105** | **101** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -107,6 +107,17 @@
 | `src/memory.rs` `social_recognition_zero_encounters` | `tests/memory.tcyr` `social_recognition_zero_encounters` |
 | `src/memory.rs` `spatial_reliability_depends_on_stability` | `tests/memory.tcyr` `spatial_reliability_depends_on_stability` |
 | `src/memory.rs` `valence_classification` | `tests/memory.tcyr` `valence_classification` |
+| `src/social.rs` `aggression_can_overcome_rank` | `tests/social.tcyr` `aggression_can_overcome_rank` |
+| `src/social.rs` `alpha_is_dominant` | `tests/social.tcyr` `alpha_is_dominant` |
+| `src/social.rs` `contest_higher_wins` | `tests/social.tcyr` `contest_higher_wins` |
+| `src/social.rs` `doc HierarchyPosition` | `tests/social.tcyr` `doc_hierarchy_position` |
+| `src/social.rs` `doc SocialRole` | `tests/social.tcyr` `doc_social_role` |
+| `src/social.rs` `doc group_cohesion` | `tests/social.tcyr` `doc_group_cohesion` |
+| `src/social.rs` `hierarchy_position_sanitizes_nan_and_untrusted_input` | `tests/social.tcyr` `hierarchy_position_sanitizes_nan_and_untrusted_input` |
+| `src/social.rs` `scattered_group_low_cohesion` | `tests/social.tcyr` `scattered_group_low_cohesion` |
+| `src/social.rs` `serde_roundtrip_hierarchy_position` | `tests/social.tcyr` `serde_roundtrip_hierarchy_position` |
+| `src/social.rs` `serde_roundtrip_social_role` | `tests/social.tcyr` `serde_roundtrip_social_role` |
+| `src/social.rs` `tight_group_high_cohesion` | `tests/social.tcyr` `tight_group_high_cohesion` |
 | `src/stress.rs` `behavioral_impact_bounded` | `tests/stress.tcyr` `behavioral_impact_bounded` |
 | `src/stress.rs` `chronic_stress_amplifies_anxiety_drives` | `tests/stress.tcyr` `chronic_stress_amplifies_anxiety_drives` |
 | `src/stress.rs` `chronic_stress_suppresses_immunity` | `tests/stress.tcyr` `chronic_stress_suppresses_immunity` |
@@ -133,3 +144,4 @@
 | `src/survival.rs` `slow_small_freezes` | `tests/survival.tcyr` `slow_small_freezes` |
 | `src/survival.rs` `submissive_low_rank_fawns` | `tests/survival.tcyr` `submissive_low_rank_fawns` |
 | `tests/integration.rs` `fearful_fast_creature_flees` | `tests/integration.tcyr` `fearful_fast_creature_flees` |
+| `tests/integration.rs` `social_dynamics` | `tests/integration.tcyr` `social_dynamics` |

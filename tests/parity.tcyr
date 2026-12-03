@@ -42,8 +42,12 @@
 # - `memory` rows (M2 part 5): src/memory.cyr, the f32 tier: MemoryTrace's constructor and updates one step at a time
 #   and in sessions (class T), the predicates, the three free functions, and the codecs and Debug of MemoryType and
 #   MemoryTrace (its reader clamping as `new` does, ADR 002 row 11);
-# - `bhava` rows (the M2 exit): bhava 2.0.0's calls into the M2 types, composed in tests/bhava_compat.cyr (bhava's
-#   code, not jantu's), single calls and bhava's sessions (class T, each frame's state with bhava's value of it).
+# - `social` rows (M3 part 1): src/social.cyr, the f32 tier: HierarchyPosition's constructor, predicates, contest and
+#   comparisons, group_cohesion (a slice built here), and the codecs and Debug of SocialRole and HierarchyPosition
+#   (its reader clamping);
+# - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
+#   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
+#   with bhava's value of it).
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -71,6 +75,8 @@ include "src/habituation.cyr"
 include "src/memory_data.cyr"
 include "src/memory_shared.cyr"
 include "src/memory.cyr"
+include "src/social_shared.cyr"
+include "src/social.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -1207,6 +1213,86 @@ fn _par_memory(fp, fl): i64 {
     return 0;
 }
 
+# ── social rows ─────────────────────────────────────────────────────────────────────
+
+# The most distances a group_cohesion row carries (gen.py's longest slice is 1,000).
+const _PAR_SLICE_CAP = 1024;
+
+# One `social` row (src/social.cyr and src/social_shared.cyr).
+fn _par_social(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var h: JntHierarchyPosition;
+    if (_par_eq(fp, fl, "social::group_cohesion") == 1) {
+        if (_par_in_n < 1 || _par_in_n - 1 > _PAR_SLICE_CAP) { return 0 - 1; }
+        var ds: f32[_PAR_SLICE_CAP];
+        var i = 1;
+        while (i < _par_in_n) {
+            store32(&ds + 4 * (i - 1), _par_in(i));
+            i = i + 1;
+        }
+        var mx: f32 = _par_in(0);
+        _par_got_g(jnt_group_cohesion(&ds, _par_in_n - 1, mx));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "social::HierarchyPosition::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_hierarchy_position_from_json(np, load64(&lw), &h);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        var hv: f32 = h.value;
+        _par_got_g(load32(&hv));
+        return 1;
+    }
+    var r = _par_unit_enum(fp, fl, "social::SocialRole::", "SocialRole.", _JNT_SOCIAL_ROLE_NAMES, JNT_SOCIAL_ROLE_COUNT,
+      &jnt_social_role_to_json, &jnt_social_role_debug, &jnt_social_role_from_json);
+    if (r != 0) { return r; }
+    # The HierarchyPosition rows: input 0 is its value (as stored, unclamped), input 1 a second position.
+    var x: f32 = _par_in(0);
+    h.value = x;
+    if (_par_eq(fp, fl, "social::HierarchyPosition::new") == 1) {
+        jnt_hierarchy_position_new(&h, x);
+        var nv: f32 = h.value;
+        _par_got_g(load32(&nv));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "social::HierarchyPosition::is_dominant") == 1) {
+        _par_got_i(jnt_hierarchy_position_is_dominant(&h));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "social::HierarchyPosition::is_subordinate") == 1) {
+        _par_got_i(jnt_hierarchy_position_is_subordinate(&h));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "social::HierarchyPosition::to_json") == 1) {
+        return _par_text(sb, jnt_hierarchy_position_to_json(sb, &h));
+    }
+    if (_par_eq(fp, fl, "social::HierarchyPosition::debug") == 1) {
+        return _par_debug_both(&jnt_hierarchy_position_debug, &h);
+    }
+    if (_par_in_n < 2) { return 0; }
+    var h2: JntHierarchyPosition;
+    var y: f32 = _par_in(1);
+    h2.value = y;
+    if (_par_eq(fp, fl, "social::HierarchyPosition::eq") == 1) {
+        _par_got_i(jnt_hierarchy_position_eq(&h, &h2));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "social::HierarchyPosition::cmp") == 1) {
+        _par_got_i(jnt_hierarchy_position_cmp(&h, &h2));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "social::HierarchyPosition::contest") == 1 && _par_in_n == 4) {
+        var sa: f32 = _par_in(2);
+        var oa: f32 = _par_in(3);
+        _par_got_i(jnt_hierarchy_position_contest(&h, &h2, sa, oa));
+        return 1;
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -1227,6 +1313,13 @@ fn _par_bh_slice(base: *JntInstinct, k): i64 {
 
 # One `bhava` row: bhava 2.0.0's calls into jantu's M2 types (tests/bhava_compat.cyr), single calls and sessions.
 fn _par_bhava(fp, fl): i64 {
+    if (_par_eq(fp, fl, "bhava::compat::dominance_from_rank") == 1) {
+        var hp: JntHierarchyPosition;
+        var hv: f32 = _par_in(0);
+        hp.value = hv;
+        _par_got_g(_bh_dominance_from_rank(&hp));
+        return 1;
+    }
     if (_par_eq(fp, fl, "bhava::compat::load_from_stress") == 1) {
         var s: JntStressState;
         _par_stress_in(&s, 0);
@@ -1346,6 +1439,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "survival") == 1) { return _par_survival(fp, fl); }
     if (_par_eq(mp, ml, "habituation") == 1) { return _par_habituation(fp, fl); }
     if (_par_eq(mp, ml, "memory") == 1) { return _par_memory(fp, fl); }
+    if (_par_eq(mp, ml, "social") == 1) { return _par_social(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

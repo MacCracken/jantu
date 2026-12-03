@@ -1,11 +1,11 @@
-# jantu — bhava 2.0.0's tests and doc examples of its calls into jantu's M2 types, over the Cyrius port
+# jantu — bhava 2.0.0's tests and doc examples of its calls into jantu's types, over the Cyrius port
 # Stdlib auto-included via cyrius.cyml
 #
-# bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation and
-# memory are transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here
-# bhava's own tests and doc examples of those six conversions run on the port, as bhava wrote them, to show its calls
-# carry over (port plan §6.2, consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py
-# does not count them (`# bhava` markers, not `# rust`).
+# bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
+# memory and hierarchy positions are transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with
+# bhava's sessions; here bhava's own tests and doc examples of those conversions run on the port, as bhava wrote them,
+# to show its calls carry over (port plan §6.2, consumer call shapes). They are bhava's tests, not jantu's:
+# scripts/rust_test_ledger.py does not count them (`# bhava` markers, not `# rust`).
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -29,6 +29,8 @@ include "src/habituation.cyr"
 include "src/memory_data.cyr"
 include "src/memory_shared.cyr"
 include "src/memory.cyr"
+include "src/social_shared.cyr"
+include "src/social.cyr"
 include "tests/bhava_compat.cyr"
 
 # Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
@@ -291,6 +293,44 @@ fn doc_energy_drain_from_drives() {
     return 0;
 }
 
+# An alpha's rank maps to positive dominance.
+# bhava src/compat.rs: alpha_positive_dominance
+fn alpha_positive_dominance() {
+    test_group("bhava: alpha_positive_dominance");
+    var h: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&h, f32_from(0.9));
+    var d: f32 = _bh_dominance_from_rank(&h);
+    assert(d > f32_from(0.0), "dominance_from_rank(HierarchyPosition::new(0.9)) > 0.0");
+    return 0;
+}
+
+# An omega's rank maps to negative dominance.
+# bhava src/compat.rs: omega_negative_dominance
+fn omega_negative_dominance() {
+    test_group("bhava: omega_negative_dominance");
+    var h: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&h, f32_from(0.1));
+    var d: f32 = _bh_dominance_from_rank(&h);
+    assert(d < f32_from(0.0), "dominance_from_rank(HierarchyPosition::new(0.1)) < 0.0");
+    return 0;
+}
+
+# dominance_from_rank's doc example: the alpha above the omega, dominant positive, subordinate negative.
+# bhava src/compat.rs: doc dominance_from_rank
+fn doc_dominance_from_rank() {
+    test_group("bhava: the dominance_from_rank doc example");
+    var a: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&a, f32_from(0.9));
+    var o: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&o, f32_from(0.1));
+    var alpha: f32 = _bh_dominance_from_rank(&a);
+    var omega: f32 = _bh_dominance_from_rank(&o);
+    assert(alpha > omega, "alpha > omega");
+    assert(alpha > f32_from(0.0), "alpha > 0.0 (dominant: positive)");
+    assert(omega < f32_from(0.0), "omega < 0.0 (subordinate: negative)");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -313,6 +353,9 @@ fn main() {
     doc_reactivity_from_habituation();
     doc_actr_seed_from_memory();
     doc_energy_drain_from_drives();
+    alpha_positive_dominance();
+    omega_negative_dominance();
+    doc_dominance_from_rank();
     return assert_summary();
 }
 

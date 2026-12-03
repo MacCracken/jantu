@@ -192,3 +192,20 @@ core 5, at a load average of 9 (stress's rows within 15% of their record in the 
 twice). `forget` adds to one correctly rounded `expf` (about 26 ns, port-parity §4.8) a count's conversion, a
 division and the floor test. `social_recognition` is two `expf` calls, one conversion and Rust's max. As in stress and
 habituation, the gap to Rust is the correctly rounded exponential and calls Rust inlines.
+
+## M3 part 1: social (2026-12-03)
+
+1.2.0's criterion group `social`, the same bodies, a million calls each in batches of 1,000. Three rounds each, pinned
+to core 5, at a load average of 5 (memory's rows at or under their record in the same rounds: `reinforce` 21–23 ns,
+`social_recognition` 77–78 ns). An earlier set at a load of 8 to 16 showed the same ratio, at about twice the times.
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `social/hierarchy_contest` (0.9 against 0.6, 0.8 and 0.7) | 1 ns | 7 ns |
+| `social/group_cohesion_100` (0, 0.5, … 49.5 within 100), `_jnt_at` a call | 40 ns | 461–474 ns |
+| `social/group_cohesion_100`, `_jnt_at` inlined | 40 ns | 278–284 ns |
+
+**Findings.** `contest` is two multiplications and a comparison behind a call with four arguments, which Rust inlines
+to a single instruction sequence. `group_cohesion` is a hundred dependent additions; Rust's loop keeps the sum in a
+register, while the port's took a call per element until `_jnt_at` was inlined, which made it 1.65 times faster. The
+rest, about 2.8 ns a step, is the binary32 arithmetic's cost on this toolchain: a load and an add.

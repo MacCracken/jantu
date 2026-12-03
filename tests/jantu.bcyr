@@ -34,6 +34,8 @@ include "src/habituation.cyr"
 include "src/memory_data.cyr"
 include "src/memory_shared.cyr"
 include "src/memory.cyr"
+include "src/social_shared.cyr"
+include "src/social.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -391,6 +393,59 @@ fn bench_memory(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `social` (rust-old/benches/benchmarks.rs `bench_social`), the same bodies: contest of 0.9
+# against 0.6 at aggressions 0.8 and 0.7; group_cohesion of the 100 distances 0, 0.5, … 49.5 within 100. A million
+# calls each, in batches of 1,000. Returns 0.
+fn bench_social(): i64 {
+    var a: JntHierarchyPosition;
+    var bp: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&a, f32_from(0.9));
+    jnt_hierarchy_position_new(&bp, f32_from(0.6));
+    var sa: f32 = f32_from(0.8);
+    var oa: f32 = f32_from(0.7);
+    var wins = 0;
+    var b = bench_new("social/hierarchy_contest");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            wins = wins + jnt_hierarchy_position_contest(&a, &bp, sa, oa);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    if (wins != 1000000) { println("bench: the contest's answer changed"); }
+    var ds: f32[100];
+    var n = 0;
+    while (n < 100) {
+        var x: f32 = _jnt_of_int(n);
+        var hx: f32 = x * f32_from(0.5);
+        _jnt_put(&ds, n, hx);
+        n = n + 1;
+    }
+    var mx: f32 = f32_from(100.0);
+    var acc: f32 = f32_from(0.0);
+    var c = bench_new("social/group_cohesion_100");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            var r: f32 = jnt_group_cohesion(&ds, 100, mx);
+            acc = acc + r;
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    if (acc < f32_from(0.0)) { println("bench: group_cohesion went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -580,6 +635,7 @@ fn main(): i64 {
     bench_survival();
     bench_habituation();
     bench_memory();
+    bench_social();
     return 0;
 }
 

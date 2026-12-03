@@ -1,11 +1,12 @@
-# bhava_compat.cyr — bhava 2.0.0's calls into jantu's M2 types, transcribed for the tests (not part of jantu)
+# bhava_compat.cyr — bhava 2.0.0's calls into jantu's types, transcribed for the tests (not part of jantu)
 #
-# bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation and memory
-# into its mood model. Port plan §2 item 10 and §6.2 pin those call shapes, as rasayan pinned sharira's: these are
-# bhava's functions over jantu's Cyrius API, in bhava's operation order, for tests/parity.tcyr (the `bhava` rows, whose
-# model is gen.py's bhava section) and tests/bhava.tcyr (bhava's own tests and doc examples of them). A Rust tuple
-# return is two functions here. mood_from_threat_response reads only the enum, which the survival rows pin; M3–M5 add
-# bhava's other shapes. The including file includes jantu's modules first.
+# bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation, memory and
+# hierarchy positions into its mood model. Port plan §2 item 10 and §6.2 pin those call shapes, as rasayan pinned
+# sharira's: these are bhava's functions over jantu's Cyrius API, in bhava's operation order, for tests/parity.tcyr
+# (the `bhava` rows, whose model is gen.py's bhava section) and tests/bhava.tcyr (bhava's own tests and doc examples of
+# them). A Rust tuple return is two functions here. mood_from_threat_response reads only the enum, which the survival
+# rows pin. M3 part 1 adds dominance_from_rank; M3's later parts, M4 and M5 add bhava's other shapes. The including
+# file includes jantu's modules first.
 
 # bhava's Emotion variants, in declaration order (src/mood/types.rs).
 var _BH_EMOTION_NAMES = "Joy\0Arousal\0Dominance\0Trust\0Interest\0Frustration\0";
@@ -136,5 +137,14 @@ fn _bh_actr_valence(m: *JntMemoryTrace): i64 {  # f32
 fn _bh_actr_strength(m: *JntMemoryTrace): i64 {  # f32
     var s: f32 = m.strength;
     var r: f32 = _jnt_clamp(s, f32_from(0.0), f32_from(1.0));
+    return r;
+}
+
+# bhava's `dominance_from_rank`: the rank in [0, 1] mapped to dominance in [−1, 1], `position.value() * 2.0 - 1.0`.
+# Returns the bits.
+fn _bh_dominance_from_rank(h: *JntHierarchyPosition): i64 {  # f32
+    var v: f32 = jnt_hierarchy_position_value(h);
+    var twice: f32 = v * f32_from(2.0);
+    var r: f32 = twice - f32_from(1.0);
     return r;
 }

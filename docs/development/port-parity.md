@@ -768,3 +768,49 @@ conversions on the port (25 assertions); `scripts/rust_test_ledger.py` doesn't c
 **M2 is complete:** five modules (instinct, survival, stress, habituation, memory), all 79 of their Rust tests and the
 first integration test ported, 13 of 13 benches twinned, the two reference scenarios, and bhava's M2 shapes. The corpus
 is 113,916 rows.
+
+## 14. social (M3 part 1, 2026-12-03)
+
+`src/social.cyr`, the f32 tier, with `src/social_shared.cyr` (SocialRole, its codec and Debug). social.rs has no
+`Default` or `new` literal, so no generated data file. Its f64 twin and suite are generated, and the suite passes.
+
+**HierarchyPosition** is `JntHierarchyPosition { value: f32; }`, as DriveLevel is built: its constructor clamps with
+`math::clamp01` (NaN to 0, −0 to +0), and its reader goes through the constructor as 1.2.0's validating `Deserialize`
+does, a bare number only (`42.0` reads as 1, `1e39`, infinite in binary32, as 1, `[0.5]` and `"0.5"` are refused).
+`eq` and `cmp` are the derived `PartialEq` and `PartialOrd`, `cmp` answering `JNT_CMP_UNORDERED` for a NaN set by
+hand. `contest` compares the two rounded products, so a tie and a NaN lose both ways.
+
+**group_cohesion, transcribed exactly.** 0 for no distances or a maximum ≤ 0 (a NaN maximum passes that test and gives
+NaN, as in Rust). The distances are summed left to right from −0.0, the seed of Rust's float `Sum` (P1), the count
+converts once (`len() as f32`), and `1 − avg / max` is clamped with Rust's clamp, a NaN passing through. Order shows:
+`[2²⁴, 1, 1]` sums to 2²⁴ in binary32 where `[1, 1, 2²⁴]` sums to 2²⁴ + 2, and the rows hold both; `[10²⁰, 1, −10²⁰]`
+against `[10²⁰, −10²⁰, 1]` shows it in either tier, which the suite checks.
+
+**Slices.** 1.2.0's `&[f32]` is a pointer and a count. A tier module may not load 32 bits (gen_f64.py refuses it), so
+it reads element i through `_jnt_at(p, i)` in `src/mathx.cyr`, which the transform renames to `_jnt64_at`, an 8-byte
+load. A caller builds the slice in a `var a: f32[N]` with `_jnt_put`, and the transform makes both `f64`. The first
+`&[f32]` came here; the later ones (swarm's, genetics') read through the same pair. `_jnt_at` is `#inline`, as the cohesion's bench showed.
+
+| Rows (`tests/golden/social.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `HierarchyPosition::new`, `is_dominant`, `is_subordinate`: 52 values (two NaN patterns, ±inf, ±0, −1, the smallest subnormal, 1e-7, 0.3, 0.7 and 1 with their neighbours, 1.5, 2, and draws) | A | 52 each |
+| `eq`, `cmp`: 22 × 8 pairs | A | 176 each |
+| `contest`: 10 positions against 10 at 13 × 3–4 aggressions (NaN, ±inf, ±0, −1, the smallest subnormal, 0.3 to 2), 200 draws, 150 near ties (the opponent's aggression at the tie and a step either side, so the products round together or apart), and the tests' four | B | 4,879 |
+| `group_cohesion`: 35 shaped slices (empty, single, tied, NaN, ±inf, ±0, negative, cancelling, absorbing, the bench's) and 16 drawn of 2 to 1,000 distances, at 13 maxima (NaN, ±inf, ±0, −1, the smallest subnormal, 1e-7 to 10³⁰) or half of them, and 60 drawn | B | 697 |
+| the codecs and Debug of SocialRole and HierarchyPosition | A | 10 + 30 + 10; 25 + 23 + 25 |
+
+Every row passes at 0 ulp on the four targets. No D11 change: nothing in social.rs panics, and its one order-sensitive
+step, the sum, is transcribed.
+
+**bhava's `dominance_from_rank`** (`position.value() * 2.0 - 1.0`) joins the call shapes: 59 rows over the positions
+HierarchyPosition's constructor makes, appended to `tests/golden/bhava.tsv` (now 1,379) so that the M2 exit's 1,320
+stay byte for byte as they were; `_bh_dominance_from_rank` in `tests/bhava_compat.cyr` and bhava's two tests and doc
+example in `tests/bhava.tcyr`. It is bhava's only call into social.rs.
+
+**Tests.** `tests/social.tcyr` has 82 assertions: social.rs's eight tests and three doc tests as written, the strict
+thresholds (0.7 is not dominant, 0.3 not subordinate), −0 made +0, the comparisons with a NaN, Debug in both forms, a
+short buffer, refused documents leaving the position untouched, the contest's ties and NaN, the cohesion's edges (no
+distances, a maximum of ±0 or NaN, a NaN distance, both clamps, the bench's group at exactly 0.7525 in both tiers) and
+the sum's order. `tests/integration.tcyr` gains `social_dynamics`. The fuzz harness reads every input as a SocialRole
+and a HierarchyPosition (a position read is in [0, 1] and round-trips), runs `group_cohesion` over the input's bytes
+as distances (the answer is in [0, 1] or NaN), and contests on its first 16 bytes (never both sides winning).

@@ -1,0 +1,134 @@
+# social.cyr — dominance hierarchies and group cohesion (Rust 1.2.0's `social.rs`), the f32 tier. scripts/gen_f64.py
+# writes its f64 twin, src/f64/social.cyr; SocialRole is shared (src/social_shared.cyr).
+#
+# A HierarchyPosition is always in [0, 1]: its constructor and its JSON reader clamp, NaN to 0 (1.2.0's
+# `math::clamp01`, and its validating `Deserialize`). A contest compares the two rounded products of position and
+# aggression. group_cohesion sums the distances left to right from the −0.0 seed of Rust's float `Sum` (P1), as
+# social.rs does. No change from 1.2.0: nothing here panics. The model is scripts/oracle/gen.py's, and
+# tests/golden/social.tsv pins it.
+
+# A position in a dominance hierarchy, 0 bottom to 1 top. Rust: `HierarchyPosition` (its field private there; public
+# here, so the constructor and the reader clamp).
+struct JntHierarchyPosition { value: f32; }
+
+# ── HierarchyPosition ──
+
+# Fills *out with a hierarchy position of the given value, clamped to [0, 1], NaN to 0. Returns 0. Rust:
+# `HierarchyPosition::new`.
+fn jnt_hierarchy_position_new(out: *JntHierarchyPosition, value: f32): i64 {
+    var v: f32 = _jnt_clamp01(value);
+    out.value = v;
+    return 0;
+}
+
+# The position's value. Returns the bits. Rust: `HierarchyPosition::value`.
+#must_use
+fn jnt_hierarchy_position_value(p: *JntHierarchyPosition): i64 {  # f32
+    var v: f32 = p.value;
+    return v;
+}
+
+# 1 when the position is dominant (above 0.7), else 0. Rust: `HierarchyPosition::is_dominant`.
+#must_use
+fn jnt_hierarchy_position_is_dominant(p: *JntHierarchyPosition): i64 {
+    if (p.value > f32_from(0.7)) { return 1; }
+    return 0;
+}
+
+# 1 when the position is subordinate (below 0.3), else 0. Rust: `HierarchyPosition::is_subordinate`.
+#must_use
+fn jnt_hierarchy_position_is_subordinate(p: *JntHierarchyPosition): i64 {
+    if (p.value < f32_from(0.3)) { return 1; }
+    return 0;
+}
+
+# A dominance contest: 1 when p wins against opponent, its position times its aggression above the opponent's (each
+# product rounded, then compared; a tie or a NaN loses), else 0. Rust: `HierarchyPosition::contest`.
+#must_use
+fn jnt_hierarchy_position_contest(p: *JntHierarchyPosition, opponent: *JntHierarchyPosition,
+  self_aggression: f32, opponent_aggression: f32): i64 {
+    var mine: f32 = p.value * self_aggression;
+    var theirs: f32 = opponent.value * opponent_aggression;
+    if (mine > theirs) { return 1; }
+    return 0;
+}
+
+# 1 when the two positions are equal (their values compare equal), else 0. Rust: the derived `PartialEq`.
+#must_use
+fn jnt_hierarchy_position_eq(a: *JntHierarchyPosition, b: *JntHierarchyPosition): i64 {
+    if (a.value == b.value) { return 1; }
+    return 0;
+}
+
+# The ordering of two positions: −1, 0 or 1, or JNT_CMP_UNORDERED for a NaN value (none after a constructor). Rust:
+# the derived `PartialOrd`'s `partial_cmp`.
+#must_use
+fn jnt_hierarchy_position_cmp(a: *JntHierarchyPosition, b: *JntHierarchyPosition): i64 {
+    var x: f32 = a.value;
+    var y: f32 = b.value;
+    return _jnt_partial_cmp(x, y);
+}
+
+# Appends the position as serde_json writes it: a bare number (`0.85`). Returns its length. Rust:
+# `serde_json::to_string(&h)`.
+fn jnt_hierarchy_position_to_json(sb, p: *JntHierarchyPosition): i64 {
+    var v: f32 = p.value;
+    return _jnt_jw_num(sb, v);
+}
+
+# Reads a position from the node v of the open document doc as 1.2.0's validating reader does: any number, through
+# the constructor (clamped, an infinity to its end). 1 with *out set, or 0 with *out untouched.
+#must_use
+fn _jnt_hierarchy_position_read(doc, v, out: *JntHierarchyPosition): i64 {
+    var x: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, v, &x) == 0) { return 0; }
+    return jnt_hierarchy_position_new(out, x) + 1;
+}
+
+# Reads a HierarchyPosition document, the n bytes at text (a bare number, clamped into [0, 1]: `42.0` reads as 1.0):
+# Ok(0) with *out set; Err(JNT_ERR_DESERIALIZE) for anything else, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be
+# had. Rust: `serde_json::from_slice::<HierarchyPosition>(text)`.
+fn jnt_hierarchy_position_from_json(text, n, out: *JntHierarchyPosition): Result {
+    var doc[_JNT_JSON_DOC];
+    var h: JntHierarchyPosition;
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE && _jnt_hierarchy_position_read(&doc, _jnt_json_root(&doc), &h) == 0) {
+        e = JNT_ERR_DESERIALIZE;
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    out.value = h.value;
+    return Ok(0);
+}
+
+# Appends the position as Rust's derived Debug writes it at depth: `HierarchyPosition(0.85)`, or with alt 1 its value
+# on its own line. Returns its length.
+fn jnt_hierarchy_position_debug(sb, p: *JntHierarchyPosition, alt, depth): i64 {
+    var v: f32 = p.value;
+    return _jnt_dbg_newtype(sb, alt, depth, "HierarchyPosition", v);
+}
+
+# ── group cohesion ──
+
+# Group cohesion, 0 scattered to 1 tight: 1 − the mean of the n distances at distances (a `&[f32]`, read through
+# _jnt_at) over max_distance, clamped to [0, 1] (a NaN passes through). 0 for no distances or a max_distance ≤ 0. The
+# sum runs left to right from −0.0, as Rust's float `Sum` does, and the count converts once (`len() as f32`). Returns
+# the bits. Rust: `group_cohesion`.
+#must_use
+fn jnt_group_cohesion(distances, n, max_distance: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    if (n <= 0 || max_distance <= zero) { return zero; }
+    var total: f32 = -zero;
+    var k = 0;
+    while (k < n) {
+        var d: f32 = _jnt_at(distances, k);
+        total = total + d;
+        k = k + 1;
+    }
+    var count: f32 = _jnt_of_int(n);
+    var avg: f32 = total / count;
+    var ratio: f32 = avg / max_distance;
+    var c: f32 = f32_from(1.0) - ratio;
+    var r: f32 = _jnt_clamp(c, zero, f32_from(1.0));
+    return r;
+}

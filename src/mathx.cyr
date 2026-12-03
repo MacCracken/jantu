@@ -121,6 +121,21 @@ fn _jnt_of_int(n): i64 {
     return f32_from(d);
 }
 
+# Element i of a `&[f32]`: the binary32 at p + 4·i, where p holds consecutive values (a `var a: f32[N]`, which the f64
+# tier's transform makes `f64[N]`). A tier module reads a slice through this helper, which gen_f64.py renames to
+# _jnt64_at, since no 32-bit load may appear in a tier module. Returns the bits.
+#must_use
+#inline
+fn _jnt_at(p, i): i64 {
+    return load32(p + 4 * i);
+}
+
+# Sets element i of a `&mut [f32]` at p to x (a caller building a slice: the suites, a consumer). Returns 0.
+fn _jnt_put(p, i, x: f32): i64 {
+    store32(p + 4 * i, load32(&x));
+    return 0;
+}
+
 # √x correctly rounded to binary32: the correctly rounded binary64 square root, narrowed. Double rounding is harmless
 # here because 53 ≥ 2·24 + 2. Mirrors `f32::sqrt`. Returns the bits.
 #must_use
@@ -248,6 +263,19 @@ fn _jnt64_to_usize(x: f64): i64 {
 fn _jnt64_of_int(n): f64 {
     var d: f64 = f64_from(n);
     return d;
+}
+
+# Element i of a `&[f64]`: the binary64 at p + 8·i. The f64 twin of _jnt_at.
+#must_use
+fn _jnt64_at(p, i): f64 {
+    var x: f64 = load64(p + 8 * i);
+    return x;
+}
+
+# Sets element i of a `&mut [f64]` at p to x. The f64 twin of _jnt_put. Returns 0.
+fn _jnt64_put(p, i, x: f64): i64 {
+    store64(p + 8 * i, load64(&x));
+    return 0;
 }
 
 # √x, correctly rounded. Mirrors `f64::sqrt`.

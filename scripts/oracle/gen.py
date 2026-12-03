@@ -2584,6 +2584,153 @@ def memory_rows():
     return m
 
 
+# ── social (M3 part 1) ──
+#
+# social.rs read as text: HierarchyPosition clamps through 1.2.0's `math::clamp01` (NaN to 0, −0 to +0) in its
+# constructor and its validating reader; `contest` compares two rounded products; group_cohesion sums the distances
+# left to right from the −0.0 seed of Rust's float `Sum` (P1), divides by the count `as f32` and then by the maximum,
+# and clamps with Rust's clamp (a NaN passes through). No D11 change: nothing in social.rs panics or depends on order
+# beyond the sum's, which is transcribed.
+
+SOCIAL_ROLES = ["Alpha", "Beta", "Subordinate", "Omega", "Sentinel", "Scout", "Worker", "Queen", "Drone", "Solitary"]
+
+
+class SocialModel:
+    """social.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def dominant(self, v):
+        return 1 if v > self.L("0.7") else 0
+
+    def subordinate(self, v):
+        return 1 if v < self.L("0.3") else 0
+
+    def contest(self, a, b, sa, oa):
+        """`(self.0 * self_aggression) > (opponent.0 * opponent_aggression)`."""
+        return 1 if self.R(a * sa) > self.R(b * oa) else 0
+
+    def cohesion(self, ds, mx):
+        """group_cohesion: 0 for no distances or a maximum ≤ 0; else `(1 − avg / max).clamp(0, 1)`, the average the
+        left-to-right sum from −0.0 over `len() as f32`."""
+        R, L = self.R, self.L
+        if not ds or mx <= 0.0:
+            return 0.0
+        total = -0.0
+        for d in ds:
+            total = R(total + d)
+        avg = R(total / R(float(len(ds))))
+        return rclamp(R(L("1.0") - R(avg / mx)), 0.0, 1.0)
+
+
+def social_rows():
+    """social.rs (M3 part 1), the f32 tier: HierarchyPosition's constructor and predicates over NaN, ±inf, ±0 and the
+    0.3, 0.7 and [0, 1] edges (A); contest over a grid of positions and aggressions (NaN, ±inf, ±0, negatives, past
+    1), draws, and near ties where the two products round together or apart (B); eq and cmp (A); group_cohesion over
+    empty, single, tied and long slices, NaN, ±inf, ±0 and negative distances, sums whose order shows, and maxima at
+    their edges (B); the serde codecs and Debug of SocialRole and HierarchyPosition, the reader clamping (A)."""
+    m = g.Module("social")
+    rng = Rng(0x736F6369)  # "soci"
+    sm = SocialModel(T32)
+    tok, R, L = T32.tok, sm.R, sm.L
+    roles = enum_variants("social", "SocialRole")
+    if roles != SOCIAL_ROLES:
+        raise SystemExit(f"gen: SocialRole's variants changed: {roles}")
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    vals = [R(x) for x in (NAN, from_bits32(0xFFC00001), -INF, -1.0, -0.5, -0.0, 0.0, F32_SUB, 1e-7, 0.5, 1.0, 1.5,
+                           2.0, INF)]
+    vals += nb(L("0.3")) + nb(L("0.7")) + [T32.next_down(1.0), T32.next_up(1.0)]
+    vals += [R(rng.uniform(-0.5, 1.5)) for _ in range(30)]
+    for v in vals:
+        m.row("social::HierarchyPosition::new", "A", [tok(v)], [tok(clamp01(v))])
+        m.row("social::HierarchyPosition::is_dominant", "A", [tok(v)], [g.i(sm.dominant(v))])
+        m.row("social::HierarchyPosition::is_subordinate", "A", [tok(v)], [g.i(sm.subordinate(v))])
+    for a in vals[:22]:
+        for b in vals[:22:3]:
+            m.row("social::HierarchyPosition::eq", "A", [tok(a), tok(b)], [g.i(1 if a == b else 0)])
+            m.row("social::HierarchyPosition::cmp", "A", [tok(a), tok(b)], [g.i(partial_cmp(a, b))])
+
+    # contest: a position grid against itself under an aggression grid, then draws and near ties.
+    pos = [R(x) for x in (0.0, F32_SUB, 0.1, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9, 1.0)]
+    aggr = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.3, 0.5, 0.7, 0.8, 1.0, 2.0, INF)]
+
+    def contest_row(a, b, sa, oa):
+        m.row("social::HierarchyPosition::contest", "B", [tok(a), tok(b), tok(sa), tok(oa)],
+              [g.i(sm.contest(a, b, sa, oa))])
+
+    for i, a in enumerate(pos):
+        for j, b in enumerate(pos):
+            for s, sa in enumerate(aggr):
+                for oa in aggr[(i + j + s) % 4::4]:
+                    contest_row(a, b, sa, oa)
+    for _ in range(200):
+        contest_row(R(rng.unit()), R(rng.unit()), R(rng.uniform(0.0, 1.5)), R(rng.uniform(0.0, 1.5)))
+    for _ in range(150):
+        a, sa, b = R(rng.unit()), R(rng.unit()), R(rng.uniform(0.05, 1.0))
+        oa = R(R(a * sa) / b)
+        for x in nb(oa):
+            contest_row(a, b, sa, x)
+    for a, b, sa, oa in ((0.9, 0.6, 0.8, 0.8), (0.4, 0.6, 1.0, 0.3), (0.9, 0.4, 0.8, 0.8), (0.9, 0.6, 0.8, 0.7)):
+        contest_row(R(a), R(b), R(sa), R(oa))
+
+    # group_cohesion: input 0 is the maximum, the rest the distances.
+    slices = [[], [0.0], [-0.0], [1.0], [50.0], [100.0], [150.0], [NAN], [INF], [-INF], [-1.0], [F32_SUB],
+              [1.0, 2.0, 1.5], [2.0, 3.0, 1.5], [80.0, 90.0, 95.0], [-0.0, -0.0], [0.0, -0.0], [-0.0, 0.0], [5.0] * 7,
+              [INF, -INF], [INF, 1.0], [NAN, 1.0], [1.0, NAN], [16777216.0, 1.0, 1.0], [1.0, 1.0, 16777216.0],
+              [1e30, 1.0, -1e30], [-1e30, 1e30, 1.0], [3e38, 3e38, -3e38], [-3e38, 3e38, 3e38], [0.1] * 10,
+              [0.1] * 100, [i * 0.5 for i in range(100)], [100.0, 0.0], [-50.0, 250.0], [1e-7] * 3]
+    for n in (2, 3, 5, 16, 33, 100, 257, 1000):
+        slices.append([rng.uniform(0.0, 120.0) for _ in range(n)])
+        slices.append([rng.uniform(-10.0, 10.0) for _ in range(n)])
+    maxes = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 1.0, 2.5, 50.0, 100.0, 1e30, INF)]
+    for k, ds in enumerate(slices):
+        ds = [R(x) for x in ds]
+        for mx in (maxes if len(ds) <= 100 else maxes[k % 2::2]):
+            m.row("social::group_cohesion", "B", [tok(mx)] + [tok(x) for x in ds], [tok(sm.cohesion(ds, mx))])
+    for _ in range(60):
+        ds = [R(rng.uniform(0.0, 150.0)) for _ in range(rng.int(1, 12))]
+        mx = R(rng.uniform(1.0, 200.0))
+        m.row("social::group_cohesion", "B", [tok(mx)] + [tok(x) for x in ds], [tok(sm.cohesion(ds, mx))])
+
+    # serde and Debug.
+    for n in roles:
+        m.row("social::SocialRole::to_json", "A", [g.e("SocialRole", n)], [g.s(f'"{n}"')])
+        m.row("social::SocialRole::debug", "A", [g.e("SocialRole", n)], [g.s(n)])
+    rdocs = [f'"{n}"'.encode() for n in roles] + [f'{{"{n}":null}}'.encode() for n in roles]
+    rdocs += [b'"alpha"', b'"ALPHA"', b"0", b'{"Alpha":0}', b'{"Alpha":null,"Beta":null}', b"null", b'["Queen"]',
+              b' "Drone" ', b'"Leader"', b'""']
+    for doc in rdocs:
+        try:
+            k = serde_unit(json_value(doc), roles)
+        except JsonRefused:
+            k = None
+        m.row("social::SocialRole::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else g.e("SocialRole", roles[k])])
+    clamped = sorted({bits32(clamp01(v)) for v in vals})
+    for b in clamped:
+        x = from_bits32(b)
+        m.row("social::HierarchyPosition::to_json", "A", [tok(x)], [g.s(rs.json_float(x, 32))])
+        hv = ("tuple", "HierarchyPosition", [("f32", x)])
+        m.row("social::HierarchyPosition::debug", "A", [tok(x)], [g.s(rs.debug_render(hv, False)),
+                                                                  g.s(rs.debug_render(hv, True))])
+    hdocs = [b"0.85", b"0.5", b"42.0", b"-1.0", b"5.0", b"-3.5", b"1", b"0", b"-0", b"-0.0", b"1e39", b"-1e39",
+             b"1e400", b"0.69999998807907104", b"0.70000001", b" 0.3 ", b"[0.5]", b'"0.5"', b"null", b"",
+             b'{"HierarchyPosition":0.5}', b"NaN", b"true"]
+    for doc in hdocs:
+        x = json_read_float(doc, 32)
+        m.row("social::HierarchyPosition::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if x is None else tok(clamp01(x))])
+    return m
+
+
 # ── bhava's call shapes (the M2 exit) ──
 #
 # bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
@@ -2592,7 +2739,8 @@ def memory_rows():
 # nearest binary32 of their text, Rust's clamp), over the port's M2 models; the harness composes the same calls in
 # tests/bhava_compat.cyr. M2's six: load_from_stress, mood_shift_from_instinct, instinct_layer_score,
 # energy_drain_from_drives, reactivity_from_habituation and actr_seed_from_memory. mood_from_threat_response reads
-# only the enum, which the survival rows pin. M3–M5 add bhava's other shapes.
+# only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), each module's rows appended after
+# the earlier ones so those stay as they are; M4 and M5 add bhava's other shapes.
 
 BHAVA_EMOTIONS = ["Joy", "Arousal", "Dominance", "Trust", "Interest", "Frustration"]
 
@@ -2650,11 +2798,17 @@ def bh_actr_seed(st):
     return rclamp(st[3], bh_l("-1.0"), 1.0), rclamp(st[1], 0.0, 1.0)
 
 
+def bh_dominance(p):
+    """`dominance_from_rank`: `position.value() * 2.0 - 1.0`, the rank in [0, 1] mapped to [−1, 1]."""
+    return f32(f32(p * bh_l("2.0")) - bh_l("1.0"))
+
+
 def bhava_rows():
-    """bhava 2.0.0's call shapes over jantu's M2 types (the M2 exit), the f32 tier: each of the six conversions over its
+    """bhava 2.0.0's call shapes over jantu's types, the f32 tier. The M2 exit's: each of the six conversions over its
     inputs' edges (NaN, ±inf, ±0, past the ranges) and draws, the instinct slices empty, single, tied, with NaN and
     with Rest among the drives (B; actr_seed_from_memory A); and bhava's sessions (T), frame by frame: its tests' and
-    doc examples' runs and 60-Hz game loops, each frame's state with bhava's value of it."""
+    doc examples' runs and 60-Hz game loops, each frame's state with bhava's value of it. M3 part 1's:
+    dominance_from_rank over the positions HierarchyPosition's constructor makes (B)."""
     m = g.Module("bhava")
     rng = Rng(0x62686176)  # "bhav"
     tok, R = T32.tok, T32.rnd
@@ -2743,12 +2897,19 @@ def bhava_rows():
         frames("bhava::session::memory", start, loop,
                lambda st: [g.e("MemoryType", mkinds[st[0]]), tok(st[1]), g.i(st[2]), tok(st[3])], mem_step,
                bh_actr_seed)
+
+    # M3 part 1: dominance_from_rank over the positions HierarchyPosition::new makes, its input already clamped.
+    ranks = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.25, 0.3, 0.5, 0.7, 0.75, 0.9, 1.0, 2.0, INF)]
+    ranks += [T32.next_down(0.5), T32.next_up(0.5), T32.next_down(1.0)] + [R(rng.unit()) for _ in range(40)]
+    for v in ranks:
+        p = clamp01(v)
+        m.row("bhava::compat::dominance_from_rank", "B", [tok(p)], [tok(bh_dominance(p))])
     return m
 
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
-           ("memory", memory_rows), ("bhava", bhava_rows)]
+           ("memory", memory_rows), ("social", social_rows), ("bhava", bhava_rows)]
 
 
 def outputs():
