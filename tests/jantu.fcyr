@@ -7,7 +7,7 @@
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
 # M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory), with a round trip on what they take. The soorat builders' float inputs join at M6.
+# territory, signals), with a round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -46,6 +46,9 @@ include "src/swarm_shared.cyr"
 include "src/swarm.cyr"
 include "src/territory_shared.cyr"
 include "src/territory.cyr"
+include "src/signals_data.cyr"
+include "src/signals_shared.cyr"
+include "src/signals.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -342,6 +345,7 @@ fn fuzz_modules(data, len) {
     fuzz_pack(data, len);
     fuzz_swarm(data, len);
     fuzz_territory(data, len);
+    fuzz_signals(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -767,6 +771,56 @@ fn fuzz_territory(data, len) {
     return 0;
 }
 
+# The input as a SignalModality, a SignalFunction and a Signal (a signal read is in [0, 1] and round-trips; a refusal
+# leaves *out untouched); then detection, cost and response on its first 16 bytes (each in [0, 1] or NaN).
+fn fuzz_signals(data, len) {
+    var tm, vm = jnt_signal_modality_from_json(data, len);
+    if (is_err_result(tm) == 0 && (vm < 0 || vm >= JNT_SIGNAL_MODALITY_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var tf, vf = jnt_signal_function_from_json(data, len);
+    if (is_err_result(tf) == 0 && (vf < 0 || vf >= JNT_SIGNAL_FUNCTION_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_CHEMICAL, JNT_SIGNAL_FUNCTION_BEGGING, f32_from(0.25));
+    var t, v = jnt_signal_from_json(data, len, &sg);
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (is_err_result(t) == 1) {
+        var i0: f32 = sg.intensity;
+        if (v != JNT_ERR_DESERIALIZE || sg.function != JNT_SIGNAL_FUNCTION_BEGGING || i0 != f32_from(0.25)) {
+            _fz_bad = _fz_bad + 1;
+        }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var i: f32 = sg.intensity;
+        var h: f32 = sg.honesty;
+        var ok = 0;
+        if (i >= zero && i <= one && h >= zero && h <= one) { ok = 1; }
+        if (ok == 0) { _fz_bad = _fz_bad + 1; }
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_signal_to_json(sb, &sg);
+        var s2: JntSignal;
+        var t2, v2 = jnt_signal_from_json(_fz_json_out, w, &s2);
+        if (is_err_result(t2) == 1 || memeq(&sg, &s2, sizeof(JntSignal)) == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_signal_debug(sbd, &sg, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var d: f32 = load32(data + 12) & 0xFFFFFFFF;
+        var p: f32 = jnt_detection_probability(a, b, c, d);
+        var co: f32 = jnt_signal_cost(a, b);
+        var r: f32 = jnt_receiver_response(a, b, c);
+        var bad = 0;
+        if (_jnt_is_nan(p) == 0 && (p < zero || p > one)) { bad = 1; }
+        if (_jnt_is_nan(co) == 0 && (co < zero || co > one)) { bad = 1; }
+        if (_jnt_is_nan(r) == 0 && (r < zero || r > one)) { bad = 1; }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -775,7 +829,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 59;
+    var nseeds = 61;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -836,6 +890,8 @@ fn main() {
     store64(seeds + 448, "[[1e39,-0,2],0.5,\"Trail\"]");
     store64(seeds + 456, "{\"position\":[1.0,2.0,3.0],\"strength\":0.8,\"owner_id\":18446744073709551615}");
     store64(seeds + 464, "[[0,0,0],1,9223372036854775808]");
+    store64(seeds + 472, "{\"modality\":\"Acoustic\",\"function\":\"Alarm\",\"intensity\":0.9,\"honesty\":1.0}");
+    store64(seeds + 480, "[\"Electric\",{\"FoodCall\":null},1.5,-0.5]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

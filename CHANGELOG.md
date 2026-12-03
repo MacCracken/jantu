@@ -151,6 +151,14 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   twin passes. `tests/integration.tcyr` gains `territory_lifecycle`. bhava's `mood_from_territorial` joins its call
   shapes, alone and fed `territorial_response`'s answer (75 rows appended to `bhava.tsv`), with its 2 tests and doc
   example in `tests/bhava.tcyr`.
+- **signals** (M3 part 7, `src/signals.cyr` with `src/signals_shared.cyr` and the generated `src/signals_data.cyr`;
+  port-parity.md §20): SignalModality, SignalFunction, Signal (`new`, its honesty a generated literal), `signal_range`
+  (the modality factors, checked against the spec's match), `signal_cost`, `detection_probability` (its sigmoid on the
+  correctly rounded `expf`) and `receiver_response`, in signals.rs's order, with the codecs and Debug of all three
+  types. The D11 change: Signal's reader clamps intensity and honesty to [0, 1] as `new` clamps the intensity (ADR 002
+  row 11). Its 4,270 rows pass at 0 ulp, the exponential's among them. `tests/signals.tcyr` holds signals.rs's 13
+  tests and 7 doc tests (78 assertions), and its f64 twin passes. bhava's `mood_from_signal` joins its call shapes
+  (368 rows appended to `bhava.tsv`), with its 6 tests and doc example in `tests/bhava.tcyr`.
 - **Slices**: `_jnt_at` / `_jnt64_at` read element i of a `&[f32]` / `&[f64]` and `_jnt_put` / `_jnt64_put` set one
   (`src/mathx.cyr`). A tier module reads a slice only through `_jnt_at`, which `gen_f64.py` renames, as no 32-bit load
   may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
@@ -167,8 +175,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `kin`, 3,713; `pack`,
-  2,600; `swarm`, 2,567; `territory`, 1,582; `bhava`, 1,644. The corpus is 135,713 rows, all ok on
-  four targets.
+  2,600; `swarm`, 2,567; `territory`, 1,582; `signals`, 4,270; `bhava`, 2,012. The corpus is 140,351
+  rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

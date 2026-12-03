@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 162 ported; 20 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 182 ported; 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -31,14 +31,14 @@
 | `src/memory.rs` | 14 | 5 | 19 | 0 | 0 | — |
 | `src/migration.rs` | 15 | 6 | 0 | 0 | 0 | 21 (M5) |
 | `src/pack.rs` | 8 | 3 | 11 | 0 | 0 | — |
-| `src/signals.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M3) |
+| `src/signals.rs` | 13 | 7 | 20 | 0 | 0 | — |
 | `src/social.rs` | 8 | 3 | 11 | 0 | 0 | — |
 | `src/stress.rs` | 12 | 4 | 16 | 0 | 0 | — |
 | `src/survival.rs` | 6 | 3 | 9 | 0 | 0 | — |
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **162** | **0** | **0** | |
+| **Total** | **258** | **105** | **182** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -146,6 +146,26 @@
 | `src/pack.rs` `negative_difficulty_does_not_blow_up` | `tests/pack.tcyr` `negative_difficulty_does_not_blow_up` |
 | `src/pack.rs` `serde_roundtrip_hunt_phase` | `tests/pack.tcyr` `serde_roundtrip_hunt_phase` |
 | `src/pack.rs` `success_capped_at_95` | `tests/pack.tcyr` `success_capped_at_95` |
+| `src/signals.rs` `acoustic_travels_farthest` | `tests/signals.tcyr` `acoustic_travels_farthest` |
+| `src/signals.rs` `detection_decreases_with_distance` | `tests/signals.tcyr` `detection_decreases_with_distance` |
+| `src/signals.rs` `dishonest_stranger_weak_response` | `tests/signals.tcyr` `dishonest_stranger_weak_response` |
+| `src/signals.rs` `doc Signal` | `tests/signals.tcyr` `doc_signal` |
+| `src/signals.rs` `doc SignalFunction` | `tests/signals.tcyr` `doc_signal_function` |
+| `src/signals.rs` `doc SignalModality` | `tests/signals.tcyr` `doc_signal_modality` |
+| `src/signals.rs` `doc detection_probability` | `tests/signals.tcyr` `doc_detection_probability` |
+| `src/signals.rs` `doc receiver_response` | `tests/signals.tcyr` `doc_receiver_response` |
+| `src/signals.rs` `doc signal_cost` | `tests/signals.tcyr` `doc_signal_cost` |
+| `src/signals.rs` `doc signal_range` | `tests/signals.tcyr` `doc_signal_range` |
+| `src/signals.rs` `familiar_honest_signal_strong_response` | `tests/signals.tcyr` `familiar_honest_signal_strong_response` |
+| `src/signals.rs` `honest_signals_cost_more` | `tests/signals.tcyr` `honest_signals_cost_more` |
+| `src/signals.rs` `intense_signals_cost_more` | `tests/signals.tcyr` `intense_signals_cost_more` |
+| `src/signals.rs` `irrelevant_signal_low_response` | `tests/signals.tcyr` `irrelevant_signal_low_response` |
+| `src/signals.rs` `louder_signal_farther_range` | `tests/signals.tcyr` `louder_signal_farther_range` |
+| `src/signals.rs` `noise_reduces_detection` | `tests/signals.tcyr` `noise_reduces_detection` |
+| `src/signals.rs` `out_of_range_no_detection` | `tests/signals.tcyr` `out_of_range_no_detection` |
+| `src/signals.rs` `serde_roundtrip_signal` | `tests/signals.tcyr` `serde_roundtrip_signal` |
+| `src/signals.rs` `serde_roundtrip_signal_function` | `tests/signals.tcyr` `serde_roundtrip_signal_function` |
+| `src/signals.rs` `serde_roundtrip_signal_modality` | `tests/signals.tcyr` `serde_roundtrip_signal_modality` |
 | `src/social.rs` `aggression_can_overcome_rank` | `tests/social.tcyr` `aggression_can_overcome_rank` |
 | `src/social.rs` `alpha_is_dominant` | `tests/social.tcyr` `alpha_is_dominant` |
 | `src/social.rs` `contest_higher_wins` | `tests/social.tcyr` `contest_higher_wins` |

@@ -1,0 +1,80 @@
+# signals_shared.cyr — signals.rs's precision-free part, shared by both tiers (ADR 005, as built): SignalModality and
+# SignalFunction, with their JSON codecs and Debug, and Signal's field names. src/signals.cyr (the f32 tier) and its
+# generated f64 twin both use them; scripts/gen_f64.py never transforms this file and keeps its names, so
+# `[lib.dual]` defines them once.
+
+# A signal's channel. Rust: `SignalModality`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntSignalModality {
+    JNT_SIGNAL_MODALITY_ACOUSTIC = 0;
+    JNT_SIGNAL_MODALITY_VISUAL = 1;
+    JNT_SIGNAL_MODALITY_CHEMICAL = 2;
+    JNT_SIGNAL_MODALITY_TACTILE = 3;
+    JNT_SIGNAL_MODALITY_VIBRATIONAL = 4;
+    JNT_SIGNAL_MODALITY_ELECTRIC = 5;
+}
+
+# The number of SignalModality variants: every value is in 0 .. JNT_SIGNAL_MODALITY_COUNT - 1.
+const JNT_SIGNAL_MODALITY_COUNT = 6;
+
+# SignalModality's variants in declaration order, as serde and Debug name them.
+var _JNT_SIGNAL_MODALITY_NAMES = "Acoustic\0Visual\0Chemical\0Tactile\0Vibrational\0Electric\0";
+
+# A signal's purpose. Rust: `SignalFunction`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntSignalFunction {
+    JNT_SIGNAL_FUNCTION_ALARM = 0;
+    JNT_SIGNAL_FUNCTION_MATING_CALL = 1;
+    JNT_SIGNAL_FUNCTION_TERRITORIAL_DISPLAY = 2;
+    JNT_SIGNAL_FUNCTION_BEGGING = 3;
+    JNT_SIGNAL_FUNCTION_CONTACT = 4;
+    JNT_SIGNAL_FUNCTION_SUBMISSION = 5;
+    JNT_SIGNAL_FUNCTION_THREAT = 6;
+    JNT_SIGNAL_FUNCTION_FOOD_CALL = 7;
+}
+
+# The number of SignalFunction variants: every value is in 0 .. JNT_SIGNAL_FUNCTION_COUNT - 1.
+const JNT_SIGNAL_FUNCTION_COUNT = 8;
+
+# SignalFunction's variants in declaration order, as serde and Debug name them.
+var _JNT_SIGNAL_FUNCTION_NAMES =
+"Alarm\0MatingCall\0TerritorialDisplay\0Begging\0Contact\0Submission\0Threat\0FoodCall\0";
+
+# Signal's fields in declaration order, as serde and Debug name them.
+var _JNT_SIGNAL_FIELDS = "modality\0function\0intensity\0honesty\0";
+
+# Appends the modality k as serde_json writes it: its name in quotes (`"Acoustic"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&m)`.
+fn jnt_signal_modality_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT, k);
+}
+
+# Reads a SignalModality document, the n bytes at text (`"Visual"`, or serde's map form `{"Visual":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<SignalModality>(text)`.
+fn jnt_signal_modality_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT);
+}
+
+# Appends the modality k as Rust's derived Debug writes it: its name (`Acoustic`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_signal_modality_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT, k);
+}
+
+# Appends the function k as serde_json writes it: its name in quotes (`"MatingCall"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&f)`.
+fn jnt_signal_function_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_SIGNAL_FUNCTION_NAMES, JNT_SIGNAL_FUNCTION_COUNT, k);
+}
+
+# Reads a SignalFunction document, the n bytes at text (`"Threat"`, or serde's map form `{"Threat":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<SignalFunction>(text)`.
+fn jnt_signal_function_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_SIGNAL_FUNCTION_NAMES, JNT_SIGNAL_FUNCTION_COUNT);
+}
+
+# Appends the function k as Rust's derived Debug writes it: its name (`MatingCall`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_signal_function_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_SIGNAL_FUNCTION_NAMES, JNT_SIGNAL_FUNCTION_COUNT, k);
+}

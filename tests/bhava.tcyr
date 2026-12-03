@@ -2,11 +2,11 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
-# memory, hierarchy positions, contagion, cohesion and territorial responses are transcribed in tests/bhava_compat.cyr,
-# and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own tests and doc examples of those
-# conversions run on the port, as bhava wrote them, to show its calls carry over (port plan §6.2, consumer call shapes).
-# They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them (`# bhava` markers, not `#
-# rust`).
+# memory, hierarchy positions, contagion, cohesion, territorial responses and signals are transcribed in
+# tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own tests and doc
+# examples of those conversions run on the port, as bhava wrote them, to show its calls carry over (port plan §6.2,
+# consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them (`# bhava`
+# markers, not `# rust`).
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -36,6 +36,9 @@ include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
 include "src/territory_shared.cyr"
 include "src/territory.cyr"
+include "src/signals_data.cyr"
+include "src/signals_shared.cyr"
+include "src/signals.cyr"
 include "tests/bhava_compat.cyr"
 
 # Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
@@ -498,6 +501,111 @@ fn doc_mood_from_territorial() {
     return 0;
 }
 
+# An alarm raises arousal.
+# bhava src/compat.rs: alarm_signal_raises_arousal
+fn alarm_signal_raises_arousal() {
+    test_group("bhava: alarm_signal_raises_arousal");
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_ALARM, f32_from(0.9));
+    var md: BhMood;
+    _bh_mood_from_signal(&sg, &md);
+    var ar: f32 = md.arousal;
+    assert(ar > f32_from(0.3), "mood.arousal > 0.3");
+    return 0;
+}
+
+# Another's submission raises the receiver's dominance and trust.
+# bhava src/compat.rs: submission_signal_raises_receiver_dominance
+fn submission_signal_raises_receiver_dominance() {
+    test_group("bhava: submission_signal_raises_receiver_dominance");
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_VISUAL, JNT_SIGNAL_FUNCTION_SUBMISSION, f32_from(0.8));
+    var md: BhMood;
+    _bh_mood_from_signal(&sg, &md);
+    var dm: f32 = md.dominance;
+    var tr: f32 = md.trust;
+    assert(dm > f32_from(0.0), "mood.dominance > 0.0");
+    assert(tr > f32_from(0.0), "mood.trust > 0.0");
+    return 0;
+}
+
+# A threat lowers trust and raises frustration.
+# bhava src/compat.rs: threat_signal_negative_trust
+fn threat_signal_negative_trust() {
+    test_group("bhava: threat_signal_negative_trust");
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_THREAT, f32_from(0.9));
+    var md: BhMood;
+    _bh_mood_from_signal(&sg, &md);
+    var tr: f32 = md.trust;
+    var fr: f32 = md.frustration;
+    assert(tr < f32_from(0.0), "mood.trust < 0.0");
+    assert(fr > f32_from(0.0), "mood.frustration > 0.0");
+    return 0;
+}
+
+# Contact raises trust and joy.
+# bhava src/compat.rs: contact_signal_positive_trust
+fn contact_signal_positive_trust() {
+    test_group("bhava: contact_signal_positive_trust");
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_TACTILE, JNT_SIGNAL_FUNCTION_CONTACT, f32_from(0.7));
+    var md: BhMood;
+    _bh_mood_from_signal(&sg, &md);
+    var tr: f32 = md.trust;
+    var jo: f32 = md.joy;
+    assert(tr > f32_from(0.0), "mood.trust > 0.0");
+    assert(jo > f32_from(0.0), "mood.joy > 0.0");
+    return 0;
+}
+
+# A food call raises joy and interest.
+# bhava src/compat.rs: food_call_positive_mood
+fn food_call_positive_mood() {
+    test_group("bhava: food_call_positive_mood");
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_FOOD_CALL, f32_from(0.8));
+    var md: BhMood;
+    _bh_mood_from_signal(&sg, &md);
+    var jo: f32 = md.joy;
+    var it: f32 = md.interest;
+    assert(jo > f32_from(0.0), "mood.joy > 0.0");
+    assert(it > f32_from(0.0), "mood.interest > 0.0");
+    return 0;
+}
+
+# A dishonest signal moves the mood less.
+# bhava src/compat.rs: dishonest_signal_reduced_effect
+fn dishonest_signal_reduced_effect() {
+    test_group("bhava: dishonest_signal_reduced_effect");
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_ALARM, f32_from(0.9));
+    var honest: BhMood;
+    _bh_mood_from_signal(&sg, &honest);
+    sg.honesty = f32_from(0.1);
+    var dishonest: BhMood;
+    _bh_mood_from_signal(&sg, &dishonest);
+    var ha: f32 = honest.arousal;
+    var da: f32 = dishonest.arousal;
+    assert(ha > da, "honest_mood.arousal > dishonest_mood.arousal");
+    return 0;
+}
+
+# mood_from_signal's doc example.
+# bhava src/compat.rs: doc mood_from_signal
+fn doc_mood_from_signal() {
+    test_group("bhava: the mood_from_signal doc example");
+    var sg: JntSignal;
+    jnt_signal_new(&sg, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_ALARM, f32_from(0.9));
+    var md: BhMood;
+    _bh_mood_from_signal(&sg, &md);
+    var ar: f32 = md.arousal;
+    var tr: f32 = md.trust;
+    assert(ar > f32_from(0.0), "mood.arousal > 0.0");
+    assert(tr < f32_from(0.0), "mood.trust < 0.0");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -536,6 +644,13 @@ fn main() {
     strong_territorial_high_dominance();
     weak_territorial_low_effect();
     doc_mood_from_territorial();
+    alarm_signal_raises_arousal();
+    submission_signal_raises_receiver_dominance();
+    threat_signal_negative_trust();
+    contact_signal_positive_trust();
+    food_call_positive_mood();
+    dishonest_signal_reduced_effect();
+    doc_mood_from_signal();
     return assert_summary();
 }
 

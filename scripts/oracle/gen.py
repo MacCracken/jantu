@@ -337,6 +337,7 @@ MODULE_DATA = {
     "instinct": [("PriorityWeights", "default"), ("Instinct", "new")],
     "habituation": [("HabituationParams", "default"), ("StimulusResponse", "new")],
     "memory": [("MemoryTrace", "new")],
+    "signals": [("Signal", "new")],
 }
 FLOAT_LIT = re.compile(r"-?\d[\d_]*\.\d[\d_]*")
 
@@ -3509,6 +3510,219 @@ def territory_rows():
     return m
 
 
+# ── signals (M3 part 7) ──
+#
+# signals.rs read as text: Signal::new clamps the intensity with Rust's clamp (a NaN passes through) and sets honesty
+# from its literal (generated, src/signals_data.cyr); signal_range is the modality's factor (read from the spec's match
+# arms) times the clamped intensity; signal_cost is `i · i · (0.3 + h · 0.7)`; detection_probability is 0 at or past
+# the range or for a range ≤ 0, else the sigmoid `1 / (1 + exp(−6 · (snr − 0.5)))` of the signal-to-noise ratio
+# (the −6 a negated literal; exp correctly rounded, MPFR), clamped; receiver_response is `h · (0.4 + f · 0.6) · m`,
+# clamped. One D11 change (ADR 002 row 11): Signal's reader clamps intensity and honesty to [0, 1].
+
+SIGNAL_MODALITIES = ["Acoustic", "Visual", "Chemical", "Tactile", "Vibrational", "Electric"]
+SIGNAL_FUNCTIONS = ["Alarm", "MatingCall", "TerritorialDisplay", "Begging", "Contact", "Submission", "Threat", "FoodCall"]
+SIG_FIELDS = ["modality", "function", "intensity", "honesty"]
+
+
+def signals_spec():
+    """{modality: factor text} from signal_range's match, checked against SignalModality's variants."""
+    body = rs.fn_body(rs.module_src("signals"), "signal_range")
+    arms = dict(re.findall(r"SignalModality::(\w+)\s*=>\s*(\d[\d.]*)", body))
+    if sorted(arms) != sorted(SIGNAL_MODALITIES):
+        raise SystemExit(f"gen: signal_range's match changed: {arms}")
+    return arms
+
+
+class SignalsModel:
+    """signals.rs at one precision tier. A signal is (modality, function, intensity, honesty)."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+        self.factors = signals_spec()
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def new(self, mo, fu, i):
+        lits = dict(ctor_literals("signals", "Signal", "new"))
+        return (mo, fu, rclamp(i, 0.0, 1.0), self.L(lits["honesty"]))
+
+    def range(self, mo, i):
+        return self.R(self.L(self.factors[SIGNAL_MODALITIES[mo]]) * rclamp(i, 0.0, 1.0))
+
+    def cost(self, i, h):
+        R, L = self.R, self.L
+        i, h = rclamp(i, 0.0, 1.0), rclamp(h, 0.0, 1.0)
+        return R(R(i * i) * R(L("0.3") + R(h * L("0.7"))))
+
+    def detection(self, si, d, mx, noise):
+        R, L = self.R, self.L
+        if d >= mx or mx <= 0.0:
+            return 0.0
+        si, noise = rclamp(si, 0.0, 1.0), rclamp(noise, 0.0, 1.0)
+        nd = R(d / mx)
+        attenuation = R(R(L("1.0") - nd) * R(L("1.0") - nd))
+        snr = R(R(si * attenuation) / R(noise + L("0.01")))
+        e = self.t.exp(R(-L("6.0") * R(snr - L("0.5"))))
+        return rclamp(R(L("1.0") / R(L("1.0") + e)), 0.0, 1.0)
+
+    def response(self, h, f, m):
+        R, L = self.R, self.L
+        h, f, m = (rclamp(x, 0.0, 1.0) for x in (h, f, m))
+        trust = R(h * R(L("0.4") + R(f * L("0.6"))))
+        return rclamp(R(trust * m), 0.0, 1.0)
+
+
+def signals_rows():
+    """signals.rs (M3 part 7), the f32 tier: Signal::new (A) over every modality and function at intensity edges;
+    signal_range and signal_cost (B) over their inputs' edges (NaN, ±inf, ±0, past [0, 1]) and draws;
+    detection_probability (C, exp) over distances and ranges at their edges, intensity and noise pairs, the sigmoid's
+    middle (snr near 0.5) and draws; receiver_response (B); the serde codecs and Debug of SignalModality,
+    SignalFunction and Signal, the reader clamping (A, ADR 002 row 11)."""
+    m = g.Module("signals")
+    rng = Rng(0x7369676E)  # "sign"
+    sm = SignalsModel(T32)
+    tok, R, L = T32.tok, sm.R, sm.L
+    mods = enum_variants("signals", "SignalModality")
+    funs = enum_variants("signals", "SignalFunction")
+    if mods != SIGNAL_MODALITIES or funs != SIGNAL_FUNCTIONS:
+        raise SystemExit(f"gen: signals' enums changed: {mods} {funs}")
+    if rs.struct_names(rs.module_src("signals"), "Signal") != SIG_FIELDS:
+        raise SystemExit("gen: Signal's fields changed")
+
+    def sig_toks(sg):
+        mo, fu, i, h = sg
+        return [g.e("SignalModality", mods[mo]), g.e("SignalFunction", funs[fu]), tok(i), tok(h)]
+
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.2, 0.5, 0.7, 0.8, 0.9, 1.0, 2.0, INF)]
+    for mo in range(len(mods)):
+        for fu in range(len(funs)):
+            for i in unit[(mo + fu) % 2::2]:
+                m.row("signals::Signal::new", "A", [g.e("SignalModality", mods[mo]), g.e("SignalFunction", funs[fu]),
+                                                    tok(i)], sig_toks(sm.new(mo, fu, i)))
+    for mo in range(len(mods)):
+        for i in unit + [T32.next_down(1.0), R(rng.unit()), R(rng.unit())]:
+            m.row("signals::signal_range", "B", [g.e("SignalModality", mods[mo]), tok(i)], [tok(sm.range(mo, i))])
+    for i in unit:
+        for h in unit:
+            m.row("signals::signal_cost", "B", [tok(i), tok(h)], [tok(sm.cost(i, h))])
+    for _ in range(100):
+        i, h = R(rng.unit()), R(rng.unit())
+        m.row("signals::signal_cost", "B", [tok(i), tok(h)], [tok(sm.cost(i, h))])
+
+    sis = [R(x) for x in (NAN, -1.0, -0.0, 0.0, 0.5, 0.7, 0.8, 1.0, 2.0, INF)]
+    noises = [R(x) for x in (NAN, -1.0, 0.0, 0.05, 0.1, 0.2, 0.8, 1.0, 2.0, INF)]
+    dists = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, 5.0, 30.0, 90.0, 100.0, 101.0, INF)]
+    ranges = [R(x) for x in (NAN, -1.0, -0.0, 0.0, F32_SUB, 1.0, 100.0, 1e30, INF)]
+    pairs = [(sis[i], noises[(i * 3 + k) % len(noises)]) for i in range(len(sis)) for k in range(2)]
+
+    def det_row(si, d, mx, noise):
+        m.row("signals::detection_probability", "C", [tok(si), tok(d), tok(mx), tok(noise)],
+              [tok(sm.detection(si, d, mx, noise))])
+
+    for d in dists:
+        for mx in ranges:
+            for si, noise in pairs:
+                det_row(si, d, mx, noise)
+    for mx in (R(1.0), R(100.0)):
+        for d in nb32(mx) + nb32(R(mx * 0.5)):
+            det_row(R(0.8), d, mx, R(0.1))
+    for _ in range(200):
+        noise = R(rng.uniform(0.0, 0.5))
+        si = R(R(0.5) * R(noise + L("0.01")) * R(rng.uniform(0.8, 1.2)))
+        det_row(si, R(0.0), R(100.0), noise)
+    for _ in range(300):
+        det_row(R(rng.unit()), R(rng.uniform(0.0, 110.0)), R(rng.uniform(1.0, 120.0)), R(rng.unit()))
+    for si, d, mx, noise in ((0.8, 5.0, 100.0, 0.1), (0.8, 90.0, 100.0, 0.1), (0.8, 80.0, 100.0, 0.1),
+                             (0.5, 30.0, 100.0, 0.05), (0.5, 30.0, 100.0, 0.8), (1.0, 101.0, 100.0, 0.0),
+                             (0.7, 30.0, 100.0, 0.2)):
+        det_row(R(si), R(d), R(mx), R(noise))
+
+    def resp_row(h, f, mt):
+        m.row("signals::receiver_response", "B", [tok(h), tok(f), tok(mt)], [tok(sm.response(h, f, mt))])
+
+    for a, h in enumerate(unit):
+        for b, f in enumerate(unit):
+            for mt in unit[(a + b) % 4::4]:
+                resp_row(h, f, mt)
+    for _ in range(200):
+        resp_row(R(rng.unit()), R(rng.unit()), R(rng.unit()))
+    for h, f, mt in ((0.9, 0.8, 0.9), (0.2, 0.1, 0.8), (0.9, 0.9, 0.1), (1.0, 0.9, 0.8), (0.2, 0.0, 0.8)):
+        resp_row(R(h), R(f), R(mt))
+
+    # serde and Debug.
+    for name, values in (("SignalModality", mods), ("SignalFunction", funs)):
+        for n in values:
+            m.row(f"signals::{name}::to_json", "A", [g.e(name, n)], [g.s(f'"{n}"')])
+            m.row(f"signals::{name}::debug", "A", [g.e(name, n)], [g.s(n)])
+        docs = [f'"{n}"'.encode() for n in values] + [f'{{"{n}":null}}'.encode() for n in values]
+        docs += [f'"{values[0].lower()}"'.encode(), b"0", f'{{"{values[1]}":0}}'.encode(), b"null",
+                 f'["{values[2]}"]'.encode(), f' "{values[-1]}" '.encode(), b'"Unknown"', b'""']
+        for doc in docs:
+            try:
+                k = serde_unit(json_value(doc), values)
+            except JsonRefused:
+                k = None
+            m.row(f"signals::{name}::from_json", "A", [g.sb(doc)],
+                  [g.err("Deserialize") if k is None else g.e(name, values[k])])
+
+    def sig_doc(sg):
+        mo, fu, i, h = sg
+        return (f'{{"modality":"{mods[mo]}","function":"{funs[fu]}","intensity":{rs.json_float(i, 32)},'
+                f'"honesty":{rs.json_float(h, 32)}}}')
+
+    def sig_value(sg):
+        mo, fu, i, h = sg
+        return ("struct", "Signal", [("modality", ("unit", mods[mo])), ("function", ("unit", funs[fu])),
+                                     ("intensity", ("f32", i)), ("honesty", ("f32", h))])
+
+    seen = [sm.new(0, 0, L("0.9")), sm.new(3, 4, L("0.7")), (1, 5, L("0.8"), L("0.1")), (2, 7, NAN, -1.0),
+            (4, 6, INF, F32_SUB), (5, 3, -0.0, 2.0)]
+    seen += [(rng.int(0, 5), rng.int(0, 7), R(rng.unit()), R(rng.unit())) for _ in range(14)]
+    docs = []
+    for sg in seen:
+        doc = sig_doc(sg)
+        m.row("signals::Signal::to_json", "A", sig_toks(sg), [g.s(doc)])
+        v = sig_value(sg)
+        m.row("signals::Signal::debug", "A", sig_toks(sg), [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(a == a and not math.isinf(a) for a in sg[2:]):
+            docs.append(doc.encode())
+    docs += [b'{"honesty":1,"intensity":0.5,"function":"Threat","modality":"Visual"}', b'["Chemical","Begging",0.25,0.75]',
+             b'{"modality":"Acoustic","function":"Alarm","intensity":1.5,"honesty":-0.5}',
+             b'{"modality":"Acoustic","function":"Alarm","intensity":-0,"honesty":-0.0}',
+             b'{"modality":"Acoustic","function":"Alarm","intensity":1e39,"honesty":-1e39}',
+             b'{"modality":"Acoustic","function":"Alarm","intensity":1e400,"honesty":1}',
+             b'{"modality":"Acoustic","function":"Alarm","intensity":1.0000000596046448,"honesty":1}',
+             b'{"modality":"acoustic","function":"Alarm","intensity":0.5,"honesty":1}',
+             b'{"modality":"Acoustic","function":"Warning","intensity":0.5,"honesty":1}',
+             b'{"modality":"Acoustic","function":"Alarm","intensity":null,"honesty":1}',
+             b'{"modality":"Acoustic","function":"Alarm","intensity":0.5}',
+             b'{"modality":{"Electric":null},"function":{"FoodCall":null},"intensity":0.5,"honesty":0.5,"x":[1]}',
+             b"{}", b"null", b'"Alarm"']
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), SIG_FIELDS)
+        except JsonRefused:
+            nodes = None
+        out = None
+        if nodes is not None:
+            mo = serde_unit(nodes[0], mods)
+            fu = serde_unit(nodes[1], funs)
+            i = json_node_float(nodes[2], 32)
+            h = json_node_float(nodes[3], 32)
+            if None not in (mo, fu, i, h):
+                out = sig_toks((mo, fu, rclamp(i, 0.0, 1.0), rclamp(h, 0.0, 1.0)))
+        m.row("signals::Signal::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
+    return m
+
+
+def nb32(x):
+    """x and its binary32 neighbours."""
+    return [T32.next_down(x), x, T32.next_up(x)]
+
+
 # ── bhava's call shapes (the M2 exit) ──
 #
 # bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
@@ -3519,7 +3733,8 @@ def territory_rows():
 # energy_drain_from_drives, reactivity_from_habituation and actr_seed_from_memory. mood_from_threat_response reads
 # only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), then mood_from_contagion and
 # trust_from_cohesion (part 2, the latter over social's group_cohesion), then mood_from_territorial (part 6, over
-# territorial_response), each part's rows appended after the earlier ones so those stay as they are; M4 and M5 add bhava's other shapes. A `bhava::flow::` row is bhava's call chain
+# territorial_response) and mood_from_signal (part 7), each part's rows appended after the earlier ones so those stay
+# as they are; M4 and M5 add bhava's other shapes. A `bhava::flow::` row is bhava's call chain
 # through jantu: a jantu result fed to bhava's conversion, as bhava's documentation composes them.
 
 BHAVA_EMOTIONS = ["Joy", "Arousal", "Dominance", "Trust", "Interest", "Frustration"]
@@ -3610,6 +3825,27 @@ def bh_mood_from_territorial(r):
     trust, interest, frustration; a negative one is a negative literal)."""
     rc = rclamp(r, 0.0, 1.0)
     return tuple(f32(bh_l(c) * rc) for c in BH_TERRITORIAL)
+
+
+BH_SIGNAL = {
+    "Alarm": ("-0.3", "0.8", "-0.2", "-0.2", "0.3", "0.1"),
+    "MatingCall": ("0.3", "0.4", None, "0.2", "0.5", "-0.1"),
+    "TerritorialDisplay": ("-0.1", "0.5", "0.4", "-0.3", "0.2", "0.3"),
+    "Submission": ("0.1", "-0.2", "0.5", "0.3", None, "-0.2"),
+    "Threat": ("-0.4", "0.7", "-0.3", "-0.5", "0.1", "0.4"),
+    "Begging": ("-0.1", "0.2", "0.2", "0.1", "0.1", "0.1"),
+    "Contact": ("0.2", "0.1", None, "0.3", "0.2", "-0.1"),
+    "FoodCall": ("0.3", "0.2", None, "0.2", "0.4", "-0.2"),
+}
+
+
+def bh_mood_from_signal(fu, i, h):
+    """`mood_from_signal`: the effective intensity `(intensity · (0.5 + honesty · 0.5)).clamp(0, 1)` times the
+    function's six coefficients (None is bhava's literal `0.0`, not scaled); a function no arm names gives 0.1 of it to
+    arousal and interest."""
+    eff = rclamp(f32(i * f32(bh_l("0.5") + f32(h * bh_l("0.5")))), 0.0, 1.0)
+    coefs = BH_SIGNAL.get(fu, (None, "0.1", None, None, "0.1", None))
+    return tuple(0.0 if c is None else f32(bh_l(c) * eff) for c in coefs)
 
 
 def bh_trust_from_cohesion(c):
@@ -3770,6 +4006,19 @@ def bhava_rows():
         resp = ttm.response(own, intruder, ag)
         m.row("bhava::flow::territorial_mood", "B", [tok(own), tok(intruder), tok(ag)],
               [tok(resp)] + [tok(x) for x in bh_mood_from_territorial(resp)])
+
+    # M3 part 7: mood_from_signal over signals as Signal::new makes them and with their honesty changed (bhava's test).
+    smods, sfuns = SIGNAL_MODALITIES, SIGNAL_FUNCTIONS
+    svals = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.5, 0.7, 0.8, 0.9, 1.0, 2.0, INF)]
+    for fu, name in enumerate(sfuns):
+        for k, i in enumerate(svals):
+            for h in (svals[(k + fu) % 7::7] + [1.0]):
+                ins = [g.e("SignalModality", smods[(fu + k) % len(smods)]), g.e("SignalFunction", name), tok(i), tok(h)]
+                m.row("bhava::compat::mood_from_signal", "B", ins, [tok(x) for x in bh_mood_from_signal(name, i, h)])
+        for _ in range(4):
+            i, h = R(rng.unit()), R(rng.unit())
+            ins = [g.e("SignalModality", smods[rng.int(0, 5)]), g.e("SignalFunction", name), tok(i), tok(h)]
+            m.row("bhava::compat::mood_from_signal", "B", ins, [tok(x) for x in bh_mood_from_signal(name, i, h)])
     return m
 
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
@@ -3777,7 +4026,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
            ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
            ("kin", kin_rows), ("pack", pack_rows), ("swarm", swarm_rows),
-           ("territory", territory_rows), ("bhava", bhava_rows)]
+           ("territory", territory_rows), ("signals", signals_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

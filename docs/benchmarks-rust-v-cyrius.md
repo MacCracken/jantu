@@ -282,3 +282,17 @@ and a division: about 3 ns an element, as `group_cohesion`'s. `quorum_reached` i
 
 **Findings.** Two NaN-dropping max calls, an addition, a division and a multiplication behind a call; Rust inlines
 all of it.
+
+## M3 part 7: signals (2026-12-03)
+
+1.2.0's criterion group `signals`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 3 to 5 (`math/expf` at 25 ns and memory's `reinforce` at 21 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `signals/signal_range` (Acoustic, 0.8) | 1 ns | 9 ns |
+| `signals/detection_probability` (0.7, 30, 100, 0.2) | 6 ns | 72–73 ns |
+
+**Findings.** `signal_range` is a clamp, a branch on the modality and a multiplication. `detection_probability` is
+one correctly rounded `expf` (25 ns), two clamps and a third on the result, two divisions and seven other operations,
+the calls Rust inlines.

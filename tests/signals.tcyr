@@ -1,0 +1,411 @@
+# jantu — src/signals.cyr: Rust 1.2.0's signals tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# signals.rs's thirteen #[test]s and seven doc tests run here as they are written. tests/golden/signals.tsv pins every
+# function against the model at 0 ulp. Beside them: Signal's constructor (a NaN kept) against its reader (the D11
+# clamp, ADR 002 row 11), the modality factors and a modality that is no variant, the cost's clamps, detection at the
+# range and in the sigmoid's middle, the response's clamps, and the codecs and Debug. (Comments here name no
+# precision: the f64 transform rewrites the word in comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/signals_data.cyr"
+include "src/signals_shared.cyr"
+include "src/signals.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C strings a then b (b may be "").
+fn holds2(sb, a, b) {
+    var na = strlen(a);
+    var nb = strlen(b);
+    if (load64(sb + 8) != na + nb) { return 0; }
+    if (memeq(load64(sb), a, na) != 1) { return 0; }
+    return memeq(load64(sb) + na, b, nb);
+}
+
+# |a - b| < EPSILON (2^-23), the Rust tests' bound.
+fn close(a: f32, b: f32): i64 {
+    var eps: f32 = f32_from(0.00000011920928955078125);
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < eps) { return 1; }
+    return 0;
+}
+
+# Sound carries farther than touch.
+# rust src/signals.rs: acoustic_travels_farthest
+fn acoustic_travels_farthest() {
+    test_group("signals: acoustic_travels_farthest");
+    var acoustic: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_ACOUSTIC, f32_from(0.8));
+    var tactile: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_TACTILE, f32_from(0.8));
+    assert(acoustic > tactile, "acoustic > tactile");
+    return 0;
+}
+
+# A louder signal carries farther.
+# rust src/signals.rs: louder_signal_farther_range
+fn louder_signal_farther_range() {
+    test_group("signals: louder_signal_farther_range");
+    var quiet: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_ACOUSTIC, f32_from(0.2));
+    var loud: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_ACOUSTIC, f32_from(0.9));
+    assert(loud > quiet, "loud > quiet");
+    return 0;
+}
+
+# Honest signals cost more.
+# rust src/signals.rs: honest_signals_cost_more
+fn honest_signals_cost_more() {
+    test_group("signals: honest_signals_cost_more");
+    var honest: f32 = jnt_signal_cost(f32_from(0.7), f32_from(1.0));
+    var deceptive: f32 = jnt_signal_cost(f32_from(0.7), f32_from(0.1));
+    assert(honest > deceptive, "honest > deceptive");
+    return 0;
+}
+
+# Intense signals cost more.
+# rust src/signals.rs: intense_signals_cost_more
+fn intense_signals_cost_more() {
+    test_group("signals: intense_signals_cost_more");
+    var soft: f32 = jnt_signal_cost(f32_from(0.2), f32_from(0.8));
+    var loud: f32 = jnt_signal_cost(f32_from(0.9), f32_from(0.8));
+    assert(loud > soft, "loud > soft");
+    return 0;
+}
+
+# Detection falls with distance.
+# rust src/signals.rs: detection_decreases_with_distance
+fn detection_decreases_with_distance() {
+    test_group("signals: detection_decreases_with_distance");
+    var near: f32 = jnt_detection_probability(f32_from(0.8), f32_from(5.0), f32_from(100.0), f32_from(0.1));
+    var far: f32 = jnt_detection_probability(f32_from(0.8), f32_from(80.0), f32_from(100.0), f32_from(0.1));
+    assert(near > far, "close > far");
+    return 0;
+}
+
+# Noise lowers detection.
+# rust src/signals.rs: noise_reduces_detection
+fn noise_reduces_detection() {
+    test_group("signals: noise_reduces_detection");
+    var quiet: f32 = jnt_detection_probability(f32_from(0.5), f32_from(30.0), f32_from(100.0), f32_from(0.05));
+    var noisy: f32 = jnt_detection_probability(f32_from(0.5), f32_from(30.0), f32_from(100.0), f32_from(0.8));
+    assert(quiet > noisy, "quiet > noisy");
+    return 0;
+}
+
+# Out of range: no detection.
+# rust src/signals.rs: out_of_range_no_detection
+fn out_of_range_no_detection() {
+    test_group("signals: out_of_range_no_detection");
+    var p: f32 = jnt_detection_probability(f32_from(1.0), f32_from(101.0), f32_from(100.0), f32_from(0.0));
+    assert(p == f32_from(0.0), "assert_eq!(detection_probability(1.0, 101.0, 100.0, 0.0), 0.0)");
+    return 0;
+}
+
+# An honest signal from a familiar sender draws a strong response.
+# rust src/signals.rs: familiar_honest_signal_strong_response
+fn familiar_honest_signal_strong_response() {
+    test_group("signals: familiar_honest_signal_strong_response");
+    var r: f32 = jnt_receiver_response(f32_from(0.9), f32_from(0.8), f32_from(0.9));
+    assert(r > f32_from(0.5), "should respond strongly");
+    return 0;
+}
+
+# A dishonest stranger's draws a weak one.
+# rust src/signals.rs: dishonest_stranger_weak_response
+fn dishonest_stranger_weak_response() {
+    test_group("signals: dishonest_stranger_weak_response");
+    var r: f32 = jnt_receiver_response(f32_from(0.2), f32_from(0.1), f32_from(0.8));
+    assert(r < f32_from(0.2), "should respond weakly");
+    return 0;
+}
+
+# An irrelevant signal is all but ignored.
+# rust src/signals.rs: irrelevant_signal_low_response
+fn irrelevant_signal_low_response() {
+    test_group("signals: irrelevant_signal_low_response");
+    var r: f32 = jnt_receiver_response(f32_from(0.9), f32_from(0.9), f32_from(0.1));
+    assert(r < f32_from(0.15), "irrelevant signal should be ignored");
+    return 0;
+}
+
+# Every modality, written by serde_json and read back, is the same variant.
+# rust src/signals.rs: serde_roundtrip_signal_modality
+fn serde_roundtrip_signal_modality() {
+    test_group("signals: serde_roundtrip_signal_modality");
+    var k = 0;
+    while (k < JNT_SIGNAL_MODALITY_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_signal_modality_to_json(sb, k);
+        var t, v = jnt_signal_modality_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(m, m2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Every function, written and read back, is the same variant.
+# rust src/signals.rs: serde_roundtrip_signal_function
+fn serde_roundtrip_signal_function() {
+    test_group("signals: serde_roundtrip_signal_function");
+    var k = 0;
+    while (k < JNT_SIGNAL_FUNCTION_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_signal_function_to_json(sb, k);
+        var t, v = jnt_signal_function_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(f, f2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A signal, written and read back, keeps its modality, function and intensity.
+# rust src/signals.rs: serde_roundtrip_signal
+fn serde_roundtrip_signal() {
+    test_group("signals: serde_roundtrip_signal");
+    var s: JntSignal;
+    jnt_signal_new(&s, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_ALARM, f32_from(0.9));
+    var sb = sbuf(512);
+    var n = jnt_signal_to_json(sb, &s);
+    var s2: JntSignal;
+    var t, v = jnt_signal_from_json(load64(sb), n, &s2);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+    assert_eq(s2.modality, s.modality, "assert_eq!(s.modality, s2.modality)");
+    assert_eq(s2.function, s.function, "assert_eq!(s.function, s2.function)");
+    var i: f32 = s.intensity;
+    var i2: f32 = s2.intensity;
+    assert(close(i, i2), "(s.intensity - s2.intensity).abs() < f32::EPSILON");
+    return 0;
+}
+
+# SignalModality's doc example.
+# rust src/signals.rs: doc SignalModality
+fn doc_signal_modality() {
+    test_group("signals: the SignalModality doc example");
+    var modality = JNT_SIGNAL_MODALITY_ACOUSTIC;
+    assert(modality != JNT_SIGNAL_MODALITY_VISUAL, "assert_ne!(modality, SignalModality::Visual)");
+    return 0;
+}
+
+# SignalFunction's doc example.
+# rust src/signals.rs: doc SignalFunction
+fn doc_signal_function() {
+    test_group("signals: the SignalFunction doc example");
+    var func = JNT_SIGNAL_FUNCTION_ALARM;
+    assert(func != JNT_SIGNAL_FUNCTION_MATING_CALL, "assert_ne!(func, SignalFunction::MatingCall)");
+    return 0;
+}
+
+# Signal's doc example.
+# rust src/signals.rs: doc Signal
+fn doc_signal() {
+    test_group("signals: the Signal doc example");
+    var s: JntSignal;
+    jnt_signal_new(&s, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_ALARM, f32_from(0.9));
+    var i: f32 = s.intensity;
+    assert(close(i, f32_from(0.9)), "(signal.intensity - 0.9).abs() < f32::EPSILON");
+    return 0;
+}
+
+# signal_range's doc example.
+# rust src/signals.rs: doc signal_range
+fn doc_signal_range() {
+    test_group("signals: the signal_range doc example");
+    var acoustic: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_ACOUSTIC, f32_from(0.8));
+    var tactile: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_TACTILE, f32_from(0.8));
+    assert(acoustic > tactile, "acoustic > tactile");
+    return 0;
+}
+
+# signal_cost's doc example.
+# rust src/signals.rs: doc signal_cost
+fn doc_signal_cost() {
+    test_group("signals: the signal_cost doc example");
+    var honest: f32 = jnt_signal_cost(f32_from(0.8), f32_from(1.0));
+    var dishonest: f32 = jnt_signal_cost(f32_from(0.8), f32_from(0.0));
+    assert(honest > dishonest, "honest > dishonest");
+    return 0;
+}
+
+# detection_probability's doc example.
+# rust src/signals.rs: doc detection_probability
+fn doc_detection_probability() {
+    test_group("signals: the detection_probability doc example");
+    var near: f32 = jnt_detection_probability(f32_from(0.8), f32_from(5.0), f32_from(100.0), f32_from(0.1));
+    var far: f32 = jnt_detection_probability(f32_from(0.8), f32_from(90.0), f32_from(100.0), f32_from(0.1));
+    assert(near > far, "close > far");
+    return 0;
+}
+
+# receiver_response's doc example.
+# rust src/signals.rs: doc receiver_response
+fn doc_receiver_response() {
+    test_group("signals: the receiver_response doc example");
+    var trusted: f32 = jnt_receiver_response(f32_from(1.0), f32_from(0.9), f32_from(0.8));
+    var stranger: f32 = jnt_receiver_response(f32_from(0.2), f32_from(0.0), f32_from(0.8));
+    assert(trusted > stranger, "trusted > stranger");
+    return 0;
+}
+
+# The constructor clamps with Rust's clamp (a NaN kept) and sets honesty to 1; the reader clamps both numbers (D11).
+fn signal_surface() {
+    test_group("signals: Signal's constructor and reader");
+    var s: JntSignal;
+    jnt_signal_new(&s, JNT_SIGNAL_MODALITY_CHEMICAL, JNT_SIGNAL_FUNCTION_FOOD_CALL, f32_from(1.5));
+    var i: f32 = s.intensity;
+    var h: f32 = s.honesty;
+    assert(i == f32_from(1.0) && h == f32_from(1.0), "1.5 clamps to 1; honesty 1");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    jnt_signal_new(&s, JNT_SIGNAL_MODALITY_CHEMICAL, JNT_SIGNAL_FUNCTION_FOOD_CALL, nan);
+    var ni: f32 = s.intensity;
+    assert_eq(_jnt_is_nan(ni), 1, "new keeps a NaN, as 1.2.0's clamp does");
+    var doc = "{\"modality\":\"Visual\",\"function\":\"Threat\",\"intensity\":1.5,\"honesty\":-0.5}";
+    var t, v = jnt_signal_from_json(doc, strlen(doc), &s);
+    var ri: f32 = s.intensity;
+    var rh: f32 = s.honesty;
+    assert(is_err_result(t) == 0 && ri == f32_from(1.0) && rh == zero, "the reader clamps both");
+    assert(s.modality == JNT_SIGNAL_MODALITY_VISUAL && s.function == JNT_SIGNAL_FUNCTION_THREAT, "and reads the enums");
+    var bad = "{\"modality\":\"Visual\",\"function\":\"Warning\",\"intensity\":0.5,\"honesty\":1}";
+    var t2, v2 = jnt_signal_from_json(bad, strlen(bad), &s);
+    assert_eq(v2, JNT_ERR_DESERIALIZE, "an unknown function: Deserialize");
+    assert_eq(s.function, JNT_SIGNAL_FUNCTION_THREAT, "and the signal untouched");
+    return 0;
+}
+
+# The range's factors, a modality that is no variant (NaN), and the cost's clamps.
+fn range_and_cost() {
+    test_group("signals: range and cost");
+    var one: f32 = f32_from(1.0);
+    var a: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_ACOUSTIC, one);
+    var vi: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_VISUAL, one);
+    var c: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_CHEMICAL, one);
+    var vb: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_VIBRATIONAL, one);
+    var e: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_ELECTRIC, one);
+    var t: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_TACTILE, one);
+    assert(a == one && vi == f32_from(0.8) && c == f32_from(0.6), "acoustic 1, visual 0.8, chemical 0.6");
+    assert(vb == f32_from(0.3) && e == f32_from(0.15) && t == f32_from(0.05), "vibrational, electric, tactile");
+    var over: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_VISUAL, f32_from(3.0));
+    assert(over == f32_from(0.8), "the intensity clamps to 1");
+    var none: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_COUNT, one);
+    assert_eq(_jnt_is_nan(none), 1, "a modality that is no variant: NaN");
+    var full: f32 = jnt_signal_cost(f32_from(2.0), f32_from(2.0));
+    assert(full == one, "intensity and honesty clamp to 1: 1 · 1 · (0.3 + 0.7)");
+    var cheap: f32 = jnt_signal_cost(f32_from(0.5), f32_from(-1.0));
+    var quarter: f32 = f32_from(0.25);
+    var want: f32 = quarter * f32_from(0.3);
+    assert(cheap == want, "a negative honesty clamps to 0: 0.25 · 0.3");
+    return 0;
+}
+
+# Detection: 0 at the range, with a range of 0 or below, and past it; 1/2 where the signal-to-noise ratio is 0.5; a
+# strong close signal near 1; the response's clamps.
+fn detection_and_response() {
+    test_group("signals: detection and response");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var hundred: f32 = f32_from(100.0);
+    var at: f32 = jnt_detection_probability(one, hundred, hundred, zero);
+    assert(at == zero, "at the range: 0");
+    var nr: f32 = jnt_detection_probability(one, zero, zero, zero);
+    assert(nr == zero, "a range of 0: 0");
+    var half: f32 = jnt_detection_probability(f32_from(0.5), zero, hundred, f32_from(0.99));
+    assert(half == f32_from(0.5), "snr 0.5 / (0.99 + 0.01) = 0.5: the sigmoid's middle, e^0 = 1");
+    var strong: f32 = jnt_detection_probability(one, zero, hundred, zero);
+    assert(strong == one, "snr 100: e^-597 is below half an ulp of 1, so 1");
+    var r1: f32 = jnt_receiver_response(f32_from(2.0), f32_from(2.0), f32_from(2.0));
+    assert(r1 == one, "every input clamps to 1: 1 · (0.4 + 0.6) · 1");
+    var r0: f32 = jnt_receiver_response(f32_from(-1.0), one, one);
+    assert(r0 == zero, "a negative honesty clamps to 0");
+    return 0;
+}
+
+# The codecs and Debug: Signal's document and both Debug forms, a short buffer, -1 for an enum that is no variant; the
+# enums by name.
+fn codec_surface() {
+    test_group("signals: the codecs and Debug");
+    var s: JntSignal;
+    jnt_signal_new(&s, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_ALARM, f32_from(0.9));
+    var sb = sbuf(512);
+    jnt_signal_to_json(sb, &s);
+    var doc = "{\"modality\":\"Acoustic\",\"function\":\"Alarm\",\"intensity\":0.9,\"honesty\":1.0}";
+    assert_eq(holds2(sb, doc, ""), 1, "the document");
+    sb = sbuf(512);
+    jnt_signal_debug(sb, &s, 0, 0);
+    var dd = "Signal { modality: Acoustic, function: Alarm, intensity: 0.9, honesty: 1.0 }";
+    assert_eq(holds2(sb, dd, ""), 1, "{:?}");
+    sb = sbuf(512);
+    jnt_signal_debug(sb, &s, 1, 0);
+    var da = "Signal {\n    modality: Acoustic,\n    function: Alarm,\n";
+    assert_eq(holds2(sb, da, "    intensity: 0.9,\n    honesty: 1.0,\n}"), 1, "{:#?}");
+    sb = sbuf(11);
+    assert_eq(jnt_signal_to_json(sb, &s), 72, "the whole length on a short buffer");
+    assert_eq(load64(sb + 8), 11, "cut at the room");
+    assert_eq(load8(&_t_buf + 11), 170, "nothing past it");
+    s.function = JNT_SIGNAL_FUNCTION_COUNT;
+    sb = sbuf(512);
+    assert_eq(jnt_signal_to_json(sb, &s), 0 - 1, "a function that is no variant: -1");
+    assert_eq(jnt_signal_debug(sb, &s, 0, 0), 0 - 1, "for Debug too");
+    assert_eq(load64(sb + 8), 0, "and nothing written");
+    sb = sbuf(512);
+    jnt_signal_function_to_json(sb, JNT_SIGNAL_FUNCTION_TERRITORIAL_DISPLAY);
+    assert_eq(holds2(sb, "\"TerritorialDisplay\"", ""), 1, "SignalFunction's to_json");
+    var t, v = jnt_signal_modality_from_json("{\"Electric\":null}", 17);
+    assert_eq(v, JNT_SIGNAL_MODALITY_ELECTRIC, "SignalModality's map form");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    acoustic_travels_farthest();
+    louder_signal_farther_range();
+    honest_signals_cost_more();
+    intense_signals_cost_more();
+    detection_decreases_with_distance();
+    noise_reduces_detection();
+    out_of_range_no_detection();
+    familiar_honest_signal_strong_response();
+    dishonest_stranger_weak_response();
+    irrelevant_signal_low_response();
+    serde_roundtrip_signal_modality();
+    serde_roundtrip_signal_function();
+    serde_roundtrip_signal();
+    doc_signal_modality();
+    doc_signal_function();
+    doc_signal();
+    doc_signal_range();
+    doc_signal_cost();
+    doc_detection_probability();
+    doc_receiver_response();
+    signal_surface();
+    range_and_cost();
+    detection_and_response();
+    codec_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

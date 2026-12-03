@@ -1,0 +1,199 @@
+# signals.cyr — animal communication: signal range, cost, detection and response (Rust 1.2.0's `signals.rs`), the
+# f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/signals.cyr; SignalModality, SignalFunction and Signal's
+# field names are shared (src/signals_shared.cyr), and `new`'s honesty is generated (src/signals_data.cyr).
+#
+# Each function is transcribed in signals.rs's operation order; detection_probability's sigmoid takes the correctly
+# rounded `expf`. One change from 1.2.0 (ADR 002 row 11, D11): Signal's reader clamps intensity and honesty to [0, 1],
+# where 1.2.0's derived reader took any value; `new` keeps 1.2.0's clamp. The model is scripts/oracle/gen.py's, and
+# tests/golden/signals.tsv pins it.
+
+# A signal emitted: its modality (a JNT_SIGNAL_MODALITY_* value), its function (a JNT_SIGNAL_FUNCTION_* value), its
+# intensity and its honesty, each in [0, 1] as `new` and the reader leave them. Rust: `Signal`.
+struct JntSignal { modality: i64; function: i64; intensity: f32; honesty: f32; }
+
+# ── Signal ──
+
+# Fills *out with a signal of the given modality, function and intensity (clamped to [0, 1] by Rust's clamp, a NaN
+# passing through), fully honest. Returns 0. Rust: `Signal::new`.
+fn jnt_signal_new(out: *JntSignal, modality, function, intensity: f32): i64 {
+    var i: f32 = _jnt_clamp(intensity, f32_from(0.0), f32_from(1.0));
+    var h: f32 = JNT_SIGNAL_NEW_HONESTY;
+    out.modality = modality;
+    out.function = function;
+    out.intensity = i;
+    out.honesty = h;
+    return 0;
+}
+
+# Appends the signal as serde_json writes it: `{"modality":"Acoustic","function":"Alarm","intensity":0.9,
+# "honesty":1.0}`. Returns its length; -1, writing nothing, when its modality or function is no variant. Rust:
+# `serde_json::to_string(&s)`.
+fn jnt_signal_to_json(sb, p: *JntSignal): i64 {
+    if (p.modality < 0 || p.modality >= JNT_SIGNAL_MODALITY_COUNT) { return 0 - 1; }
+    if (p.function < 0 || p.function >= JNT_SIGNAL_FUNCTION_COUNT) { return 0 - 1; }
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "modality", 1);
+    w = w + jnt_signal_modality_to_json(sb, p.modality);
+    w = w + _jnt_jw_key(sb, "function", 0);
+    w = w + jnt_signal_function_to_json(sb, p.function);
+    w = w + _jnt_jw_key(sb, "intensity", 0);
+    var i: f32 = p.intensity;
+    w = w + _jnt_jw_num(sb, i);
+    w = w + _jnt_jw_key(sb, "honesty", 0);
+    var h: f32 = p.honesty;
+    w = w + _jnt_jw_num(sb, h);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a signal from the node v of the open document doc by serde's derive rules, then clamps its intensity and
+# honesty to [0, 1] (D11, ADR 002 row 11). 1 with *out set, or 0 with *out untouched. Every field is read before any is
+# stored.
+#must_use
+fn _jnt_signal_read(doc, v, out: *JntSignal): i64 {
+    var slots[32];
+    if (_jnt_jr_struct(v, _JNT_SIGNAL_FIELDS, 4, &slots) == 0) { return 0; }
+    var mo[8];
+    if (_jnt_jr_unit(load64(&slots), _JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT, &mo) == 0) { return 0; }
+    var fu[8];
+    if (_jnt_jr_unit(load64(&slots + 8), _JNT_SIGNAL_FUNCTION_NAMES, JNT_SIGNAL_FUNCTION_COUNT, &fu) == 0) { return 0; }
+    var i: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 16), &i) == 0) { return 0; }
+    var h: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 24), &h) == 0) { return 0; }
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var ic: f32 = _jnt_clamp(i, zero, one);
+    var hc: f32 = _jnt_clamp(h, zero, one);
+    out.modality = load64(&mo);
+    out.function = load64(&fu);
+    out.intensity = ic;
+    out.honesty = hc;
+    return 1;
+}
+
+# Reads a Signal document, the n bytes at text, as serde's derive reads one (an object of its four fields, in any order,
+# unknown fields skipped, or an array of four), then clamps intensity and honesty to [0, 1] (`1.5` reads as 1; D11).
+# Ok(0) with *out filled; Err(JNT_ERR_DESERIALIZE) for a document serde refuses, Err(JNT_ERR_OUT_OF_MEMORY) when its
+# tree can't be had, *out untouched. Rust: `serde_json::from_slice::<Signal>(text)`.
+fn jnt_signal_from_json(text, n, out: *JntSignal): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE && _jnt_signal_read(&doc, _jnt_json_root(&doc), out) == 0) { e = JNT_ERR_DESERIALIZE; }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the signal as Rust's derived Debug writes it at depth: `Signal { modality: Acoustic, function: Alarm,
+# intensity: 0.9, honesty: 1.0 }`, or with alt 1 one field a line. Returns its length; -1, writing nothing, when its
+# modality or function is no variant.
+fn jnt_signal_debug(sb, p: *JntSignal, alt, depth): i64 {
+    if (p.modality < 0 || p.modality >= JNT_SIGNAL_MODALITY_COUNT) { return 0 - 1; }
+    if (p.function < 0 || p.function >= JNT_SIGNAL_FUNCTION_COUNT) { return 0 - 1; }
+    var w = _jnt_dbg_text(sb, "Signal");
+    w = w + _jnt_dbg_field(sb, alt, depth, "modality", 1);
+    w = w + jnt_signal_modality_debug(sb, p.modality);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "function", 0);
+    w = w + jnt_signal_function_debug(sb, p.function);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "intensity", 0);
+    var i: f32 = p.intensity;
+    w = w + _jnt_dbg_num(sb, i);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "honesty", 0);
+    var h: f32 = p.honesty;
+    w = w + _jnt_dbg_num(sb, h);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 4);
+}
+
+# ── range, cost, detection and response ──
+
+# A signal's range, as a multiple of the base detection distance: the modality's factor (acoustic 1, visual 0.8,
+# chemical 0.6, vibrational 0.3, electric 0.15, tactile 0.05) times the intensity clamped to [0, 1]; NaN for a modality
+# that is no variant. Returns the bits. Rust: `signal_range`.
+#must_use
+fn jnt_signal_range(modality, intensity: f32): i64 {  # f32
+    var i: f32 = _jnt_clamp(intensity, f32_from(0.0), f32_from(1.0));
+    var factor: f32 = f32_from(0.0);
+    if (modality == JNT_SIGNAL_MODALITY_ACOUSTIC) {
+        factor = f32_from(1.0);
+    } elif (modality == JNT_SIGNAL_MODALITY_VISUAL) {
+        factor = f32_from(0.8);
+    } elif (modality == JNT_SIGNAL_MODALITY_CHEMICAL) {
+        factor = f32_from(0.6);
+    } elif (modality == JNT_SIGNAL_MODALITY_TACTILE) {
+        factor = f32_from(0.05);
+    } elif (modality == JNT_SIGNAL_MODALITY_VIBRATIONAL) {
+        factor = f32_from(0.3);
+    } elif (modality == JNT_SIGNAL_MODALITY_ELECTRIC) {
+        factor = f32_from(0.15);
+    } else {
+        var zero: f32 = f32_from(0.0);
+        var nan: f32 = zero / zero;
+        return nan;
+    }
+    var r: f32 = factor * i;
+    return r;
+}
+
+# The energy a signal costs: intensity² times (0.3 + honesty · 0.7), both clamped to [0, 1] (the handicap principle:
+# honest, intense signals cost most). Returns the bits. Rust: `signal_cost`.
+#must_use
+fn jnt_signal_cost(intensity: f32, honesty: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var i: f32 = _jnt_clamp(intensity, zero, one);
+    var h: f32 = _jnt_clamp(honesty, zero, one);
+    var ii: f32 = i * i;
+    var hh: f32 = h * f32_from(0.7);
+    var share: f32 = f32_from(0.3) + hh;
+    var r: f32 = ii * share;
+    return r;
+}
+
+# The receiver's chance of detecting a signal: 0 at or past max_range or for a max_range ≤ 0; else the sigmoid
+# 1 / (1 + e^(−6·(snr − 0.5))) of the signal-to-noise ratio, the intensity (clamped) times the quadratic attenuation
+# (1 − distance/max_range)² over the noise (clamped) plus 0.01, clamped to [0, 1]. Returns the bits. Rust:
+# `detection_probability`.
+#must_use
+fn jnt_detection_probability(signal_intensity: f32, distance: f32, max_range: f32, noise_level: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (distance >= max_range || max_range <= zero) { return zero; }
+    var intensity: f32 = _jnt_clamp(signal_intensity, zero, one);
+    var noise: f32 = _jnt_clamp(noise_level, zero, one);
+    var normalized: f32 = distance / max_range;
+    var near: f32 = one - normalized;
+    var attenuation: f32 = near * near;
+    var strength: f32 = intensity * attenuation;
+    var floor: f32 = noise + f32_from(0.01);
+    var snr: f32 = strength / floor;
+    var six: f32 = f32_from(6.0);
+    var neg_six: f32 = -six;
+    var over: f32 = snr - f32_from(0.5);
+    var k: f32 = neg_six * over;
+    var e: f32 = _jnt_cr_expf(k);
+    var den: f32 = one + e;
+    var sigmoid: f32 = one / den;
+    var r: f32 = _jnt_clamp(sigmoid, zero, one);
+    return r;
+}
+
+# The receiver's response to a detected signal: its trust, honesty · (0.4 + familiarity · 0.6), times the signal's
+# relevance to its state, each input and the result clamped to [0, 1]. Returns the bits. Rust: `receiver_response`.
+#must_use
+fn jnt_receiver_response(signal_honesty: f32, familiarity_with_sender: f32, receiver_state_match: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var honesty: f32 = _jnt_clamp(signal_honesty, zero, one);
+    var familiarity: f32 = _jnt_clamp(familiarity_with_sender, zero, one);
+    var relevance: f32 = _jnt_clamp(receiver_state_match, zero, one);
+    var ff: f32 = familiarity * f32_from(0.6);
+    var weight: f32 = f32_from(0.4) + ff;
+    var trust: f32 = honesty * weight;
+    var t: f32 = trust * relevance;
+    var r: f32 = _jnt_clamp(t, zero, one);
+    return r;
+}

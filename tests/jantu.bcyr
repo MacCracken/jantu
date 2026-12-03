@@ -46,6 +46,9 @@ include "src/swarm_shared.cyr"
 include "src/swarm.cyr"
 include "src/territory_shared.cyr"
 include "src/territory.cyr"
+include "src/signals_data.cyr"
+include "src/signals_shared.cyr"
+include "src/signals.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -677,6 +680,48 @@ fn bench_territory(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `signals` (rust-old/benches/benchmarks.rs `bench_signals`), the same bodies:
+# signal_range(Acoustic, 0.8); detection_probability(0.7, 30, 100, 0.2). A million calls each, in batches of 1,000.
+# Returns 0.
+fn bench_signals(): i64 {
+    var i: f32 = f32_from(0.8);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("signals/signal_range");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var j = 0;
+        while (j < 1000) {
+            var r: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_ACOUSTIC, i);
+            acc = acc + r;
+            j = j + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var si: f32 = f32_from(0.7);
+    var d: f32 = f32_from(30.0);
+    var mx: f32 = f32_from(100.0);
+    var noise: f32 = f32_from(0.2);
+    var c = bench_new("signals/detection_probability");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var m = 0;
+        while (m < 1000) {
+            var p: f32 = jnt_detection_probability(si, d, mx, noise);
+            acc = acc + p;
+            m = m + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    if (acc < f32_from(0.0)) { println("bench: a signals answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -872,6 +917,7 @@ fn main(): i64 {
     bench_pack();
     bench_swarm();
     bench_territory();
+    bench_signals();
     return 0;
 }
 

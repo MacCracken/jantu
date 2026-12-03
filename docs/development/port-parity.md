@@ -1016,3 +1016,55 @@ or overflowing owner and a two-number position refused, the mark untouched). `te
 `territory_lifecycle`: twenty decays of 0.05 leave a fresh mark inactive. The fuzz harness reads every input as a
 TerritoryMark (a mark with finite numbers round-trips bit for bit), and runs decay (never negative nor NaN) and the
 response on its bits.
+
+## 20. signals (M3 part 7, 2026-12-03)
+
+`src/signals.cyr`, the f32 tier, with `src/signals_shared.cyr` (SignalModality and SignalFunction, their codecs and
+Debug, and Signal's field names) and the generated `src/signals_data.cyr` (`Signal::new`'s honesty, 1.0, in both
+tiers). Its f64 twin and suite are generated, and the suite passes.
+
+**Transcribed in signals.rs's order.** `Signal::new` clamps the intensity with Rust's clamp (a NaN passes through)
+and sets the honesty from its literal. `signal_range` is the modality's factor times the clamped intensity; gen.py
+reads the six factors from the spec's match arms and checks them against SignalModality's variants, and the port
+answers NaN for a modality that is no variant (1.2.0's match is exhaustive, so it has no such case). `signal_cost` is
+`i · i · (0.3 + h · 0.7)`, both clamped. `detection_probability` is 0 when `distance >= max_range || max_range <= 0`
+(a NaN on either side passes that test), else the sigmoid `1 / (1 + exp(−6 · (snr − 0.5)))` of the signal-to-noise
+ratio `intensity · (1 − d/max)² / (noise + 0.01)`, on the correctly rounded `expf` (the −6 a negated literal),
+clamped. `receiver_response` is `h · (0.4 + f · 0.6) · m`, every input and the result clamped.
+
+**The D11 change: the reader clamps** (ADR 002 row 11, as built). 1.2.0's derived reader took any intensity and
+honesty; the port's reads all four fields, then clamps both numbers to [0, 1], so `"intensity":1.5,"honesty":-0.5`
+reads as 1 and 0, and `1e39` as 1. A refused document (an unknown variant, a missing field) leaves the signal
+untouched.
+
+| Rows (`tests/golden/signals.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `Signal::new`: every modality × function at half of 14 intensities (NaN, ±inf, −1, ±0, the smallest subnormal, 0.2 to 2) | A | 336 |
+| `signal_range`: every modality × 17 intensities | B | 102 |
+| `signal_cost`: 14 × 14 intensities and honesties; 100 drawn | B | 296 |
+| `detection_probability`: 11 distances × 9 ranges (NaN, ±inf, ±0, −1, the smallest subnormal, 1 to 10³⁰) × 20 intensity and noise pairs; a distance at and beside the range and its half; 200 rows at the sigmoid's middle (snr near 0.5 at distance 0); 300 drawn; the tests' | C | 2,499 |
+| `receiver_response`: 14 × 14 × a quarter of 14 values; 200 drawn; the tests' | B | 892 |
+| the codecs and Debug of SignalModality, SignalFunction and Signal | A | 6 + 20 + 6; 8 + 24 + 8; 20 + 33 + 20 |
+
+Every row passes at 0 ulp on the four targets, the exponential's against MPFR.
+
+**bhava's `mood_from_signal`.** bhava's last shape over M3's types: the effective intensity
+`(intensity · (0.5 + honesty · 0.5)).clamp(0, 1)` times one of eight coefficient sets, one per SignalFunction. Where
+bhava writes a bare `0.0` (MatingCall's, Contact's and FoodCall's dominance, Submission's interest) the field is +0,
+not scaled, so it stays +0 for a NaN intensity; `tests/bhava_compat.cyr` writes those fields after scaling. Its 368 rows
+cover signals as `new` makes them and with their honesty changed, as bhava's dishonest-signal test does; they are
+appended to `bhava.tsv` (2,012), the earlier 1,644 unchanged. bhava's six tests and doc example run in
+`tests/bhava.tcyr`.
+
+**Tests.** `tests/signals.tcyr` has 78 assertions: signals.rs's thirteen tests and seven doc tests as written, `new`
+clamping 1.5 and keeping a NaN against the reader clamping both numbers, the six factors, the intensity's clamp and a
+modality that is no variant, the cost's clamps, detection at the range, with a range of 0, exactly 1/2 at the
+sigmoid's middle (intensity 0.5 over noise 0.99 + 0.01, which is 1 at both precisions) and exactly 1 for a strong
+close signal, the response's clamps, and the codecs (the document, both Debug forms, a short buffer, a function that
+is no variant). The fuzz harness reads every input as the three types (a signal read is in [0, 1] and round-trips
+bit for bit) and runs detection, cost and response on its first 16 bytes (each in [0, 1] or NaN).
+
+**M3's modules are complete:** social, contagion, kin, pack, swarm, territory and signals, all 89 of their Rust tests,
+14 of 14 benches, and four of the six integration tests (with M2's, five; the last needs lifecycle, at M4); bhava's
+shapes over M3's types (hierarchy, contagion, cohesion, territory, signals) add 692 rows. The M3 exit's reference
+scenarios follow.

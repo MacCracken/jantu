@@ -58,6 +58,9 @@
 # - `territory` rows (M3 part 6): src/territory.cyr, the f32 tier: TerritoryMark's decay one step at a time and in
 #   sessions (class T), its activity, territorial_response, and TerritoryMark's codec and Debug (its u64 owner an `i:`
 #   token holding the word);
+# - `signals` rows (M3 part 7): src/signals.cyr, the f32 tier: Signal's constructor, signal_range, signal_cost,
+#   detection_probability (class C, its `expf` at 0 ulp), receiver_response, and the codecs and Debug of
+#   SignalModality, SignalFunction and Signal (its reader clamping, ADR 002 row 11);
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -100,6 +103,9 @@ include "src/swarm_shared.cyr"
 include "src/swarm.cyr"
 include "src/territory_shared.cyr"
 include "src/territory.cyr"
+include "src/signals_data.cyr"
+include "src/signals_shared.cyr"
+include "src/signals.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -1683,6 +1689,100 @@ fn _par_territory(fp, fl): i64 {
     return 0;
 }
 
+# ── signals rows ────────────────────────────────────────────────────────────────────
+
+# Fills *p from the inputs k … k + 3: `e:` the modality and function, `g:` the intensity and honesty. 1, or -1.
+fn _par_sig_in(p: *JntSignal, k): i64 {
+    var mo = _par_variant_in(k, _JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT);
+    var fu = _par_variant_in(k + 1, _JNT_SIGNAL_FUNCTION_NAMES, JNT_SIGNAL_FUNCTION_COUNT);
+    if (mo < 0 || fu < 0) { return 0 - 1; }
+    var i: f32 = _par_in(k + 2);
+    var h: f32 = _par_in(k + 3);
+    p.modality = mo;
+    p.function = fu;
+    p.intensity = i;
+    p.honesty = h;
+    return 1;
+}
+
+# Appends the signal's modality, function, intensity and honesty. 1, or -1.
+fn _par_got_sig(p: *JntSignal): i64 {
+    var mn = _jnt_name_at(_JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT, p.modality);
+    var fnm = _jnt_name_at(_JNT_SIGNAL_FUNCTION_NAMES, JNT_SIGNAL_FUNCTION_COUNT, p.function);
+    if (mn == 0 || fnm == 0) { return 0 - 1; }
+    _par_got_e(_par_variant_tok_of("SignalModality.", mn));
+    _par_got_e(_par_variant_tok_of("SignalFunction.", fnm));
+    var i: f32 = p.intensity;
+    var h: f32 = p.honesty;
+    _par_got_g(load32(&i));
+    _par_got_g(load32(&h));
+    return 1;
+}
+
+# One `signals` row (src/signals.cyr and src/signals_shared.cyr).
+fn _par_signals(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var sg: JntSignal;
+    if (_par_eq(fp, fl, "signals::Signal::new") == 1) {
+        var mo = _par_variant_in(0, _JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT);
+        var fu = _par_variant_in(1, _JNT_SIGNAL_FUNCTION_NAMES, JNT_SIGNAL_FUNCTION_COUNT);
+        if (mo < 0 || fu < 0) { return 0 - 1; }
+        var i0: f32 = _par_in(2);
+        jnt_signal_new(&sg, mo, fu, i0);
+        return _par_got_sig(&sg);
+    }
+    if (_par_eq(fp, fl, "signals::signal_range") == 1) {
+        var m2 = _par_variant_in(0, _JNT_SIGNAL_MODALITY_NAMES, JNT_SIGNAL_MODALITY_COUNT);
+        if (m2 < 0) { return 0 - 1; }
+        var i1: f32 = _par_in(1);
+        _par_got_g(jnt_signal_range(m2, i1));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "signals::signal_cost") == 1) {
+        var ci: f32 = _par_in(0);
+        var ch: f32 = _par_in(1);
+        _par_got_g(jnt_signal_cost(ci, ch));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "signals::detection_probability") == 1) {
+        var a: f32 = _par_in(0);
+        var b: f32 = _par_in(1);
+        var c: f32 = _par_in(2);
+        var d: f32 = _par_in(3);
+        _par_got_g(jnt_detection_probability(a, b, c, d));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "signals::receiver_response") == 1) {
+        var x: f32 = _par_in(0);
+        var y: f32 = _par_in(1);
+        var z: f32 = _par_in(2);
+        _par_got_g(jnt_receiver_response(x, y, z));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "signals::Signal::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_signal_from_json(np, load64(&lw), &sg);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        return _par_got_sig(&sg);
+    }
+    var r = _par_unit_enum(fp, fl, "signals::SignalModality::", "SignalModality.", _JNT_SIGNAL_MODALITY_NAMES,
+      JNT_SIGNAL_MODALITY_COUNT, &jnt_signal_modality_to_json, &jnt_signal_modality_debug,
+      &jnt_signal_modality_from_json);
+    if (r != 0) { return r; }
+    r = _par_unit_enum(fp, fl, "signals::SignalFunction::", "SignalFunction.", _JNT_SIGNAL_FUNCTION_NAMES,
+      JNT_SIGNAL_FUNCTION_COUNT, &jnt_signal_function_to_json, &jnt_signal_function_debug,
+      &jnt_signal_function_from_json);
+    if (r != 0) { return r; }
+    if (_par_sig_in(&sg, 0) != 1) { return 0 - 1; }
+    if (_par_eq(fp, fl, "signals::Signal::to_json") == 1) { return _par_text(sb, jnt_signal_to_json(sb, &sg)); }
+    if (_par_eq(fp, fl, "signals::Signal::debug") == 1) { return _par_debug_both(&jnt_signal_debug, &sg); }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -1721,6 +1821,13 @@ fn _par_bhava(fp, fl): i64 {
         var md: BhMood;
         _bh_mood_from_contagion(cs, mg, &md);
         return _par_got_mood(&md);
+    }
+    if (_par_eq(fp, fl, "bhava::compat::mood_from_signal") == 1) {
+        var sgl: JntSignal;
+        if (_par_sig_in(&sgl, 0) != 1) { return 0 - 1; }
+        var ms: BhMood;
+        _bh_mood_from_signal(&sgl, &ms);
+        return _par_got_mood(&ms);
     }
     if (_par_eq(fp, fl, "bhava::compat::mood_from_territorial") == 1) {
         var tr: f32 = _par_in(0);
@@ -1902,6 +2009,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "pack") == 1) { return _par_pack(fp, fl); }
     if (_par_eq(mp, ml, "swarm") == 1) { return _par_swarm(fp, fl); }
     if (_par_eq(mp, ml, "territory") == 1) { return _par_territory(fp, fl); }
+    if (_par_eq(mp, ml, "signals") == 1) { return _par_signals(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -1987,6 +2095,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "memory::MemoryTrace::forget") == 1) { return 0; }
     if (_par_eq(fp, fl, "memory::social_recognition") == 1) { return 0; }
     if (_par_eq(fp, fl, "pack::hunt_success_probability") == 1) { return 0; }
+    if (_par_eq(fp, fl, "signals::detection_probability") == 1) { return 0; }
     return 0 - 1;
 }
 

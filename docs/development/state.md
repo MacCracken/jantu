@@ -34,8 +34,28 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 part 4: pack (HuntPhase, hunt success, `food_share`) | done 2026-12-03 |
 | M3 part 5: swarm (SwarmBehavior, Pheromone, path selection, quorum) | done 2026-12-03 |
 | M3 part 6: territory (TerritoryMark with its u64 owner id, `territorial_response`), bhava's territory shape | done 2026-12-03 |
-| M3 part 7: signals (SignalModality, SignalFunction, Signal, range, cost, detection, response), bhava's signal shape | next |
+| M3 part 7: signals (SignalModality, SignalFunction, Signal, range, cost, detection, response), bhava's signal shape | done 2026-12-03 |
+| M3 exit: the reference scenarios (Hamilton's rule, emotional contagion, quorum sensing) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 part 7, 2026-12-03** (port-parity.md §20, ADR 002 row 11 as built):
+- **`src/signals.cyr`** (the f32 tier), **`src/signals_shared.cyr`** (SignalModality and SignalFunction, their codecs
+  and Debug, Signal's field names) and the generated **`src/signals_data.cyr`** (`new`'s honesty): Signal's `new`,
+  `signal_range` (its six factors, which gen.py reads from the spec's match), `signal_cost`, `detection_probability`
+  (the sigmoid on the correctly rounded `expf`) and `receiver_response`, in signals.rs's order.
+- **The D11 change:** Signal's reader clamps intensity and honesty to [0, 1] (row 11); `new` keeps 1.2.0's clamp, a
+  NaN passing through. `signal_range` answers NaN for a modality that is no variant (1.2.0's match has no such case).
+- **Rows:** `signals` has 4,270, all at 0 ulp: `detection_probability` 2,499 (C, against MPFR's `expf`; the sigmoid's
+  middle among them), `receiver_response` 892, `signal_cost` 296, `signal_range` 102 (B), `new` 336 (A), the codecs and
+  Debug. bhava's `mood_from_signal` adds 368 rows over signals as `new` makes them and with their honesty changed
+  (`bhava.tsv` 2,012, its earlier rows unchanged). The corpus is 140,351 rows on four targets.
+- **Tests:** `tests/signals.tcyr`, 78 assertions: signals.rs's thirteen tests and seven doc tests, the constructor
+  against the reader, the six factors, the clamps, detection at the range and exactly 1/2 at the sigmoid's middle, and
+  the codecs; its f64 twin passes. `tests/bhava.tcyr` gains bhava's 6 signal tests and doc example (64 assertions). The
+  fuzz harness reads every input as the three types and runs detection, cost and response on its bits.
+- **Bookkeeping:** signals has 31 of 31 items; the ledger has 182 of 363 tests ported, all 89 of M3's among them.
+- **Bench** (load 3–5): `signal_range` 9 ns (Rust 1), `detection_probability` 72–73 ns (Rust 6; `expf` 25 ns).
+- **Gates:** `scripts/gates.sh` exits 0 in 425 s; coverage 265 of 268 functions (98%).
 
 **M3 part 6, 2026-12-03** (port-parity.md §19):
 - **`src/territory.cyr`** (the f32 tier) and **`src/territory_shared.cyr`** (TerritoryMark's field names):
@@ -494,6 +514,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M3 part 7: `signals` (SignalModality, SignalFunction, Signal with its D11 clamp on read, `signal_range`,
-`signal_cost`, `detection_probability` with its `expf` sigmoid, `receiver_response`), with bhava's `mood_from_signal`.
-Then the M3 exit: the reference scenarios (Hamilton's rule, emotional contagion after Hatfield, quorum sensing).
+The M3 exit: the reference scenarios port plan §6.2 lists for M3's modules, as class T rows and suite tests in both
+tiers: Hamilton's rule (Hamilton 1964) over relatedness and cost, emotional contagion after Hatfield et al. (1993)
+spreading through a group, and quorum sensing. Then M4 (ecology and life history).

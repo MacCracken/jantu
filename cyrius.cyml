@@ -68,4 +68,7 @@ modules = [
     "src/swarm.cyr",
     "src/territory_shared.cyr",
     "src/territory.cyr",
+    "src/signals_data.cyr",
+    "src/signals_shared.cyr",
+    "src/signals.cyr",
 ]

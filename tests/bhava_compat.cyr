@@ -1,13 +1,13 @@
 # bhava_compat.cyr — bhava 2.0.0's calls into jantu's types, transcribed for the tests (not part of jantu)
 #
 # bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation, memory,
-# hierarchy positions, contagion pressure, group cohesion and territorial responses into its mood model. Port plan §2
-# item 10 and §6.2 pin those call shapes, as rasayan pinned sharira's: these are bhava's functions over jantu's Cyrius
-# API, in bhava's operation order, for tests/parity.tcyr (the `bhava` rows, whose model is gen.py's bhava section) and
-# tests/bhava.tcyr (bhava's own tests and doc examples of them). A Rust tuple return is two functions here.
+# hierarchy positions, contagion pressure, group cohesion, territorial responses and signals into its mood model. Port
+# plan §2 item 10 and §6.2 pin those call shapes, as rasayan pinned sharira's: these are bhava's functions over jantu's
+# Cyrius API, in bhava's operation order, for tests/parity.tcyr (the `bhava` rows, whose model is gen.py's bhava
+# section) and tests/bhava.tcyr (bhava's own tests and doc examples of them). A Rust tuple return is two functions here.
 # mood_from_threat_response reads only the enum, which the survival rows pin. M3 part 1 adds dominance_from_rank, part 2
-# mood_from_contagion and trust_from_cohesion, part 6 mood_from_territorial; M3's later parts, M4 and M5 add bhava's
-# other shapes. The including file includes jantu's modules first.
+# mood_from_contagion and trust_from_cohesion, part 6 mood_from_territorial, part 7 mood_from_signal; M4 and M5 add
+# bhava's other shapes. The including file includes jantu's modules first.
 
 # bhava's Emotion variants, in declaration order (src/mood/types.rs).
 var _BH_EMOTION_NAMES = "Joy\0Arousal\0Dominance\0Trust\0Interest\0Frustration\0";
@@ -230,4 +230,67 @@ fn _bh_mood_from_territorial(response_intensity: f32, out: *BhMood): i64 {
     var j: f32 = _bh_neg(f32_from(0.1));
     var t: f32 = _bh_neg(f32_from(0.2));
     return _bh_mood_scaled(out, r, j, f32_from(0.5), f32_from(0.6), t, f32_from(0.2), f32_from(0.4));
+}
+
+# bhava's `mood_from_signal`: the effective intensity (intensity · (0.5 + honesty · 0.5)).clamp(0, 1) times the
+# signal function's six coefficients into *out; where bhava writes a bare `0.0` the field is +0, not scaled; a function
+# no arm names (bhava's `_` arm) gives 0.1 of it to arousal and interest. Returns 0.
+fn _bh_mood_from_signal(sg: *JntSignal, out: *BhMood): i64 {
+    var half: f32 = f32_from(0.5);
+    var hh: f32 = sg.honesty * half;
+    var weight: f32 = half + hh;
+    var raw: f32 = sg.intensity * weight;
+    var e: f32 = _jnt_clamp(raw, f32_from(0.0), f32_from(1.0));
+    var z: f32 = f32_from(0.0);
+    var f = sg.function;
+    if (f == JNT_SIGNAL_FUNCTION_ALARM) {
+        var a1: f32 = _bh_neg(f32_from(0.3));
+        var a3: f32 = _bh_neg(f32_from(0.2));
+        return _bh_mood_scaled(out, e, a1, f32_from(0.8), a3, a3, f32_from(0.3), f32_from(0.1));
+    }
+    if (f == JNT_SIGNAL_FUNCTION_MATING_CALL) {
+        var m6: f32 = _bh_neg(f32_from(0.1));
+        _bh_mood_scaled(out, e, f32_from(0.3), f32_from(0.4), z, f32_from(0.2), f32_from(0.5), m6);
+        out.dominance = z;
+        return 0;
+    }
+    if (f == JNT_SIGNAL_FUNCTION_TERRITORIAL_DISPLAY) {
+        var t1: f32 = _bh_neg(f32_from(0.1));
+        var t4: f32 = _bh_neg(f32_from(0.3));
+        return _bh_mood_scaled(out, e, t1, f32_from(0.5), f32_from(0.4), t4, f32_from(0.2), f32_from(0.3));
+    }
+    if (f == JNT_SIGNAL_FUNCTION_SUBMISSION) {
+        var s2: f32 = _bh_neg(f32_from(0.2));
+        _bh_mood_scaled(out, e, f32_from(0.1), s2, f32_from(0.5), f32_from(0.3), z, s2);
+        out.interest = z;
+        return 0;
+    }
+    if (f == JNT_SIGNAL_FUNCTION_THREAT) {
+        var h1: f32 = _bh_neg(f32_from(0.4));
+        var h3: f32 = _bh_neg(f32_from(0.3));
+        var h4: f32 = _bh_neg(f32_from(0.5));
+        return _bh_mood_scaled(out, e, h1, f32_from(0.7), h3, h4, f32_from(0.1), f32_from(0.4));
+    }
+    if (f == JNT_SIGNAL_FUNCTION_BEGGING) {
+        var b1: f32 = _bh_neg(f32_from(0.1));
+        return _bh_mood_scaled(out, e, b1, f32_from(0.2), f32_from(0.2), f32_from(0.1), f32_from(0.1), f32_from(0.1));
+    }
+    if (f == JNT_SIGNAL_FUNCTION_CONTACT) {
+        var c6: f32 = _bh_neg(f32_from(0.1));
+        _bh_mood_scaled(out, e, f32_from(0.2), f32_from(0.1), z, f32_from(0.3), f32_from(0.2), c6);
+        out.dominance = z;
+        return 0;
+    }
+    if (f == JNT_SIGNAL_FUNCTION_FOOD_CALL) {
+        var d6: f32 = _bh_neg(f32_from(0.2));
+        _bh_mood_scaled(out, e, f32_from(0.3), f32_from(0.2), z, f32_from(0.2), f32_from(0.4), d6);
+        out.dominance = z;
+        return 0;
+    }
+    _bh_mood_scaled(out, e, z, f32_from(0.1), z, z, f32_from(0.1), z);
+    out.joy = z;
+    out.dominance = z;
+    out.trust = z;
+    out.frustration = z;
+    return 0;
 }
