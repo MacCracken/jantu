@@ -6,8 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2:
-# each module's readers (stress, instinct, survival), with a round trip on what they take. The soorat builders' float
-# inputs join at M6.
+# each module's readers (stress, instinct, survival, habituation), with a round trip on what they take. The soorat
+# builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -28,6 +28,9 @@ include "src/instinct_shared.cyr"
 include "src/instinct.cyr"
 include "src/survival_shared.cyr"
 include "src/survival.cyr"
+include "src/habituation_data.cyr"
+include "src/habituation_shared.cyr"
+include "src/habituation.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -316,6 +319,7 @@ fn fuzz_modules(data, len) {
         if (vk < 0 || vk >= JNT_STRESSOR_TYPE_COUNT) { _fz_bad = _fz_bad + 1; }
     }
     fuzz_instinct(data, len);
+    fuzz_habituation(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -380,6 +384,55 @@ fn fuzz_instinct(data, len) {
     return 0;
 }
 
+# habituation's readers on one input: a response or parameters read write back to a document that reads to the same
+# bits (an infinite field writes `null`, which no float reads); a count read is in u32's range; a refused document
+# leaves the caller's response as it was; and expose and decay under parameters read from the input never abort,
+# whatever habituation_max holds (ADR 002 row 18), the input's first four bytes the intensity's and dt's bits.
+fn fuzz_habituation(data, len) {
+    var sr: JntStimulusResponse;
+    jnt_stimulus_response_new(&sr);
+    var t, v = jnt_stimulus_response_from_json(data, len, &sr);
+    if (is_err_result(t) == 1) {
+        var h0: f32 = sr.habituation;
+        if (v != JNT_ERR_DESERIALIZE || sr.exposure_count != 0 || h0 != f32_from(0.0)) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (sr.exposure_count < 0 || sr.exposure_count > _JNT_U32_MAX) { _fz_bad = _fz_bad + 1; }
+        var h: f32 = sr.habituation;
+        var s: f32 = sr.sensitization;
+        if (_jnt_is_finite(h) == 1 && _jnt_is_finite(s) == 1) {
+            var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+            var w = jnt_stimulus_response_to_json(sb, &sr);
+            var sr2: JntStimulusResponse;
+            var t2, v2 = jnt_stimulus_response_from_json(_fz_json_out, w, &sr2);
+            if (is_err_result(t2) == 1 || memeq(&sr, &sr2, sizeof(JntStimulusResponse)) == 0) {
+                _fz_bad = _fz_bad + 1;
+            }
+        }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_stimulus_response_debug(sbd, &sr, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    var p: JntHabituationParams;
+    var tp, vp = jnt_habituation_params_from_json(data, len, &p);
+    if (is_err_result(tp) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        var sbp = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var np = jnt_habituation_params_to_json(sbp, &p);
+        var p2: JntHabituationParams;
+        var tp2, vp2 = jnt_habituation_params_from_json(_fz_json_out, np, &p2);
+        if (is_err_result(tp2) == 0 && memeq(&p, &p2, sizeof(JntHabituationParams)) == 0) { _fz_bad = _fz_bad + 1; }
+        var x: f32 = f32_from(0.5);
+        if (len >= 4) { x = load32(data) & 0xFFFFFFFF; }
+        var fresh: JntStimulusResponse;
+        jnt_stimulus_response_new(&fresh);
+        jnt_stimulus_response_expose(&fresh, x, &p);
+        jnt_stimulus_response_decay(&fresh, x, &p);
+        if (fresh.exposure_count != 1) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -388,7 +441,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 40;
+    var nseeds = 43;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -430,6 +483,9 @@ fn main() {
     store64(seeds + 296, "-3.5");
     store64(seeds + 304, "[2.0,1.5,1.8,0.7,0.8,1.0,0.5,1.0,1.0]");
     store64(seeds + 312, "[\"Rest\",0.25,-0.0]");
+    store64(seeds + 320, "{\"habituation\":0.5,\"sensitization\":0.3,\"exposure_count\":7}");
+    store64(seeds + 328, "[0.25,1e39,4294967295]");
+    store64(seeds + 336, "[0.15,-0.5,0.003,0.3,0.05]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

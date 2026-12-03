@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 55 ported; 34 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 70 ported; 19 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -19,7 +19,7 @@
 | `src/foraging.rs` | 10 | 5 | 0 | 0 | 0 | 15 (M4) |
 | `src/gametheory.rs` | 13 | 6 | 0 | 0 | 0 | 19 (M4) |
 | `src/genetics.rs` | 11 | 5 | 0 | 0 | 0 | 16 (M4) |
-| `src/habituation.rs` | 11 | 4 | 0 | 0 | 0 | 15 (M2) |
+| `src/habituation.rs` | 11 | 4 | 15 | 0 | 0 | — |
 | `src/instinct.rs` | 12 | 8 | 20 | 0 | 0 | — |
 | `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
 | `src/kin.rs` | 9 | 4 | 0 | 0 | 0 | 13 (M3) |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
 | `tests/integration.rs` | 6 | 0 | 1 | 0 | 0 | 4 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **55** | **0** | **0** | |
+| **Total** | **258** | **105** | **70** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -48,6 +48,21 @@
 | `src/error.rs` `error_display` | `tests/error.tcyr` `error_display` |
 | `src/error.rs` `implements_core_error` | `tests/error.tcyr` `implements_core_error` |
 | `src/error.rs` `serde_roundtrip_jantu_error` | `tests/error.tcyr` `serde_roundtrip_jantu_error` |
+| `src/habituation.rs` `dishabituation_boosts_response` | `tests/habituation.tcyr` `dishabituation_boosts_response` |
+| `src/habituation.rs` `doc HabituationParams` | `tests/habituation.tcyr` `doc_habituation_params` |
+| `src/habituation.rs` `doc StimulusResponse` | `tests/habituation.tcyr` `doc_stimulus_response` |
+| `src/habituation.rs` `doc dishabituation_boost` | `tests/habituation.tcyr` `doc_dishabituation_boost` |
+| `src/habituation.rs` `doc generalized_habituation` | `tests/habituation.tcyr` `doc_generalized_habituation` |
+| `src/habituation.rs` `exposure_count_tracks` | `tests/habituation.tcyr` `exposure_count_tracks` |
+| `src/habituation.rs` `fresh_stimulus_baseline_response` | `tests/habituation.tcyr` `fresh_stimulus_baseline_response` |
+| `src/habituation.rs` `generalization_gradient` | `tests/habituation.tcyr` `generalization_gradient` |
+| `src/habituation.rs` `habituation_caps_at_max` | `tests/habituation.tcyr` `habituation_caps_at_max` |
+| `src/habituation.rs` `high_intensity_sensitizes` | `tests/habituation.tcyr` `high_intensity_sensitizes` |
+| `src/habituation.rs` `repeated_low_intensity_habituates` | `tests/habituation.tcyr` `repeated_low_intensity_habituates` |
+| `src/habituation.rs` `sensitization_decays_faster_than_habituation` | `tests/habituation.tcyr` `sensitization_decays_faster_than_habituation` |
+| `src/habituation.rs` `serde_roundtrip_habituation_params` | `tests/habituation.tcyr` `serde_roundtrip_habituation_params` |
+| `src/habituation.rs` `serde_roundtrip_stimulus_response` | `tests/habituation.tcyr` `serde_roundtrip_stimulus_response` |
+| `src/habituation.rs` `spontaneous_recovery` | `tests/habituation.tcyr` `spontaneous_recovery` |
 | `src/instinct.rs` `doc DriveLevel` | `tests/instinct.tcyr` `doc_drive_level` |
 | `src/instinct.rs` `doc DriveLevel::decrease` | `tests/instinct.tcyr` `doc_drive_level_decrease` |
 | `src/instinct.rs` `doc DriveLevel::increase` | `tests/instinct.tcyr` `doc_drive_level_increase` |

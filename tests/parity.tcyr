@@ -36,6 +36,9 @@
 # - `instinct` rows (M2 part 2): src/instinct.cyr, the f32 tier: DriveLevel, PriorityWeights, Instinct and
 #   dominant_instinct (a slice built here), and their serde codecs and Debug;
 # - `survival` rows (M2 part 3): select_threat_response, and SurvivalState's and ThreatResponse's codecs and Debug.
+# - `habituation` rows (M2 part 4): src/habituation.cyr, the f32 tier: StimulusResponse's updates one step at a time
+#   and in sessions (class T, frame by frame from the row's state, under the row's parameters), the predicates, the
+#   two free functions, and both structs' serde codecs and Debug.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -57,6 +60,9 @@ include "src/instinct_shared.cyr"
 include "src/instinct.cyr"
 include "src/survival_shared.cyr"
 include "src/survival.cyr"
+include "src/habituation_data.cyr"
+include "src/habituation_shared.cyr"
+include "src/habituation.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
 
@@ -906,6 +912,160 @@ fn _par_survival(fp, fl): i64 {
       &jnt_threat_response_from_json);
 }
 
+# ── habituation rows ────────────────────────────────────────────────────────────────
+
+# Fills *sr from the inputs k, k + 1 (`g:`) and k + 2 (`i:`). Returns 0.
+fn _par_sr_in(sr: *JntStimulusResponse, k): i64 {
+    var h: f32 = _par_in(k);
+    var s: f32 = _par_in(k + 1);
+    sr.habituation = h;
+    sr.sensitization = s;
+    sr.exposure_count = _par_in(k + 2);
+    return 0;
+}
+
+# Appends the response's three fields. Returns 1.
+fn _par_got_sr(sr: *JntStimulusResponse): i64 {
+    var h: f32 = sr.habituation;
+    var s: f32 = sr.sensitization;
+    _par_got_g(load32(&h));
+    _par_got_g(load32(&s));
+    _par_got_i(sr.exposure_count);
+    return 1;
+}
+
+# One `habituation` row (src/habituation.cyr).
+fn _par_habituation(fp, fl): i64 {
+    var sr: JntStimulusResponse;
+    var hp: JntHabituationParams;
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::new") == 1) {
+        jnt_stimulus_response_new(&sr);
+        return _par_got_sr(&sr);
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::default") == 1) {
+        jnt_stimulus_response_default(&sr);
+        return _par_got_sr(&sr);
+    }
+    if (_par_eq(fp, fl, "habituation::HabituationParams::default") == 1) {
+        jnt_habituation_params_default(&hp);
+        var k = 0;
+        while (k < 5) {
+            _par_got_g(load32(&hp + 4 * k));
+            k = k + 1;
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "habituation::dishabituation_boost") == 1) {
+        _par_f32s_in(&hp, 1, 5);
+        var x: f32 = _par_in(0);
+        _par_got_g(jnt_dishabituation_boost(x, &hp));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "habituation::generalized_habituation") == 1) {
+        var src: f32 = _par_in(0);
+        var sim: f32 = _par_in(1);
+        _par_got_g(jnt_generalized_habituation(src, sim));
+        return 1;
+    }
+    var lw[8];
+    var np = 0;
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::from_json") == 1) {
+        np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        jnt_stimulus_response_new(&sr);
+        var t, v = jnt_stimulus_response_from_json(np, load64(&lw), &sr);
+        if (is_err_result(t) == 1) {
+            _par_got_err(v);
+            return 1;
+        }
+        return _par_got_sr(&sr);
+    }
+    if (_par_eq(fp, fl, "habituation::HabituationParams::from_json") == 1) {
+        np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        jnt_habituation_params_default(&hp);
+        var tp, vp = jnt_habituation_params_from_json(np, load64(&lw), &hp);
+        if (is_err_result(tp) == 1) {
+            _par_got_err(vp);
+            return 1;
+        }
+        var j = 0;
+        while (j < 5) {
+            _par_got_g(load32(&hp + 4 * j));
+            j = j + 1;
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "habituation::HabituationParams::to_json") == 1) {
+        _par_f32s_in(&hp, 0, 5);
+        return _par_text(sb, jnt_habituation_params_to_json(sb, &hp));
+    }
+    if (_par_eq(fp, fl, "habituation::HabituationParams::debug") == 1) {
+        _par_f32s_in(&hp, 0, 5);
+        if (_par_text(sb, jnt_habituation_params_debug(sb, &hp, 0, 0)) != 1) { return 0 - 1; }
+        var hdr2[24];
+        var buf2[_PAR_TEXT_CAP];
+        var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
+        return _par_text(sb2, jnt_habituation_params_debug(sb2, &hp, 1, 0));
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::session") == 1) {
+        if (_par_in_n < 8) { return 0 - 1; }
+        _par_f32s_in(&hp, 0, 5);
+        _par_sr_in(&sr, 5);
+        var at = 8;
+        while (at + 1 < _par_in_n) {
+            var a: f32 = _par_in(at + 1);
+            if (_par_in(at) == 0) {
+                jnt_stimulus_response_expose(&sr, a, &hp);
+            } else {
+                jnt_stimulus_response_decay(&sr, a, &hp);
+            }
+            at = at + 2;
+        }
+        return _par_got_sr(&sr);
+    }
+    if (_par_in_n < 3) { return 0; }
+    _par_sr_in(&sr, 0);
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::expose") == 1) {
+        _par_f32s_in(&hp, 4, 5);
+        var i: f32 = _par_in(3);
+        jnt_stimulus_response_expose(&sr, i, &hp);
+        return _par_got_sr(&sr);
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::decay") == 1) {
+        _par_f32s_in(&hp, 4, 5);
+        var dt: f32 = _par_in(3);
+        jnt_stimulus_response_decay(&sr, dt, &hp);
+        return _par_got_sr(&sr);
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::response_multiplier") == 1) {
+        _par_got_g(jnt_stimulus_response_response_multiplier(&sr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::is_habituated") == 1) {
+        _par_got_i(jnt_stimulus_response_is_habituated(&sr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::is_sensitized") == 1) {
+        _par_got_i(jnt_stimulus_response_is_sensitized(&sr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::to_json") == 1) {
+        return _par_text(sb, jnt_stimulus_response_to_json(sb, &sr));
+    }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::debug") == 1) {
+        if (_par_text(sb, jnt_stimulus_response_debug(sb, &sr, 0, 0)) != 1) { return 0 - 1; }
+        var hdr3[24];
+        var buf3[_PAR_TEXT_CAP];
+        var sb3 = jnt_sb_on(&hdr3, &buf3, _PAR_TEXT_CAP);
+        return _par_text(sb3, jnt_stimulus_response_debug(sb3, &sr, 1, 0));
+    }
+    return 0;
+}
+
 # ── the hooks tests/parity_core.cyr calls ───────────────────────────────────────────
 
 # Fills the got list for one row: 1 handled, 0 pending, -1 unusable.
@@ -921,6 +1081,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "stress") == 1) { return _par_stress(fp, fl); }
     if (_par_eq(mp, ml, "instinct") == 1) { return _par_instinct(fp, fl); }
     if (_par_eq(mp, ml, "survival") == 1) { return _par_survival(fp, fl); }
+    if (_par_eq(mp, ml, "habituation") == 1) { return _par_habituation(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }
@@ -1001,6 +1162,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "f32::cos") == 1 || _par_eq(fp, fl, "f64::cos") == 1) { return 0; }
     if (_par_eq(fp, fl, "f32::powf") == 1 || _par_eq(fp, fl, "f64::powf") == 1) { return 0; }
     if (_par_eq(fp, fl, "stress::StressState::recover") == 1) { return 0; }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::decay") == 1) { return 0; }
     return 0 - 1;
 }
 

@@ -28,6 +28,9 @@ include "src/instinct_shared.cyr"
 include "src/instinct.cyr"
 include "src/survival_shared.cyr"
 include "src/survival.cyr"
+include "src/habituation_data.cyr"
+include "src/habituation_shared.cyr"
+include "src/habituation.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -268,6 +271,67 @@ fn bench_survival(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `habituation` (rust-old/benches/benchmarks.rs `bench_habituation`), the same bodies under
+# the default parameters: expose(0.5) on one response; decay(1.0) on a response exposed once at 0.5;
+# response_multiplier on one exposed once at 0.5. A million calls each, in batches of 1,000. Returns 0.
+fn bench_habituation(): i64 {
+    var params: JntHabituationParams;
+    jnt_habituation_params_default(&params);
+    var sr: JntStimulusResponse;
+    jnt_stimulus_response_new(&sr);
+    var x: f32 = f32_from(0.5);
+    var b = bench_new("habituation/expose");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            jnt_stimulus_response_expose(&sr, x, &params);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var t: JntStimulusResponse;
+    jnt_stimulus_response_new(&t);
+    jnt_stimulus_response_expose(&t, x, &params);
+    var dt: f32 = f32_from(1.0);
+    var c = bench_new("habituation/decay");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            jnt_stimulus_response_decay(&t, dt, &params);
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    var u: JntStimulusResponse;
+    jnt_stimulus_response_new(&u);
+    jnt_stimulus_response_expose(&u, x, &params);
+    var acc: f32 = f32_from(0.0);
+    var d = bench_new("habituation/response_multiplier");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(d);
+        var m = 0;
+        while (m < 1000) {
+            var r: f32 = jnt_stimulus_response_response_multiplier(&u);
+            acc = acc + r;
+            m = m + 1;
+        }
+        bench_batch_stop(d, 1000);
+        k = k + 1;
+    }
+    bench_report(d);
+    if (acc < f32_from(0.0)) { println("bench: response_multiplier went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -455,6 +519,7 @@ fn main(): i64 {
     bench_stress();
     bench_instinct();
     bench_survival();
+    bench_habituation();
     return 0;
 }
 

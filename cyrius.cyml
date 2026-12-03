@@ -50,4 +50,7 @@ modules = [
     "src/instinct.cyr",
     "src/survival_shared.cyr",
     "src/survival.cyr",
+    "src/habituation_data.cyr",
+    "src/habituation_shared.cyr",
+    "src/habituation.cyr",
 ]

@@ -21,7 +21,9 @@ recorded semantics, the rules below.
   stdlib's `f64_min` / `f64_max` (`a < b ? a : b`) agree except for a NaN in the **second** slot, which they return.
   The same holds for Rust's `f32::min` / `f32::max`.
 - **`clamp`.** Rust's `x < lo → lo`, then `x > hi → hi`. NaN passes through, and −0 stays −0. `f64_clamp` is the same.
-  Every one of jantu's 97 clamps has literal bounds with lo ≤ hi, so Rust's panic branch is unreachable.
+  96 of jantu's 97 clamps have literal bounds with lo ≤ hi, so Rust's panic branch is unreachable there. The
+  97th, habituation's `expose`, clamps by the parameter `habituation_max`, and Rust panics when it is below 0
+  or NaN; the port runs the two comparisons without the panic (ADR 002 row 18, §11).
 - **Comparisons.** Typed float comparisons are IEEE: NaN compares false, and `+0 == −0`.
 - **`is_nan` / `is_finite`.** Neither is in the stdlib. They are bit tests, or `x != x` and `(x − x) == 0`.
 - **`round`.** Cyrius's `f64_round` rounds ties to even, unlike Rust's `round`. jantu's library calls no `round`.
@@ -625,3 +627,45 @@ doc tests, and the tie and NaN rule by hand: flight and fawn tied at 1.0 give fa
 along to fawn. `tests/integration.tcyr` starts with 1.2.0's first integration test, `fearful_fast_creature_flees`
 (instinct and survival together). The fuzz harness reads every input as both enums, and runs
 `select_threat_response` on its first 16 bytes as four traits' bits: always a variant.
+
+## 11. habituation (M2 part 4, 2026-12-02)
+
+`src/habituation.cyr`, the f32 tier, with `src/habituation_shared.cyr` (the two structs' field names) and the generated
+`src/habituation_data.cyr` (`HabituationParams::default()`'s five rates and `StimulusResponse::new()`'s literals; the
+count's `0` is the first integer literal there, one shared `const`). Its f64 twin and suite are generated, and the suite
+passes.
+
+**`expose` and `decay`, transcribed exactly.** `expose` clamps the intensity, counts the exposure, builds habituation
+toward its ceiling, `h + rate·(max − h)·(1 − 0.8·i)` in habituation.rs's order, clamps it to [0, max], and adds
+`rate·i` to sensitization, with no ceiling (the ceiling D11 defers to 2.2 is not here). `decay` multiplies each level by
+its correctly rounded `expf(−k·dt)`, then drops each to 0 below 1e-6, both decays before both floors, as written.
+
+| Rows (`tests/golden/habituation.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `StimulusResponse::new`, `default`; `HabituationParams::default` | A | 1 each |
+| `expose`: 102 states (each level at NaN, ±inf, ±0, −1, the smallest subnormal, 1e-7, 0.5, 1, 2, and 1e-6 and 0.9 with their neighbours; the count at 0, 1, 7, u32's maximum and the value below it, −1, 2³² and 2⁴⁰) at 11 intensities, then 11 parameter sets (`habituation_max` −0.5, NaN, +inf and 0 among them) and draws | B | 3,629 |
+| `decay`: the same states at 14 steps (±0, 1/60 to 1,000, −1, 10³⁰, +inf, NaN), then the 11 sets, and draws | C | 3,473 |
+| `response_multiplier`, `is_habituated`, `is_sensitized`: the states, and ±3 ulps about the 0.2 and 1.5 thresholds | B, A, A | 287 each |
+| `dishabituation_boost` (21 intensities under the 11 sets), `generalized_habituation` (27 sources × 23 similarities) | B | 231, 621 |
+| 68 sessions in frames of 20 steps: 56 seeded (200 steps at `dt` from 1/60 to 600, a third of them exposures, under four parameter sets), the 1.2.0 tests' runs, and short sessions through NaN, ±inf, negative inputs and edge parameters | T | 577 |
+| the codecs and Debug of StimulusResponse and HabituationParams | A | 38 + 41 + 38; 17 + 22 + 17 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Two port rules.**
+- **The count** is a u32 held in an i64 (ADR 002 row 7, as built): `_jnt_sat_u32` saturates it into u32's range, so
+  `saturating_add(1)` stops at 4294967295, and a negative value counts from 0. The writers write the saturated value.
+  The reader takes a JSON integer from 0 to 4294967295, and refuses `7.0`, `-0`, `-1`, `1e2` and 4294967296, as
+  serde does.
+- **The clamp by a parameter** (ADR 002 row 18). `expose` is the one site of jantu's 97 clamps whose bound is not a
+  literal, `clamp(0.0, params.habituation_max)`. Rust's `f32::clamp` panics when `habituation_max` is below 0 or NaN.
+  The port runs the clamp's two comparisons without the assertion. A negative ceiling is where habituation ends up,
+  and a NaN one passes the sum through, which is NaN because the room is. No value 1.2.0 returns changes.
+
+**Tests.** `tests/habituation.tcyr` has 49 assertions: habituation.rs's eleven tests and four doc tests as written,
+the count's saturation, `expose` under a negative and a NaN ceiling, and the surface. It also checks the default
+documents and Debug, a short buffer, and refused counts that leave the response untouched. Both serde round trips
+read back exactly. The fuzz harness reads every input as a StimulusResponse and a HabituationParams: each value read
+round-trips bit for bit, a count read is in u32's range, a refused document leaves the response as it was, and
+`expose` and `decay` run under any parameters read, the input's first four bytes as the intensity's and the step's
+bits.

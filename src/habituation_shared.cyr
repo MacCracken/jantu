@@ -1,0 +1,10 @@
+# habituation_shared.cyr — habituation.rs's precision-free part, shared by both tiers (ADR 005, as built): the field
+# names of StimulusResponse and HabituationParams. src/habituation.cyr (the f32 tier) and its generated f64 twin both
+# use them; scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]` defines them once.
+
+# StimulusResponse's fields in declaration order, as serde and Debug name them.
+var _JNT_STIMULUS_RESPONSE_FIELDS = "habituation\0sensitization\0exposure_count\0";
+
+# HabituationParams' fields in declaration order, as serde and Debug name them.
+var _JNT_HABITUATION_PARAMS_FIELDS =
+"habituation_rate\0habituation_max\0habituation_decay\0sensitization_rate\0sensitization_decay\0";

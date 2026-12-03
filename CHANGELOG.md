@@ -78,18 +78,28 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   ThreatResponse with their codecs and Debug. Its 4,781 rows pass, 74 of them tied at the top score.
   `tests/survival.tcyr` holds survival.rs's 6 tests and 3 doc tests (41 assertions). `tests/integration.tcyr` starts
   the integration suite with 1.2.0's `fearful_fast_creature_flees`.
+- **habituation** (M2 part 4, `src/habituation.cyr` with `src/habituation_shared.cyr` and the generated
+  `src/habituation_data.cyr`; port-parity.md §11): StimulusResponse (`new`, `default`, `expose`, `decay`,
+  `response_multiplier`, `is_habituated`, `is_sensitized`), HabituationParams (`default`), `dishabituation_boost` and
+  `generalized_habituation`, with both structs' serde codecs and Debug. `expose` and `decay` are transcribed in
+  habituation.rs's order, with `decay` on the correctly rounded `expf`. Its 9,568 rows pass at 0 ulp, 577 of them
+  session frames (class T). The exposure count is an i64 saturated into u32's range (`_jnt_sat_u32`, ADR 002 row 7).
+  Where `expose`'s clamp by `habituation_max` makes 1.2.0 panic (a ceiling below 0 or NaN), the port runs the clamp's
+  comparisons instead (ADR 002 row 18). `tests/habituation.tcyr` holds habituation.rs's 11 tests and 4 doc tests (49
+  assertions), and its f64 twin passes.
 - **Generated constructor literals**: `gen.py` writes each module's `Default` and `new` literals as
-  `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand).
+  `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand;
+  habituation's, with the first integer literal as a shared `const`).
   `_jnt_partial_cmp` / `_jnt64_partial_cmp` (Rust's `partial_cmp`) join `src/mathx.cyr`.
 - **Codec helpers** for an all-float struct and a unit enum (`_jnt_jw_fields`, `_jnt_jr_fields`,
   `_jnt_fields_from_json` with `_jnt64_` twins, `_jnt_jw_variant`, `_jnt_variant_from_json`, `_jnt_dbg_fields`,
   `_jnt_dbg_variant`): each type's codec and Debug is a line. A refused document leaves the caller's struct untouched.
 - **Fuzz**: `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG`, the text writers, the JSON readers,
-  `JantuError`'s codec, the float Debug writers and the stress readers, under `--poison --bounds`. Every number read
-  writes back to text that reads to the same bits, and every StressState read round-trips.
+  `JantuError`'s codec, the float Debug writers and each module's readers, under `--poison --bounds`. Every number
+  read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732; `instinct`, 1,319;
-  `survival`, 4,781. The corpus is 94,071 rows, all ok on four targets.
+  `survival`, 4,781; `habituation`, 9,568. The corpus is 103,639 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

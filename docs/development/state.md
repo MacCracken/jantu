@@ -25,8 +25,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M2 part 1: stress (the first f32-tier module, its shared part, its f64 twin and suite) | done 2026-12-02 |
 | M2 part 2: instinct (DriveLevel, PriorityWeights, Instinct, dominant_instinct; generated `Default` / `new` literals) | done 2026-12-02 |
 | M2 part 3: survival (select_threat_response, SurvivalState, ThreatResponse), the first integration test | done 2026-12-02 |
-| M2 part 4 onward: habituation, memory, the M2 exit | next |
+| M2 part 4: habituation (StimulusResponse, HabituationParams, expose and decay with their sessions) | done 2026-12-02 |
+| M2 part 5 onward: memory, the M2 exit | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M2 part 4, 2026-12-02** (port-parity.md §11, ADR 002 rows 7 and 18):
+- **`src/habituation.cyr`** (the f32 tier), **`src/habituation_shared.cyr`** (the field names) and the generated
+  **`src/habituation_data.cyr`** (the default parameters, `new`'s literals, and the count's `0` as the first shared
+  integer `const`). `expose` and `decay` are transcribed in habituation.rs's order, `decay` on the correctly rounded
+  `expf`; the sensitization ceiling D11 defers to 2.2 is not here.
+- **Two port rules:** the u32 exposure count is an i64 saturated into u32's range (`_jnt_sat_u32`, row 7 as built);
+  `expose`'s clamp by `habituation_max`, the one clamp of 97 whose bound is not a literal, runs its comparisons
+  where 1.2.0 panics on a ceiling below 0 or NaN (row 18). No value 1.2.0 returns changes.
+- **Rows:** `habituation` has 9,568, all at 0 ulp: `expose` 3,629 (B), `decay` 3,473 (C), 577 session frames (T), the
+  thresholds, the two free functions and both structs' codecs and Debug. The corpus is 103,639 rows on four targets.
+- **Tests:** `tests/habituation.tcyr`, 49 assertions: habituation.rs's eleven tests and four doc tests, the count's
+  saturation, `expose` under a negative and a NaN ceiling, and the surface; its f64 twin passes. The fuzz harness
+  reads every input as both structs and runs the updates under any parameters read.
+- **Bookkeeping:** habituation has 18 of 18 items; the ledger has 70 of 363 tests ported; coverage 96%.
+- **Bench** (load 21, beside stress's same-round rows): `expose` 53–56 ns (Rust 5), `decay` 117–120 ns (Rust 5),
+  `response_multiplier` 12 ns (Rust 0); stress ran at twice its record in those rounds.
 
 **M2 part 3, 2026-12-02** (port-parity.md §10):
 - **`src/survival.cyr`** (the f32 tier) and **`src/survival_shared.cyr`** (SurvivalState and ThreatResponse, their
@@ -280,8 +298,9 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 - **Cyrius port:**
   - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
   - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr`, `src/json.cyr` and `src/debug.cyr`;
-  - the f32 tier: `src/stress.cyr`, `src/instinct.cyr` and `src/survival.cyr`, each with its `_shared.cyr` (and a
-    generated `_data.cyr` where it has constructor literals); the generated f64 tier, `src/f64/` (three modules);
+  - the f32 tier: `src/stress.cyr`, `src/instinct.cyr`, `src/survival.cyr` and `src/habituation.cyr`, each with its
+    `_shared.cyr` (and a generated `_data.cyr` where it has constructor literals); the generated f64 tier, `src/f64/`
+    (four modules);
   - the vendored float printer, `src/fmtf.cyr`;
   - the smoke stubs.
 
@@ -289,18 +308,19 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 
 ## Tests
 
-The parity corpus: 94,071 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
-debug 25,342, stress 5,732, instinct 1,319, survival 4,781), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
+The parity corpus: 103,639 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
+debug 25,342, stress 5,732, instinct 1,319, survival 4,781, habituation 9,568), all ok on x86_64 ELF, `--bounds`, PE
+and aarch64.
 - **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/instinct.tcyr` 78,
-  `tests/logging.tcyr` 75, `tests/stress.tcyr` 50, `tests/survival.tcyr` 41, `tests/debug.tcyr` 34,
-  `tests/math.tcyr` 17, `tests/integration.tcyr` 3 and the smoke suite 2; the f64 twins in `tests/f64/` (stress 50,
-  instinct 78, survival 41).
+  `tests/logging.tcyr` 75, `tests/stress.tcyr` 50, `tests/habituation.tcyr` 49, `tests/survival.tcyr` 41,
+  `tests/debug.tcyr` 34, `tests/math.tcyr` 17, `tests/integration.tcyr` 3 and the smoke suite 2; the f64 twins in
+  `tests/f64/` (stress 50, instinct 78, survival 41, habituation 49).
 - **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers, `JantuError`'s codec, the float Debug
-  writers).
+  writers, and each module's readers: stress, instinct, survival, habituation).
 - **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
   recorded) and `debug_xcheck.py` (rustc's Debug of 9,436 floats and 49 structs; 12,030 Display values).
 - **Probes:** gated in `scripts/gates.sh`.
-- **Rust test ledger** (`rust-test-ledger.md`): 55 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
+- **Rust test ledger** (`rust-test-ledger.md`): 70 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
   later part. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
 
 ## Dependencies
@@ -316,7 +336,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M2 part 4: `habituation` (StimulusResponse and HabituationParams: the habituation, recovery and sensitization updates,
-transcribed exactly, with sessions at several `dt` as class T; the model changes D11 defers to 2.2 stay out). Then
-`memory` (MemoryTrace, which clamps in its constructor and on read, D11) and the M2 exit: the reference scenarios and
-bhava's instinct, stress, memory and habituation shapes (port plan §9).
+M2 part 5: `memory` (MemoryTrace, which clamps in its constructor and on read, D11; MemoryType; the decay and
+reinforcement updates transcribed exactly, with sessions at several `dt` as class T). Then the M2 exit: the reference
+scenarios and bhava's instinct, stress, memory and habituation shapes (port plan §9).

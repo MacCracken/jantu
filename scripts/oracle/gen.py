@@ -335,6 +335,7 @@ def constants_data():
 MODULE_DATA = {
     "stress": [("StressState", "new")],
     "instinct": [("PriorityWeights", "default"), ("Instinct", "new")],
+    "habituation": [("HabituationParams", "default"), ("StimulusResponse", "new")],
 }
 FLOAT_LIT = re.compile(r"-?\d[\d_]*\.\d[\d_]*")
 
@@ -357,6 +358,15 @@ def ctor_literals(module, ty, ctor):
     return out
 
 
+def ctor_ints(module, ty, ctor):
+    """[(field, literal text)] of the integer fields `<ty>::<ctor>`'s struct literal sets from a bare literal (`0`), in
+    declaration order: a count's start, shared by both tiers."""
+    src = rs.module_src(module)
+    names = rs.struct_names(src, ty)
+    pairs = rs.default_fields(src, ty, names) if ctor == "default" else rs.new_fields(src, ty, names)
+    return [(f, v.replace("_", "")) for f, v in pairs if re.fullmatch(r"\d[\d_]*", v)]
+
+
 def module_data(module):
     """src/<module>_data.cyr: each listed constructor's float literals, both tiers (D4 names, D9 values)."""
     out = [f"# jantu — {module}.rs's Default and new literals", "#",
@@ -365,6 +375,7 @@ def module_data(module):
            "# Each float field a constructor sets from a literal: the f32 tier's `JNT_<TYPE>_<CTOR>_<FIELD>` is the nearest",
            "# binary32 of the literal's text (a typed f32 global), the f64 tier's `JNT64_…` the nearest binary64 of the",
            "# same text. scripts/gen_f64.py renames the first to the second in the f64 tier; neither tier types a literal.",
+           "# An integer field's literal (a count's start) is one `const JNT_…`, shared by both tiers.",
            ""]
     for ty, ctor in MODULE_DATA[module]:
         out.append(f"# Rust: jantu::{module}::{ty}::{ctor}()")
@@ -372,6 +383,8 @@ def module_data(module):
             base = f"{upper_snake(ty)}_{ctor.upper()}_{f.upper()}"
             out.append(f"var JNT_{base}: f32 = {f32_literal(f32(rs.decimal_to(lit, 32)))};")
             out.append(f"var JNT64_{base}: f64 = {rs.positional_literal(rs.decimal_to(lit, 64))};")
+        for f, lit in ctor_ints(module, ty, ctor):
+            out.append(f"const JNT_{upper_snake(ty)}_{ctor.upper()}_{f.upper()} = {lit};")
         out.append("")
     return "\n".join(out).rstrip() + "\n"
 
@@ -1941,9 +1954,319 @@ def survival_rows():
     return m
 
 
+
+# ── habituation (M2 part 4) ──
+#
+# habituation.rs read as text and transcribed in its operation order, at a tier's precision, as stress's model is:
+# every operation rounded (R), every literal the tier's nearest value of its text (L), exp correctly rounded (MPFR),
+# Rust's clamp passing NaN through. Two port rules: the u32 exposure count is an i64 saturated into u32's range (ADR
+# 002 row 7), and `expose`'s clamp by the parameter habituation_max, where Rust panics when the bound is below 0 or
+# NaN, runs the clamp's two comparisons without that assertion (ADR 002 row 18). The sensitization ceiling D11 defers
+# to 2.2 stays out.
+
+SR_FIELDS = ["habituation", "sensitization", "exposure_count"]
+HP_FIELDS = ["habituation_rate", "habituation_max", "habituation_decay", "sensitization_rate", "sensitization_decay"]
+U32_MAX = (1 << 32) - 1
+
+
+def sat_u32(n):
+    """A u32 held in an i64 (ADR 002 row 7): a value outside the range saturates into it."""
+    return min(max(n, 0), U32_MAX)
+
+
+class HabituationModel:
+    """habituation.rs at one precision tier. A state is (habituation, sensitization, exposure_count), parameters the
+    five HabituationParams fields in declaration order."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def new(self):
+        lits = dict(ctor_literals("habituation", "StimulusResponse", "new"))
+        ints = dict(ctor_ints("habituation", "StimulusResponse", "new"))
+        return (self.L(lits["habituation"]), self.L(lits["sensitization"]), int(ints["exposure_count"]))
+
+    def params_default(self):
+        lits = dict(ctor_literals("habituation", "HabituationParams", "default"))
+        return tuple(self.L(lits[f]) for f in HP_FIELDS)
+
+    def expose(self, st, i_in, p):
+        R, L = self.R, self.L
+        h, s, n = st
+        rate, hmax, _, srate, _ = p
+        i = rclamp(i_in, 0.0, 1.0)
+        n = min(sat_u32(n) + 1, U32_MAX)
+        damp = R(L("1.0") - R(i * L("0.8")))
+        room = R(hmax - h)
+        h = R(h + R(R(rate * room) * damp))
+        h = rclamp(h, 0.0, hmax)  # ADR 002 row 18: Rust asserts 0 <= hmax first
+        s = R(s + R(srate * i))
+        return (h, s, n)
+
+    def decay(self, st, dt, p):
+        R, L = self.R, self.L
+        h, s, n = st
+        hd, sd = p[2], p[4]
+        h = R(h * self.t.exp(R(-hd * dt)))
+        s = R(s * self.t.exp(R(-sd * dt)))
+        if h < L("1e-6"):
+            h = 0.0
+        if s < L("1e-6"):
+            s = 0.0
+        return (h, s, n)
+
+    def multiplier(self, st):
+        R, L = self.R, self.L
+        return R(R(L("1.0") - st[0]) * R(L("1.0") + st[1]))
+
+    def habituated(self, st):
+        return 1 if self.multiplier(st) < self.L("0.2") else 0
+
+    def sensitized(self, st):
+        return 1 if self.multiplier(st) > self.L("1.5") else 0
+
+    def boost(self, i_in, p):
+        R, L = self.R, self.L
+        i = rclamp(i_in, 0.0, 1.0)
+        return R(R(p[3] * i) * L("1.5"))
+
+    def generalized(self, src, sim_in):
+        R = self.R
+        sim = rclamp(sim_in, 0.0, 1.0)
+        return R(R(src * sim) * sim)
+
+
+def json_node_uint(node, bits_):
+    """An unsigned integer field's value from a document's node (json_value's), or None: as json_read_uint."""
+    if not isinstance(node, JNum):
+        return None
+    return json_read_uint(node.text.encode(), bits_)
+
+
+def habituation_sessions(rng, hm):
+    """[(params, ops)] of class T: op (0, intensity) is expose, (1, dt) is decay. 56 seeded sessions of 200 steps at dt
+    from 1/60 to 600, a third of the steps exposures, under the default parameters or one of three others; the 1.2.0
+    tests' exposure runs; then short sessions through NaN, ±inf, negative and zero inputs and parameters."""
+    dts = [1.0 / 60.0, 1.0 / 30.0, 0.1, 1.0, 10.0, 100.0, 600.0]
+    picks = [None, None, 1.0, 0.0, 0.1, 1e-7, 2.0, -0.5]
+    d = hm.params_default()
+    others = [(0.5, 1.0, 0.01, 0.5, 0.1), (0.05, 0.6, 0.0005, 0.1, 0.02), (0.3, 0.95, 0.03, 1.0, 0.5)]
+    out = []
+    for k in range(56):
+        dt = dts[k % len(dts)]
+        p = d if k % 4 else others[(k // 4) % len(others)]
+        ops = []
+        for _ in range(200):
+            if rng.unit() < 1.0 / 3.0:
+                x = picks[rng.int(0, len(picks) - 1)]
+                ops.append((0, rng.unit() if x is None else x))
+            else:
+                ops.append((1, dt))
+        out.append((p, ops))
+    out.append((d, [(0, 0.1)] * 20))
+    out.append((d, [(0, 1.0)] * 5))
+    out.append((d, [(0, 0.0)] * 100))
+    out.append((d, [(0, 0.0)] * 20 + [(1, 1000.0)]))
+    out.append((d, [(0, 0.5), (1, 10.0)]))
+    out.append((d, [(0, NAN), (1, 1.0), (0, 0.5)]))
+    out.append((d, [(0, 0.5), (1, INF), (0, 0.5), (1, NAN), (0, 0.5)]))
+    out.append((d, [(0, 0.9), (1, -1.0), (1, -INF), (0, INF), (0, -INF)]))
+    out.append(((0.15, -0.5, 0.003, 0.3, 0.05), [(0, 0.2)] * 6 + [(1, 1.0)] * 4))
+    out.append(((0.15, NAN, 0.003, 0.3, 0.05), [(0, 0.2)] * 3 + [(1, 1.0)] * 3))
+    out.append(((NAN, 0.9, NAN, INF, -0.05), [(0, 0.2), (1, 1.0), (0, 0.0), (1, 10.0)]))
+    out.append(((0.0, 0.0, 0.0, 0.0, 0.0), [(0, 1.0), (1, 1.0)] * 4))
+    return out
+
+
+def habituation_rows():
+    """habituation.rs (M2 part 4), the f32 tier: StimulusResponse's new and default and HabituationParams' default
+    (A); expose (B) and decay (C, exp) one step at a time over each field's edges (NaN, ±inf, ±0, the 1e-6 floors,
+    habituation_max, the count at 0 and u32's maximum and past them) under the default and edge parameters (a negative
+    or NaN habituation_max among them: ADR 002 row 18), and seeded draws; response_multiplier (B), is_habituated and
+    is_sensitized (A) at the 0.2 and 1.5 thresholds; dishabituation_boost and generalized_habituation (B); 68 sessions
+    (T) in frames of 20 steps, each frame from the state the last one reached; the serde codecs and Debug of both
+    structs (A)."""
+    m = g.Module("habituation")
+    rng = Rng(0x68616269)  # "habi"
+    hm = HabituationModel(T32)
+    tok, R, L = T32.tok, hm.R, hm.L
+
+    if rs.struct_names(rs.module_src("habituation"), "StimulusResponse") != SR_FIELDS:
+        raise SystemExit("gen: StimulusResponse's fields changed")
+    if rs.struct_names(rs.module_src("habituation"), "HabituationParams") != HP_FIELDS:
+        raise SystemExit("gen: HabituationParams' fields changed")
+
+    def st_toks(st):
+        return [tok(st[0]), tok(st[1]), g.i(st[2])]
+
+    def p_toks(p):
+        return [tok(x) for x in p]
+
+    d = hm.params_default()
+    m.row("habituation::StimulusResponse::new", "A", [], st_toks(hm.new()))
+    m.row("habituation::StimulusResponse::default", "A", [], st_toks(hm.new()))
+    m.row("habituation::HabituationParams::default", "A", [], p_toks(d))
+
+    floor = L("1e-6")
+    hmax = d[1]
+    vals = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 0.5, 1.0, 2.0, INF)]
+    vals += [floor, T32.next_down(floor), T32.next_up(floor), hmax, T32.next_down(hmax), T32.next_up(hmax)]
+    counts = [0, 1, 7, U32_MAX - 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    states = [(h, s, counts[(i + j) % len(counts)]) for i, h in enumerate(vals) for j, s in enumerate(vals[::2])]
+    states += [(R(rng.uniform(-0.2, 1.0)), R(rng.uniform(0.0, 3.0)), rng.int(0, 1000)) for _ in range(120)]
+    params = [d, (0.5, 1.0, 0.01, 0.5, 0.1), (0.15, 0.0, 0.003, 0.3, 0.05), (0.15, -0.5, 0.003, 0.3, 0.05),
+              (0.15, NAN, 0.003, 0.3, 0.05), (0.15, INF, 0.003, 0.3, 0.05), (NAN, 0.9, NAN, NAN, NAN),
+              (-0.15, 0.9, -0.003, -0.3, -0.05), (INF, 0.9, INF, INF, INF), (0.0, 0.0, 0.0, 0.0, 0.0),
+              (1.0, 1.0, 1.0, 1.0, 1.0)]
+    params = [tuple(R(x) for x in p) for p in params]
+    intensities = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 0.1, 0.5, 0.8, 1.0, 2.0, INF)]
+    intensities += [R(rng.unit()) for _ in range(8)]
+    for st in states[:len(vals) * 6]:
+        for x in intensities[::2]:
+            m.row("habituation::StimulusResponse::expose", "B", st_toks(st) + [tok(x)] + p_toks(d),
+                  st_toks(hm.expose(st, x, d)))
+    for p in params:
+        for st in states[::9]:
+            for x in intensities[::3]:
+                m.row("habituation::StimulusResponse::expose", "B", st_toks(st) + [tok(x)] + p_toks(p),
+                      st_toks(hm.expose(st, x, p)))
+    for st in states[-120:]:
+        x = R(rng.unit())
+        m.row("habituation::StimulusResponse::expose", "B", st_toks(st) + [tok(x)] + p_toks(d),
+              st_toks(hm.expose(st, x, d)))
+    dts = [R(x) for x in (0.0, -0.0, 1.0 / 60.0, 1.0 / 30.0, 0.1, 1.0, 10.0, 100.0, 600.0, 1000.0, -1.0, 1e30, INF,
+                          NAN)]
+    for st in states[:len(vals) * 6]:
+        for dt in dts:
+            m.row("habituation::StimulusResponse::decay", "C", st_toks(st) + [tok(dt)] + p_toks(d),
+                  st_toks(hm.decay(st, dt, d)))
+    for p in params:
+        for st in states[::11]:
+            for dt in dts[::2]:
+                m.row("habituation::StimulusResponse::decay", "C", st_toks(st) + [tok(dt)] + p_toks(p),
+                      st_toks(hm.decay(st, dt, p)))
+    for st in states[-120:]:
+        dt = R(rng.uniform(0.0, 1000.0))
+        m.row("habituation::StimulusResponse::decay", "C", st_toks(st) + [tok(dt)] + p_toks(d),
+              st_toks(hm.decay(st, dt, d)))
+
+    # The thresholds: (1 − h)·(1 + s) about 0.2 and 1.5, a few ulps each side.
+    shown = list(states)
+    h8 = L("0.8")
+    for k in range(-3, 4):
+        shown.append((from_bits32(bits32(h8) + k), 0.0, 0))
+    s5 = L("0.5")
+    for k in range(-3, 4):
+        shown.append((0.0, from_bits32(bits32(s5) + k), 0))
+    for st in shown:
+        m.row("habituation::StimulusResponse::response_multiplier", "B", st_toks(st), [tok(hm.multiplier(st))])
+        m.row("habituation::StimulusResponse::is_habituated", "A", st_toks(st), [g.i(hm.habituated(st))])
+        m.row("habituation::StimulusResponse::is_sensitized", "A", st_toks(st), [g.i(hm.sensitized(st))])
+    for x in intensities:
+        for p in params:
+            m.row("habituation::dishabituation_boost", "B", [tok(x)] + p_toks(p), [tok(hm.boost(x, p))])
+    sources = vals + [R(rng.uniform(0.0, 1.0)) for _ in range(10)]
+    sims = intensities + [R(x) for x in (0.2, 0.7)]
+    for src in sources:
+        for sim in sims:
+            m.row("habituation::generalized_habituation", "B", [tok(src), tok(sim)], [tok(hm.generalized(src, sim))])
+    for p, ops in habituation_sessions(rng, hm):
+        p = tuple(R(x) for x in p)
+        st = hm.new()
+        for at in range(0, len(ops), 20):
+            frame = ops[at:at + 20]
+            ins = p_toks(p) + st_toks(st)
+            for kind, a in frame:
+                a32 = R(a)
+                ins += [g.i(kind), tok(a32)]
+                st = hm.expose(st, a32, p) if kind == 0 else hm.decay(st, a32, p)
+            m.row("habituation::StimulusResponse::session", "T", ins, st_toks(st))
+
+    # serde and Debug.
+    def sr_doc(st):
+        return ('{"habituation":' + rs.json_float(st[0], 32) + ',"sensitization":' + rs.json_float(st[1], 32)
+                + f',"exposure_count":{sat_u32(st[2])}}}')
+
+    def sr_value(st):
+        return ("struct", "StimulusResponse", [("habituation", ("f32", st[0])), ("sensitization", ("f32", st[1])),
+                                               ("exposure_count", ("int", sat_u32(st[2])))])
+
+    seen = states[:30] + states[-6:] + [hm.expose(hm.new(), L("0.5"), d), (L("0.5"), L("0.3"), 7)]
+    docs = []
+    for st in seen:
+        doc = sr_doc(st)
+        m.row("habituation::StimulusResponse::to_json", "A", st_toks(st), [g.s(doc)])
+        v = sr_value(st)
+        m.row("habituation::StimulusResponse::debug", "A", st_toks(st),
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in st[:2]):
+            docs.append(doc.encode())
+    docs += [b'{"exposure_count":7,"sensitization":0.3,"habituation":0.5}', b'[0.5,0.3,7]', b'[0.5,0.3]',
+             b'[0.5,0.3,7,1]', b'{"habituation":0.5,"sensitization":0.3}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":7,"label":"x"}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":7.0}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":-0}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":-1}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":4294967295}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":4294967296}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":18446744073709551616}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":1e2}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":"7"}',
+             b'{"habituation":0.5,"sensitization":0.3,"exposure_count":null}',
+             b'{"habituation":1,"sensitization":-0,"exposure_count":0}',
+             b'{"habituation":1e39,"sensitization":-1e-46,"exposure_count":3}',
+             b'{"habituation":"0.5","sensitization":0.3,"exposure_count":7}',
+             b'{"habituation":0.5,"habituation":0.6,"sensitization":0.3,"exposure_count":7}',
+             b"{}", b"null", b'"StimulusResponse"', b"",
+             b' { "habituation" : 0.25 , "sensitization" : 0 , "exposure_count" : 12 } ']
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), SR_FIELDS)
+        except JsonRefused:
+            nodes = None
+        out = None
+        if nodes is not None:
+            h, s = json_node_float(nodes[0], 32), json_node_float(nodes[1], 32)
+            n = json_node_uint(nodes[2], 32)
+            if None not in (h, s, n):
+                out = [tok(h), tok(s), g.i(n)]
+        m.row("habituation::StimulusResponse::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
+
+    pdocs = []
+    for p in params + [(R(rng.unit()), R(rng.unit()), R(rng.unit()), R(rng.unit()), R(rng.unit())) for _ in range(6)]:
+        doc = "{" + ",".join(f'"{k}":{rs.json_float(x, 32)}' for k, x in zip(HP_FIELDS, p)) + "}"
+        m.row("habituation::HabituationParams::to_json", "A", p_toks(p), [g.s(doc)])
+        v = ("struct", "HabituationParams", [(k, ("f32", x)) for k, x in zip(HP_FIELDS, p)])
+        m.row("habituation::HabituationParams::debug", "A", p_toks(p),
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in p):
+            pdocs.append(doc.encode())
+    pdocs += [b'[0.15,0.9,0.003,0.3,0.05]', b'[0.15,0.9,0.003,0.3]',
+              b'{"habituation_rate":0.15,"habituation_max":0.9,"habituation_decay":0.003,"sensitization_rate":0.3}',
+              b'{"sensitization_decay":0.05,"sensitization_rate":0.3,"habituation_decay":0.003,"habituation_max":0.9,'
+              b'"habituation_rate":0.15,"extra":[1,2]}',
+              b'{"habituation_rate":1,"habituation_max":-0,"habituation_decay":2e-3,"sensitization_rate":3E-1,'
+              b'"sensitization_decay":0.05}',
+              b'{"habituation_rate":null,"habituation_max":0.9,"habituation_decay":0.003,"sensitization_rate":0.3,'
+              b'"sensitization_decay":0.05}', b"{}", b"[]", b"0.15"]
+    for doc in pdocs:
+        try:
+            nodes = serde_struct(json_value(doc), HP_FIELDS)
+        except JsonRefused:
+            nodes = None
+        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        outs = [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs]
+        m.row("habituation::HabituationParams::from_json", "A", [g.sb(doc)], outs)
+    return m
+
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
-           ("instinct", instinct_rows), ("survival", survival_rows)]
+           ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows)]
 
 
 def outputs():

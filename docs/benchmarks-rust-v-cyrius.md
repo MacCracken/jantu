@@ -159,3 +159,22 @@ Three rounds, pinned to core 5, at a load average of 5.
 
 **Findings.** It is 15 float operations, the `_jnt_max` call and three comparisons, at Cyrius's about 1.4 ns an
 operation (port-parity §4.8); Rust inlines it to a handful of instructions.
+
+## M2 part 4: habituation (2026-12-02)
+
+1.2.0's criterion group `habituation`, the same bodies under the default parameters, a million calls each in batches
+of 1,000. Three rounds, pinned to core 5, at a load average of 21 from other jobs on the box. Under that load stress's
+rows in the same rounds ran at twice their recorded times, so they are shown beside habituation's as the yardstick;
+a quieter run replaces these at the M2 exit.
+
+| Row | Rust | Cyrius (load 21) | stress in the same rounds |
+|---|---|---|---|
+| `habituation/expose` (0.5) | 5 ns | 53–56 ns | `apply_stressor` 56–59 ns (28 recorded) |
+| `habituation/decay` (1.0), two `expf` | 5 ns | 117–120 ns | `recover` 155–159 ns (92 recorded) |
+| `habituation/response_multiplier` | 0 ns | 12 ns | `stress_drive_modifier` 24–25 ns |
+
+**Findings.** `expose` costs what `apply_stressor` does: about ten float operations and four calls the compiler won't
+inline (two `_jnt_clamp`, two `_jnt_sat_u32`). `decay` is two correctly rounded `expf` calls and four operations, so it
+runs at three quarters of `recover`, which has more around its two calls. Scaled by stress's recorded times, that puts
+`expose` near 27 ns and `decay` near 70 ns on a quiet box. `response_multiplier` is three operations and the call; Rust
+inlines all three bodies.

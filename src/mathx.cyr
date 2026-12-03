@@ -54,8 +54,9 @@ fn _jnt_min(a: f32, b: f32): i64 {
 }
 
 # Rust's `x.clamp(lo, hi)`: the same two comparisons in the same order, so a NaN x passes through and a zero keeps its
-# sign. Rust panics when lo > hi or a bound is NaN; every jantu call site has literal or constant bounds with lo <= hi,
-# so there is no such branch. Mirrors `f32::clamp`. Returns the bits.
+# sign. Rust panics when lo > hi or a bound is NaN. Every jantu call site but one has literal bounds with lo <= hi; the
+# one, habituation's `expose`, clamps by a parameter, and there the port runs the two comparisons without the panic
+# (ADR 002 row 18). Mirrors `f32::clamp`. Returns the bits.
 #must_use
 #pure
 fn _jnt_clamp(x: f32, lo: f32, hi: f32): i64 {
@@ -96,6 +97,19 @@ fn _jnt_to_usize(x: f32): i64 {
     var t = f64_to(d);
     if (t < 0) { return 0; }
     return t;
+}
+
+# u32's maximum: a count's range is 0 … _JNT_U32_MAX (ADR 002 row 7).
+const _JNT_U32_MAX = 4294967295;
+
+# A u32 held in the port's i64 (ADR 002 row 7): a value outside u32's range saturates into it, a negative one to 0 and
+# one past 4294967295 to 4294967295. `_jnt_sat_u32(_jnt_sat_u32(n) + 1)` is Rust's `n.saturating_add(1)`.
+#must_use
+#pure
+fn _jnt_sat_u32(n): i64 {
+    if (n < 0) { return 0; }
+    if (n > _JNT_U32_MAX) { return _JNT_U32_MAX; }
+    return n;
 }
 
 # Rust's `n as f32` for an integer n: one rounding to nearest even. `f64_from` is exact below 2^53, which covers every
