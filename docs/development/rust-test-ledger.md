@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 268 ported; 28 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 284 ported; 12 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -18,7 +18,7 @@
 | `src/error.rs` | 3 | 1 | 4 | 0 | 0 | — |
 | `src/foraging.rs` | 10 | 5 | 15 | 0 | 0 | — |
 | `src/gametheory.rs` | 13 | 6 | 19 | 0 | 0 | — |
-| `src/genetics.rs` | 11 | 5 | 0 | 0 | 0 | 16 (M4) |
+| `src/genetics.rs` | 11 | 5 | 16 | 0 | 0 | — |
 | `src/habituation.rs` | 11 | 4 | 15 | 0 | 0 | — |
 | `src/instinct.rs` | 12 | 8 | 20 | 0 | 0 | — |
 | `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **268** | **0** | **0** | |
+| **Total** | **258** | **105** | **284** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -117,6 +117,22 @@
 | `src/gametheory.rs` `serde_roundtrip_contest_strategy` | `tests/gametheory.tcyr` `serde_roundtrip_contest_strategy` |
 | `src/gametheory.rs` `war_even_longer_than_mismatch` | `tests/gametheory.tcyr` `war_even_longer_than_mismatch` |
 | `src/gametheory.rs` `war_zero_strength_instant` | `tests/gametheory.tcyr` `war_zero_strength_instant` |
+| `src/genetics.rs` `crossover_produces_valid_genome` | `tests/genetics.tcyr` `crossover_produces_valid_genome` |
+| `src/genetics.rs` `doc BehavioralGenome` | `tests/genetics.tcyr` `doc_behavioral_genome` |
+| `src/genetics.rs` `doc HeritableTrait` | `tests/genetics.tcyr` `doc_heritable_trait` |
+| `src/genetics.rs` `doc crossover` | `tests/genetics.tcyr` `doc_crossover` |
+| `src/genetics.rs` `doc genome_fitness` | `tests/genetics.tcyr` `doc_genome_fitness` |
+| `src/genetics.rs` `doc inherit_trait` | `tests/genetics.tcyr` `doc_inherit_trait` |
+| `src/genetics.rs` `fitness_bounded` | `tests/genetics.tcyr` `fitness_bounded` |
+| `src/genetics.rs` `fitness_responds_to_environment` | `tests/genetics.tcyr` `fitness_responds_to_environment` |
+| `src/genetics.rs` `high_heritability_tracks_genotype` | `tests/genetics.tcyr` `high_heritability_tracks_genotype` |
+| `src/genetics.rs` `inheritance_clamps` | `tests/genetics.tcyr` `inheritance_clamps` |
+| `src/genetics.rs` `inheritance_midparent` | `tests/genetics.tcyr` `inheritance_midparent` |
+| `src/genetics.rs` `inheritance_with_mutation` | `tests/genetics.tcyr` `inheritance_with_mutation` |
+| `src/genetics.rs` `phenotype_blends_genetics_and_environment` | `tests/genetics.tcyr` `phenotype_blends_genetics_and_environment` |
+| `src/genetics.rs` `serde_roundtrip_behavioral_genome` | `tests/genetics.tcyr` `serde_roundtrip_behavioral_genome` |
+| `src/genetics.rs` `serde_roundtrip_heritable_trait` | `tests/genetics.tcyr` `serde_roundtrip_heritable_trait` |
+| `src/genetics.rs` `zero_heritability_tracks_environment` | `tests/genetics.tcyr` `zero_heritability_tracks_environment` |
 | `src/habituation.rs` `dishabituation_boosts_response` | `tests/habituation.tcyr` `dishabituation_boosts_response` |
 | `src/habituation.rs` `doc HabituationParams` | `tests/habituation.tcyr` `doc_habituation_params` |
 | `src/habituation.rs` `doc StimulusResponse` | `tests/habituation.tcyr` `doc_stimulus_response` |

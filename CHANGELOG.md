@@ -192,6 +192,15 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   No D11 change: FitnessTraits' reader takes values as written, as 1.2.0's did. Its 2,444 rows pass at 0 ulp, the
   1,575 class-C rows among them. `tests/mating.tcyr` holds mating.rs's 12 tests and 6 doc tests (74 assertions), and
   its f64 twin passes.
+- **genetics** (M4 part 6, `src/genetics.cyr` with `src/genetics_shared.cyr` and the generated `src/genetics_data.cyr`;
+  port-parity.md §27): HeritableTrait (`new`'s clamps, `phenotype`) and BehavioralGenome (`default_genome`, `Default`,
+  its five traits nested) with their codecs and Debug, `inherit_trait`, `crossover` and `genome_fitness` (its two sums
+  from Rust's −0.0 seed), in genetics.rs's order; a `&[f32; 5]` argument is a pointer to five values. The D11 change:
+  HeritableTrait's reader, and so BehavioralGenome's, clamps both fields, as `new` does (ADR 002 row 11). Its 3,532
+  rows pass at 0 ulp. `tests/genetics.tcyr` holds genetics.rs's 11 tests and 5 doc tests (50 assertions), and its f64
+  twin passes. bhava's `trait_seeds_from_genome` joins its call shapes, alone and fed `crossover`'s offspring (139 rows
+  appended to `bhava.tsv`), with its 5 tests and doc example in `tests/bhava.tcyr` (its TraitSeeds codec over the
+  port's field helpers, for the round-trip test).
 - **Reference scenarios** (the M3 exit; port-parity.md §21): Hamilton's rule (Hamilton 1964, with Haldane's "two
   brothers or eight cousins" and Sherman's alarm calls), emotional contagion through a group (Hatfield et al. 1993),
   and pheromone choice and quorum sensing (the double bridge of Goss et al. 1989 and Deneubourg et al. 1990; Seeley &
@@ -205,7 +214,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
 - **Generated constructor literals**: `gen.py` writes each module's `Default` and `new` literals as
   `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand;
-  habituation's, with the first integer literal as a shared `const`).
+  habituation's, with the first integer literal as a shared `const`; genetics' `default_genome`, each nested
+  `HeritableTrait::new(g, h)` expanded to its two fields after checking that `new` stores them through a [0, 1] clamp).
   `_jnt_partial_cmp` / `_jnt64_partial_cmp` (Rust's `partial_cmp`) join `src/mathx.cyr`.
 - **Codec helpers** for an all-float struct and a unit enum (`_jnt_jw_fields`, `_jnt_jr_fields`,
   `_jnt_fields_from_json` with `_jnt64_` twins, `_jnt_jw_variant`, `_jnt_variant_from_json`, `_jnt_dbg_fields`,
@@ -217,7 +227,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `landscape`, 2,001; `gametheory`,
-  3,157; `coevolution`, 3,973; `mating`, 2,444; `bhava`, 2,083. The corpus is 156,377 rows, all ok on four targets.
+  3,157; `coevolution`, 3,973; `mating`, 2,444; `genetics`, 3,532; `bhava`, 2,222. The corpus is 160,048 rows, all ok
+  on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

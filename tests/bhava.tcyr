@@ -2,7 +2,7 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
-# memory, hierarchy positions, contagion, cohesion, territorial responses, signals and the landscape's risk are
+# memory, hierarchy positions, contagion, cohesion, territorial responses, signals, the landscape's risk and genomes are
 # transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own
 # tests and doc examples of those conversions run on the port, as bhava wrote them, to show its calls carry over (port
 # plan §6.2, consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them
@@ -41,6 +41,9 @@ include "src/signals_shared.cyr"
 include "src/signals.cyr"
 include "src/landscape_shared.cyr"
 include "src/landscape.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics_shared.cyr"
+include "src/genetics.cyr"
 include "tests/bhava_compat.cyr"
 
 # Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
@@ -648,6 +651,129 @@ fn doc_stress_from_landscape() {
     return 0;
 }
 
+# Fills *out with a genome of the five genotypes at bhava's tests' heritabilities (0.4, 0.35, 0.3, 0.45, 0.3), as
+# bhava's `genome()` helper builds one through HeritableTrait::new. Returns 0.
+fn bh_genome(out: *JntBehavioralGenome, agg: f32, bold: f32, soc: f32, act: f32, expl: f32) {
+    var t: JntHeritableTrait;
+    jnt_heritable_trait_new(&t, agg, f32_from(0.4));
+    out.aggression = t;
+    jnt_heritable_trait_new(&t, bold, f32_from(0.35));
+    out.boldness = t;
+    jnt_heritable_trait_new(&t, soc, f32_from(0.3));
+    out.sociability = t;
+    jnt_heritable_trait_new(&t, act, f32_from(0.45));
+    out.activity = t;
+    jnt_heritable_trait_new(&t, expl, f32_from(0.3));
+    out.exploration = t;
+    return 0;
+}
+
+# A social genome gives warm, empathic seeds.
+# bhava src/compat.rs: social_genome_warm_personality
+fn social_genome_warm_personality() {
+    test_group("bhava: social_genome_warm_personality");
+    var g: JntBehavioralGenome;
+    bh_genome(&g, f32_from(0.2), f32_from(0.5), f32_from(0.9), f32_from(0.5), f32_from(0.5));
+    var ts: BhTraitSeeds;
+    _bh_trait_seeds_from_genome(&g, &ts);
+    var w: f32 = ts.warmth;
+    var e: f32 = ts.empathy;
+    assert(w > f32_from(0.0), "seeds.warmth > 0.0");
+    assert(e > f32_from(0.0), "seeds.empathy > 0.0");
+    return 0;
+}
+
+# An aggressive genome gives impatient, direct seeds.
+# bhava src/compat.rs: aggressive_genome_low_patience
+fn aggressive_genome_low_patience() {
+    test_group("bhava: aggressive_genome_low_patience");
+    var g: JntBehavioralGenome;
+    bh_genome(&g, f32_from(0.9), f32_from(0.5), f32_from(0.3), f32_from(0.5), f32_from(0.5));
+    var ts: BhTraitSeeds;
+    _bh_trait_seeds_from_genome(&g, &ts);
+    var pt: f32 = ts.patience;
+    var d: f32 = ts.directness;
+    assert(pt < f32_from(0.0), "seeds.patience < 0.0");
+    assert(d > f32_from(0.0), "seeds.directness > 0.0");
+    return 0;
+}
+
+# A bold explorer gives confident, curious, risk-tolerant seeds.
+# bhava src/compat.rs: bold_explorer_curious_confident
+fn bold_explorer_curious_confident() {
+    test_group("bhava: bold_explorer_curious_confident");
+    var g: JntBehavioralGenome;
+    bh_genome(&g, f32_from(0.3), f32_from(0.9), f32_from(0.5), f32_from(0.7), f32_from(0.9));
+    var ts: BhTraitSeeds;
+    _bh_trait_seeds_from_genome(&g, &ts);
+    var c: f32 = ts.confidence;
+    var q: f32 = ts.curiosity;
+    var r: f32 = ts.risk_tolerance;
+    assert(c > f32_from(0.0), "seeds.confidence > 0.0");
+    assert(q > f32_from(0.0), "seeds.curiosity > 0.0");
+    assert(r > f32_from(0.0), "seeds.risk_tolerance > 0.0");
+    return 0;
+}
+
+# Every seed of the top genome lies in [−1, 1].
+# bhava src/compat.rs: trait_seeds_bounded
+fn trait_seeds_bounded() {
+    test_group("bhava: trait_seeds_bounded");
+    var one: f32 = f32_from(1.0);
+    var m1: f32 = -one;
+    var g: JntBehavioralGenome;
+    bh_genome(&g, one, one, one, one, one);
+    var ts: BhTraitSeeds;
+    _bh_trait_seeds_from_genome(&g, &ts);
+    var k = 0;
+    while (k < 7) {
+        var x: f32 = load32(&ts + 4 * k);
+        assert(x >= m1 && x <= one, "seed >= -1.0 && seed <= 1.0");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# The default genome's seeds, written by serde_json and read back, keep their warmth.
+# bhava src/compat.rs: serde_roundtrip_trait_seeds
+fn serde_roundtrip_trait_seeds() {
+    test_group("bhava: serde_roundtrip_trait_seeds");
+    var g: JntBehavioralGenome;
+    jnt_behavioral_genome_default_genome(&g);
+    var ts: BhTraitSeeds;
+    _bh_trait_seeds_from_genome(&g, &ts);
+    var hdr[24];
+    var buf[256];
+    var sb = jnt_sb_on(&hdr, &buf, 256);
+    var n = _bh_trait_seeds_to_json(sb, &ts);
+    var t2: BhTraitSeeds;
+    var t, v = _bh_trait_seeds_from_json(&buf, n, &t2);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+    var w1: f32 = ts.warmth;
+    var w2: f32 = t2.warmth;
+    var d: f32 = w1 - w2;
+    var ad: f32 = _jnt_abs(d);
+    assert(ad < f32_from(0.00000011920928955078125), "(seeds.warmth - seeds2.warmth).abs() < f32::EPSILON");
+    return 0;
+}
+
+# trait_seeds_from_genome's doc example.
+# bhava src/compat.rs: doc trait_seeds_from_genome
+fn doc_trait_seeds_from_genome() {
+    test_group("bhava: the trait_seeds_from_genome doc example");
+    var g: JntBehavioralGenome;
+    bh_genome(&g, f32_from(0.3), f32_from(0.8), f32_from(0.9), f32_from(0.5), f32_from(0.7));
+    var ts: BhTraitSeeds;
+    _bh_trait_seeds_from_genome(&g, &ts);
+    var c: f32 = ts.confidence;
+    var w: f32 = ts.warmth;
+    var q: f32 = ts.curiosity;
+    assert(c > f32_from(0.0), "seeds.confidence > 0.0");
+    assert(w > f32_from(0.0), "seeds.warmth > 0.0");
+    assert(q > f32_from(0.0), "seeds.curiosity > 0.0");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -697,6 +823,12 @@ fn main() {
     low_risk_low_stress();
     stress_from_landscape_quadratic();
     doc_stress_from_landscape();
+    social_genome_warm_personality();
+    aggressive_genome_low_patience();
+    bold_explorer_curious_confident();
+    trait_seeds_bounded();
+    serde_roundtrip_trait_seeds();
+    doc_trait_seeds_from_genome();
     return assert_summary();
 }
 

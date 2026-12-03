@@ -395,3 +395,19 @@ logarithm and the same two operations. `mate_acceptance` adds
 to it the attractiveness (15 ns: five products and four sums through a struct pointer, and a clamp), the count's
 saturation and conversion, three clamps and five operations. `display_cost` is three clamps, the calls Rust inlines,
 and six operations.
+
+## M4 part 6: genetics (2026-12-03)
+
+1.2.0's criterion group `genetics`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 5–6 (memory's `reinforce` at 23–26 ns in the same rounds, against its 21 ns at rest).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `genetics/crossover` (default, default, [0.01; 5]) | 4 ns | 160–173 ns |
+| `genetics/genome_fitness` (default, [1; 5], [0.5; 5]) | 5 ns | 124–146 ns |
+
+**Findings.** `crossover` is five traits, each an `inherit_trait` (a clamp), a `HeritableTrait::new` (two clamps), a
+slice read and five operations: fifteen calls to `_jnt_clamp` among twenty-five. `genome_fitness` reads ten slice
+values and makes five `phenotype` calls (two clamps each) and a last clamp. Rust inlines all of them. This is the
+question part 4 recorded for `src/mathx.cyr`'s `_jnt_clamp`, `_jnt_max` and `_jnt_min` (not `#inline`), now the
+largest share of these two rows; it is to be measured over every module's benches at once.

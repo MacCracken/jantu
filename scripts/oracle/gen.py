@@ -338,17 +338,26 @@ MODULE_DATA = {
     "habituation": [("HabituationParams", "default"), ("StimulusResponse", "new")],
     "memory": [("MemoryTrace", "new")],
     "signals": [("Signal", "new")],
+    "genetics": [("BehavioralGenome", "default_genome")],
 }
 FLOAT_LIT = re.compile(r"-?\d[\d_]*\.\d[\d_]*")
+
+
+def ctor_pairs(src, ty, names, ctor):
+    """(field, value text) pairs of `<ty>::<ctor>`'s struct literal: `impl Default`'s fn default, or the named fn of
+    `impl <ty>` (`new`, `default_genome`)."""
+    return rs.default_fields(src, ty, names) if ctor == "default" else rs.new_fields(src, ty, names, ctor)
 
 
 def ctor_literals(module, ty, ctor):
     """[(field, literal text)] of the float fields of `<ty>::<ctor>`'s struct literal, in declaration order: a bare
     literal (`2.0`), or the one literal argument of a newtype constructor (`DriveLevel::new(0.5)`, whose clamp leaves
-    a literal in [0, 1] as it is). A field set from a parameter is skipped."""
+    a literal in [0, 1] as it is), or each literal argument of a struct's constructor (`HeritableTrait::new(0.5, 0.4)`),
+    named `<field>_<parameter>` after the nested field the parameter sets, which that constructor must set as
+    `<parameter>.clamp(0.0, 1.0)` (so a literal in [0, 1] is stored as it is). A field set from a parameter is skipped."""
     src = rs.module_src(module)
     names = rs.struct_names(src, ty)
-    pairs = rs.default_fields(src, ty, names) if ctor == "default" else rs.new_fields(src, ty, names)
+    pairs = ctor_pairs(src, ty, names, ctor)
     out = []
     for f, v in pairs:
         m = re.fullmatch(r"(?:\w+::new\()?(" + FLOAT_LIT.pattern + r")\)?", v)
@@ -357,6 +366,19 @@ def ctor_literals(module, ty, ctor):
             if "::new(" in v and not 0.0 <= float(lit) <= 1.0:
                 raise SystemExit(f"gen: {ty}::{ctor}.{f} = {v}: a clamping constructor would change it")
             out.append((f, lit))
+            continue
+        m = re.fullmatch(r"(\w+)::new\((" + FLOAT_LIT.pattern + r"(?:, " + FLOAT_LIT.pattern + r")+)\)", v)
+        if m:
+            sub = m.group(1)
+            lits = [x.strip().replace("_", "") for x in m.group(2).split(",")]
+            params = rs.new_params(src, sub)
+            sets = dict(rs.new_fields(src, sub, rs.struct_names(src, sub)))
+            if len(params) != len(lits):
+                raise SystemExit(f"gen: {ty}::{ctor}.{f} = {v}: {sub}::new takes {params}")
+            for prm, lit in zip(params, lits):
+                if sets.get(prm) != f"{prm}.clamp(0.0, 1.0)" or not 0.0 <= float(lit) <= 1.0:
+                    raise SystemExit(f"gen: {ty}::{ctor}.{f} = {v}: {sub}::new would change {prm} = {lit}")
+                out.append((f"{f}_{prm}", lit))
     return out
 
 
@@ -365,7 +387,7 @@ def ctor_ints(module, ty, ctor):
     declaration order: a count's start, shared by both tiers."""
     src = rs.module_src(module)
     names = rs.struct_names(src, ty)
-    pairs = rs.default_fields(src, ty, names) if ctor == "default" else rs.new_fields(src, ty, names)
+    pairs = ctor_pairs(src, ty, names, ctor)
     return [(f, v.replace("_", "")) for f, v in pairs if re.fullmatch(r"\d[\d_]*", v)]
 
 
@@ -4545,6 +4567,245 @@ def mating_rows():
     return m
 
 
+# ── genetics (M4 part 6) ──
+#
+# genetics.rs read as text: HeritableTrait::new clamps both fields (Rust's clamp, a NaN passing); phenotype clamps the
+# environment, then is `genotype·h + environment·(1 − h)`, clamped; inherit_trait is `((a + b)·0.5 + mutation)`,
+# clamped; BehavioralGenome::default_genome is five HeritableTrait::new literals (generated, src/genetics_data.cyr);
+# crossover gives each trait `new(inherit_trait(a.g, b.g, mutations[i]), (a.h + b.h)·0.5)`; genome_fitness sums the
+# weights, then the weighted phenotypes, each left to right from the −0.0 seed of Rust's float `Sum` (P1), gives 0 for a
+# total ≤ 0 (a NaN passes) and else the clamped quotient. The D11 change (ADR 002 row 11): HeritableTrait's reader, and
+# so BehavioralGenome's, clamps both fields as `new` does.
+
+HERITABLE_FIELDS = ["genotype", "heritability"]
+GENOME_FIELDS = ["aggression", "boldness", "sociability", "activity", "exploration"]
+
+
+class GeneticsModel:
+    """genetics.rs at one precision tier. A trait is (genotype, heritability); a genome is five traits."""
+
+    def __init__(self, tier):
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def new(self, gt, h):
+        return rclamp(gt, 0.0, 1.0), rclamp(h, 0.0, 1.0)
+
+    def phenotype(self, t, env):
+        R, L = self.R, self.L
+        gt, h = t
+        env = rclamp(env, 0.0, 1.0)
+        gc = R(gt * h)
+        ec = R(env * R(L("1.0") - h))
+        return rclamp(R(gc + ec), 0.0, 1.0)
+
+    def inherit(self, a, b, mutation):
+        R, L = self.R, self.L
+        mid = R(R(a + b) * L("0.5"))
+        return rclamp(R(mid + mutation), 0.0, 1.0)
+
+    def default_genome(self):
+        lits = dict(ctor_literals("genetics", "BehavioralGenome", "default_genome"))
+        return [self.new(self.L(lits[f + "_genotype"]), self.L(lits[f + "_heritability"])) for f in GENOME_FIELDS]
+
+    def crossover(self, ga, gb, mutations):
+        R, L = self.R, self.L
+        return [self.new(self.inherit(ta[0], tb[0], mu), R(R(ta[1] + tb[1]) * L("0.5")))
+                for ta, tb, mu in zip(ga, gb, mutations)]
+
+    def fitness(self, genome, weights, env):
+        R = self.R
+        total = -0.0
+        for w in weights:
+            total = R(total + w)
+        if total <= 0.0:
+            return 0.0
+        acc = -0.0
+        for t, w, e in zip(genome, weights, env):
+            acc = R(acc + R(self.phenotype(t, e) * w))
+        return rclamp(R(acc / total), 0.0, 1.0)
+
+
+def genetics_rows():
+    """genetics.rs (M4 part 6), the f32 tier: HeritableTrait's new (A) and phenotype (B, on raw states) over their
+    inputs' edges (NaN, ±inf, ±0, past [0, 1]) and draws; inherit_trait (B); BehavioralGenome's default_genome and
+    Default (A); crossover (B) over default, drawn and edge parents with mutation sets; genome_fitness (B) over genomes,
+    weights (the −0.0 sum seed, totals ≤ 0, NaN and inf among them) and environments; the serde codecs and Debug of
+    HeritableTrait and BehavioralGenome, the readers clamping (A, ADR 002 row 11)."""
+    m = g.Module("genetics")
+    rng = Rng(0x67656E65)  # "gene"
+    gm = GeneticsModel(T32)
+    tok, R, L = T32.tok, gm.R, gm.L
+    src = rs.module_src("genetics")
+    if rs.struct_names(src, "HeritableTrait") != HERITABLE_FIELDS:
+        raise SystemExit("gen: HeritableTrait's fields changed")
+    if rs.struct_names(src, "BehavioralGenome") != GENOME_FIELDS:
+        raise SystemExit("gen: BehavioralGenome's fields changed")
+
+    def gtoks(genome):
+        return [tok(x) for t in genome for x in t]
+
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 2.0, INF)]
+    for gt in unit:
+        for h in unit:
+            m.row("genetics::HeritableTrait::new", "A", [tok(gt), tok(h)], [tok(x) for x in gm.new(gt, h)])
+    for i, gt in enumerate(unit):
+        for j, h in enumerate(unit):
+            for env in unit[(i + j) % 3::3]:
+                m.row("genetics::HeritableTrait::phenotype", "B", [tok(gt), tok(h), tok(env)],
+                      [tok(gm.phenotype((gt, h), env))])
+    for _ in range(200):
+        gt, h, env = R(rng.unit()), R(rng.unit()), R(rng.unit())
+        m.row("genetics::HeritableTrait::phenotype", "B", [tok(gt), tok(h), tok(env)], [tok(gm.phenotype((gt, h), env))])
+    for gt, h, env in (("0.8", "0.6", "0.2"), ("0.9", "1.0", "0.1"), ("0.9", "0.0", "0.3")):
+        gt, h, env = L(gt), L(h), L(env)
+        m.row("genetics::HeritableTrait::phenotype", "B", [tok(gt), tok(h), tok(env)], [tok(gm.phenotype((gt, h), env))])
+
+    muts = [R(x) for x in (NAN, -INF, -1.0, -0.5, -0.1, -0.0, 0.0, F32_SUB, 0.01, 0.1, 0.5, 1.0, INF)]
+    for i, a in enumerate(unit):
+        for j, b in enumerate(unit):
+            for mu in muts[(i + j) % 3::3]:
+                m.row("genetics::inherit_trait", "B", [tok(a), tok(b), tok(mu)], [tok(gm.inherit(a, b, mu))])
+    for _ in range(200):
+        a, b, mu = R(rng.unit()), R(rng.unit()), R(rng.uniform(-0.2, 0.2))
+        m.row("genetics::inherit_trait", "B", [tok(a), tok(b), tok(mu)], [tok(gm.inherit(a, b, mu))])
+    for a, b, mu in (("0.8", "0.4", "0.0"), ("0.5", "0.5", "0.1"), ("0.9", "0.9", "0.5"), ("0.1", "0.1", "-0.5")):
+        a, b, mu = L(a), L(b), L(mu)
+        m.row("genetics::inherit_trait", "B", [tok(a), tok(b), tok(mu)], [tok(gm.inherit(a, b, mu))])
+
+    dg = gm.default_genome()
+    m.row("genetics::BehavioralGenome::default_genome", "A", [], gtoks(dg))
+    m.row("genetics::BehavioralGenome::default", "A", [], gtoks(dg))
+
+    def drawn_genome(lo=0.0, hi=1.0):
+        return [(R(rng.uniform(lo, hi)), R(rng.uniform(lo, hi))) for _ in range(5)]
+
+    def edge_genome():
+        return [(unit[rng.int(0, len(unit) - 1)], unit[rng.int(0, len(unit) - 1)]) for _ in range(5)]
+
+    def cross_row(ga, gb, ms):
+        m.row("genetics::crossover", "B", gtoks(ga) + gtoks(gb) + [tok(x) for x in ms],
+              gtoks(gm.crossover(ga, gb, ms)))
+
+    zero5 = [0.0] * 5
+    for ms in (zero5, [R(0.01)] * 5, [R(0.5)] * 5, [R(-0.5)] * 5, [NAN, INF, -INF, -0.0, F32_SUB],
+               [R(x) for x in (0.1, -0.1, 0.2, -0.2, 0.0)]):
+        cross_row(dg, dg, ms)
+    for _ in range(100):
+        cross_row(drawn_genome(), drawn_genome(), [R(rng.uniform(-0.2, 0.2)) for _ in range(5)])
+    for _ in range(60):
+        cross_row(edge_genome(), edge_genome(), [muts[rng.int(0, len(muts) - 1)] for _ in range(5)])
+    for _ in range(40):
+        cross_row(drawn_genome(-0.5, 1.5), dg, [R(rng.uniform(-1.0, 1.0)) for _ in range(5)])
+
+    def fit_row(genome, ws, es):
+        m.row("genetics::genome_fitness", "B", gtoks(genome) + [tok(x) for x in ws] + [tok(x) for x in es],
+              [tok(gm.fitness(genome, ws, es))])
+
+    one5 = [1.0] * 5
+    weight_sets = [one5, zero5, [-0.0] * 5, [R(x) for x in (2.0, -1.0, 0.0, 0.0, 0.0)], [R(x) for x in (1.0, -1.0, 0, 0, 0)],
+                   [NAN, 1.0, 1.0, 1.0, 1.0], [INF, 1.0, 1.0, 1.0, 1.0], [R(x) for x in (0.5, 0.2, 0.1, 0.1, 0.1)],
+                   [R(x) for x in (3.0, 0.0, -0.0, 1.0, 0.0)], [F32_SUB] * 5, [R(1e30)] * 5, [R(3e38)] * 5]
+    env_sets = [[R(0.5)] * 5, [R(0.8)] * 5, [R(0.1)] * 5, zero5, [-0.0] * 5, one5, [NAN] + [R(0.5)] * 4,
+                [R(x) for x in (-1.0, 2.0, INF, -INF, 0.5)]]
+    genomes = [dg, [(-0.0, R(0.5))] * 5, [(0.0, 0.0)] * 5, [(1.0, 1.0)] * 5, [(NAN, R(0.5))] + dg[1:]]
+    for gi, genome in enumerate(genomes):
+        for wi, ws in enumerate(weight_sets):
+            for es in env_sets[(gi + wi) % 2::2]:
+                fit_row(genome, ws, es)
+    for _ in range(200):
+        fit_row(drawn_genome(), [R(rng.uniform(0.0, 2.0)) for _ in range(5)], [R(rng.unit()) for _ in range(5)])
+    for _ in range(50):
+        fit_row(edge_genome(), [unit[rng.int(0, len(unit) - 1)] for _ in range(5)],
+                [unit[rng.int(0, len(unit) - 1)] for _ in range(5)])
+
+    # serde and Debug.
+    def ht_doc(t):
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(HERITABLE_FIELDS, t)) + "}"
+
+    def ht_value(t):
+        return ("struct", "HeritableTrait", [(f, ("f32", x)) for f, x in zip(HERITABLE_FIELDS, t)])
+
+    def genome_doc(genome):
+        return "{" + ",".join(f'"{f}":{ht_doc(t)}' for f, t in zip(GENOME_FIELDS, genome)) + "}"
+
+    def genome_value(genome):
+        return ("struct", "BehavioralGenome", [(f, ht_value(t)) for f, t in zip(GENOME_FIELDS, genome)])
+
+    def finite(xs):
+        return all(x == x and not math.isinf(x) for x in xs)
+
+    traits = [gm.new(L("0.7"), L("0.4")), gm.new(L("0.8"), L("0.6")), (-0.0, NAN), (INF, F32_SUB), (R(1e-7), R(3e38)),
+              (R(-2.5), R(1e30))]
+    traits += [(R(rng.unit()), R(rng.unit())) for _ in range(13)]
+    docs = []
+    for t in traits:
+        m.row("genetics::HeritableTrait::to_json", "A", [tok(x) for x in t], [g.s(ht_doc(t))])
+        v = ht_value(t)
+        m.row("genetics::HeritableTrait::debug", "A", [tok(x) for x in t],
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if finite(t):
+            docs.append(ht_doc(t).encode())
+    docs += [b'{"heritability":0.4,"genotype":0.7}', b"[0.7,0.4]", b"[0.7]", b'{"genotype":0.7}',
+             b'{"genotype":1.5,"heritability":-0.5}', b'{"genotype":-0,"heritability":-0.0}',
+             b'{"genotype":1e39,"heritability":-1e39}', b'{"genotype":1e400,"heritability":0}',
+             b'{"genotype":null,"heritability":0.4}', b'{"genotype":"0.7","heritability":0.4}',
+             b'{"genotype":0.7,"heritability":0.4,"x":[]}', b"{}", b"null"]
+
+    def ht_read(node):
+        nodes = serde_struct(node, HERITABLE_FIELDS)
+        if nodes is None:
+            raise JsonRefused("no HeritableTrait")
+        xs = [json_node_float(n, 32) for n in nodes]
+        if None in xs:
+            raise JsonRefused("a field is no number")
+        return gm.new(xs[0], xs[1])
+
+    for d in docs:
+        try:
+            t = ht_read(json_value(d))
+        except JsonRefused:
+            t = None
+        m.row("genetics::HeritableTrait::from_json", "A", [g.sb(d)],
+              [g.err("Deserialize")] if t is None else [tok(x) for x in t])
+
+    genomes = [dg, gm.crossover(dg, dg, [R(0.01)] * 5), [(-0.0, NAN), (INF, F32_SUB), (R(2.0), R(-1.0)), (0.0, 1.0),
+                                                        (R(1e-7), R(0.5))]]
+    genomes += [drawn_genome() for _ in range(5)]
+    gdocs = []
+    for genome in genomes:
+        m.row("genetics::BehavioralGenome::to_json", "A", gtoks(genome), [g.s(genome_doc(genome))])
+        v = genome_value(genome)
+        m.row("genetics::BehavioralGenome::debug", "A", gtoks(genome),
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if finite([x for t in genome for x in t]):
+            gdocs.append(genome_doc(genome).encode())
+    dgd = genome_doc(dg)
+    gdocs += [b'{"exploration":[0.5,0.3],"activity":{"heritability":0.45,"genotype":0.5},"sociability":[0.5,0.3],'
+              b'"boldness":[0.5,0.35],"aggression":[0.5,0.4]}',
+              b"[[0.5,0.4],[0.5,0.35],[0.5,0.3],[0.5,0.45],[0.5,0.3]]",
+              b"[[0.5,0.4],[0.5,0.35],[0.5,0.3],[0.5,0.45]]",
+              b'[[1.5,-0.5],[2,2],[-1,-1],[0.5,1e39],[-0,0.5]]',
+              dgd.replace('"genotype":0.5,"heritability":0.4}', '"genotype":0.5}').encode(),
+              dgd.replace('"heritability":0.45', '"heritability":"0.45"').encode(),
+              (dgd[:-1] + ',"x":{"aggression":1}}').encode(),
+              dgd.replace('"activity"', '"Activity"').encode(), b'{"aggression":[0.5,0.4]}', b"[]", b"null"]
+    for d in gdocs:
+        try:
+            nodes = serde_struct(json_value(d), GENOME_FIELDS)
+            if nodes is None:
+                raise JsonRefused("no BehavioralGenome")
+            genome = [ht_read(n) for n in nodes]
+        except JsonRefused:
+            genome = None
+        m.row("genetics::BehavioralGenome::from_json", "A", [g.sb(d)],
+              [g.err("Deserialize")] if genome is None else gtoks(genome))
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -4642,7 +4903,8 @@ def quorum_time(sw, total, start, a, b, th, limit=1000):
 # energy_drain_from_drives, reactivity_from_habituation and actr_seed_from_memory. mood_from_threat_response reads
 # only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), then mood_from_contagion and
 # trust_from_cohesion (part 2, the latter over social's group_cohesion), then mood_from_territorial (part 6, over
-# territorial_response) and mood_from_signal (part 7); M4 adds stress_from_landscape (part 2, over perceived_risk); each
+# territorial_response) and mood_from_signal (part 7); M4 adds stress_from_landscape (part 2, over perceived_risk) and
+# trait_seeds_from_genome (part 6, over the genome and crossover's offspring); each
 # part's rows appended after the earlier ones so those stay as they are; M4 and M5 add bhava's other shapes. A `bhava::flow::` row is bhava's call chain
 # through jantu: a jantu result fed to bhava's conversion, as bhava's documentation composes them.
 
@@ -4761,6 +5023,27 @@ def bh_stress_from_landscape(r):
     """`stress_from_landscape`: `(r · r).clamp(0, 1)`, r the perceived risk clamped to [0, 1]."""
     rc = rclamp(r, 0.0, 1.0)
     return rclamp(f32(rc * rc), 0.0, 1.0)
+
+
+def bh_trait_seeds_from_genome(genome):
+    """`trait_seeds_from_genome`: each genotype clamped to [0, 1] and mapped to [−1, 1] (`·2 − 1`); warmth `soc·0.8`,
+    empathy `soc·0.6 + (1 − |agg|)·0.4`, patience `−agg·0.7`, confidence `bold·0.8`, curiosity `expl·0.9`, risk
+    tolerance `bold·0.6 + agg·0.3`, directness `agg·0.5 + bold·0.3`, each clamped to [−1, 1]. Activity is unread."""
+    def axis(t):
+        return f32(f32(rclamp(t[0], 0.0, 1.0) * bh_l("2.0")) - bh_l("1.0"))
+
+    agg, bold, soc, _, expl = (axis(t) for t in genome)
+
+    def c(x):
+        return rclamp(x, -1.0, 1.0)
+
+    return [c(f32(soc * bh_l("0.8"))),
+            c(f32(f32(soc * bh_l("0.6")) + f32(f32(bh_l("1.0") - abs(agg)) * bh_l("0.4")))),
+            c(f32(-agg * bh_l("0.7"))),
+            c(f32(bold * bh_l("0.8"))),
+            c(f32(expl * bh_l("0.9"))),
+            c(f32(f32(bold * bh_l("0.6")) + f32(agg * bh_l("0.3")))),
+            c(f32(f32(agg * bh_l("0.5")) + f32(bold * bh_l("0.3"))))]
 
 
 def bh_trust_from_cohesion(c):
@@ -4948,6 +5231,41 @@ def bhava_rows():
         risk = llm.risk(pd, cv, d)
         m.row("bhava::flow::landscape_stress", "B", [tok(pd), tok(cv), tok(d)],
               [tok(risk), tok(bh_stress_from_landscape(risk))])
+
+    # M4 part 6: trait_seeds_from_genome over genomes as bhava's tests build them (HeritableTrait::new at bhava's
+    # heritabilities) and as struct literals hold them, and fed crossover's offspring, as bhava documents.
+    gnm = GeneticsModel(T32)
+
+    def gtoks(genome):
+        return [tok(x) for t in genome for x in t]
+
+    hs = [bh_l(x) for x in ("0.4", "0.35", "0.3", "0.45", "0.3")]
+
+    def bh_genome(*gts):
+        return [gnm.new(R(x) if not isinstance(x, str) else bh_l(x), h) for x, h in zip(gts, hs)]
+
+    seeds_in = [bh_genome("0.2", "0.5", "0.9", "0.5", "0.5"), bh_genome("0.9", "0.5", "0.3", "0.5", "0.5"),
+                bh_genome("0.3", "0.9", "0.5", "0.7", "0.9"), bh_genome(1.0, 1.0, 1.0, 1.0, 1.0),
+                bh_genome("0.3", "0.8", "0.9", "0.5", "0.7"), gnm.default_genome(), bh_genome(0.0, 0.0, 0.0, 0.0, 0.0),
+                bh_genome(-0.0, -0.0, -0.0, -0.0, -0.0), bh_genome(0.5, 0.5, 0.5, 0.5, 0.5)]
+    gedges = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.25, 0.5, 0.75, 1.0, 2.0, INF)]
+    for k in range(5):
+        for x in gedges:
+            genome = [(R(0.5), h) for h in hs]
+            genome[k] = (x, hs[k])
+            seeds_in.append(genome)
+    seeds_in += [[(R(rng.unit()), R(rng.unit())) for _ in range(5)] for _ in range(40)]
+    for genome in seeds_in:
+        m.row("bhava::compat::trait_seeds_from_genome", "B", gtoks(genome),
+              [tok(x) for x in bh_trait_seeds_from_genome(genome)])
+    dgn = gnm.default_genome()
+    for k in range(30):
+        pa = dgn if k < 4 else [(R(rng.unit()), R(rng.unit())) for _ in range(5)]
+        pb = dgn if k < 2 else [(R(rng.unit()), R(rng.unit())) for _ in range(5)]
+        ms = [R(0.0)] * 5 if k % 2 == 0 and k < 4 else [R(rng.uniform(-0.2, 0.2)) for _ in range(5)]
+        child = gnm.crossover(pa, pb, ms)
+        m.row("bhava::flow::offspring_seeds", "B", gtoks(pa) + gtoks(pb) + [tok(x) for x in ms],
+              gtoks(child) + [tok(x) for x in bh_trait_seeds_from_genome(child)])
     return m
 
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
@@ -4958,7 +5276,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("territory", territory_rows), ("signals", signals_rows),
            ("foraging", foraging_rows), ("landscape", landscape_rows),
            ("gametheory", gametheory_rows), ("coevolution", coevolution_rows),
-           ("mating", mating_rows), ("bhava", bhava_rows)]
+           ("mating", mating_rows), ("genetics", genetics_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

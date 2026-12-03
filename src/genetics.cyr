@@ -1,0 +1,262 @@
+# genetics.cyr — heritable behavioral traits: phenotypic expression, midparent inheritance with mutation, crossover and
+# a genome's fitness in an environment (Rust 1.2.0's `genetics.rs`, quantitative genetics), the f32 tier.
+# scripts/gen_f64.py writes its f64 twin, src/f64/genetics.cyr; the field names are shared (src/genetics_shared.cyr) and
+# default_genome's literals generated (src/genetics_data.cyr).
+#
+# Each function is transcribed in genetics.rs's operation order; genome_fitness sums the weights, then the weighted
+# phenotypes, left to right from the −0.0 seed of Rust's float `Sum` (P1). Rust's five-value array arguments are each
+# a pointer to five consecutive values (a caller's typed array of five), read through the slice helper. One
+# change from 1.2.0 (ADR 002 row 11, D11): HeritableTrait's reader, and so BehavioralGenome's, clamps both fields to
+# [0, 1], as `new` does, where 1.2.0's derived reader took any value; `new` keeps 1.2.0's clamps. The model is
+# scripts/oracle/gen.py's, and tests/golden/genetics.tsv pins it.
+
+# A heritable behavioral trait: its genotypic value and its heritability h² (the share of phenotypic variance due to
+# genes), each in [0, 1] as `new` and the reader leave them. Rust: `HeritableTrait`.
+struct JntHeritableTrait { genotype: f32; heritability: f32; }
+
+# A behavioral genotype: five heritable traits, in this order. Rust: `BehavioralGenome`. The five are consecutive, so a
+# `*JntHeritableTrait` set to the genome and stepped by k reaches trait k.
+struct JntBehavioralGenome {
+    aggression: JntHeritableTrait;
+    boldness: JntHeritableTrait;
+    sociability: JntHeritableTrait;
+    activity: JntHeritableTrait;
+    exploration: JntHeritableTrait;
+}
+
+# ── HeritableTrait ──
+
+# Fills *out with a trait, both values clamped to [0, 1] by Rust's clamp (a NaN passes through). Returns 0. Rust:
+# `HeritableTrait::new`.
+fn jnt_heritable_trait_new(out: *JntHeritableTrait, genotype: f32, heritability: f32): i64 {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var gt: f32 = _jnt_clamp(genotype, zero, one);
+    var h: f32 = _jnt_clamp(heritability, zero, one);
+    out.genotype = gt;
+    out.heritability = h;
+    return 0;
+}
+
+# The expressed phenotype in an environment (clamped to [0, 1]): genotype·h + environment·(1 − h), clamped to [0, 1].
+# Returns the bits. Rust: `HeritableTrait::phenotype`.
+#must_use
+fn jnt_heritable_trait_phenotype(p: *JntHeritableTrait, environment: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var env: f32 = _jnt_clamp(environment, zero, one);
+    var gt: f32 = p.genotype;
+    var h: f32 = p.heritability;
+    var genetic: f32 = gt * h;
+    var rest: f32 = one - h;
+    var environmental: f32 = env * rest;
+    var sum: f32 = genetic + environmental;
+    var r: f32 = _jnt_clamp(sum, zero, one);
+    return r;
+}
+
+# Appends the trait as serde_json writes it: `{"genotype":0.7,"heritability":0.4}`. Returns its length. Rust:
+# `serde_json::to_string(&t)`.
+fn jnt_heritable_trait_to_json(sb, p: *JntHeritableTrait): i64 {
+    return _jnt_jw_fields(sb, p, 2, _JNT_HERITABLE_TRAIT_FIELDS);
+}
+
+# Reads a trait from the node v of the open document doc by serde's derive rules, then clamps both fields to [0, 1]
+# through `new` (D11, ADR 002 row 11). 1 with *out set, or 0 with *out untouched.
+#must_use
+fn _jnt_heritable_trait_read(doc, v, out: *JntHeritableTrait): i64 {
+    var t: JntHeritableTrait;
+    if (_jnt_jr_fields(doc, v, &t, 2, _JNT_HERITABLE_TRAIT_FIELDS) == 0) { return 0; }
+    var gt: f32 = t.genotype;
+    var h: f32 = t.heritability;
+    return jnt_heritable_trait_new(out, gt, h) + 1;
+}
+
+# Reads a HeritableTrait document, the n bytes at text, as serde's derive reads one (an object of its two fields, in
+# any order, unknown fields skipped, or an array of two), then clamps both to [0, 1] (`1.5` reads as 1; D11). Ok(0)
+# with *out filled; Err(JNT_ERR_DESERIALIZE) for a document serde refuses, Err(JNT_ERR_OUT_OF_MEMORY) when its tree
+# can't be had, *out untouched. Rust: `serde_json::from_slice::<HeritableTrait>(text)`.
+fn jnt_heritable_trait_from_json(text, n, out: *JntHeritableTrait): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE && _jnt_heritable_trait_read(&doc, _jnt_json_root(&doc), out) == 0) {
+        e = JNT_ERR_DESERIALIZE;
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the trait as Rust's derived Debug writes it at depth: `HeritableTrait { genotype: 0.7, heritability: 0.4 }`,
+# or with alt 1 one field a line. Returns its length.
+fn jnt_heritable_trait_debug(sb, p: *JntHeritableTrait, alt, depth): i64 {
+    return _jnt_dbg_fields(sb, alt, depth, "HeritableTrait", p, 2, _JNT_HERITABLE_TRAIT_FIELDS);
+}
+
+# ── BehavioralGenome ──
+
+# Fills *out with the default genome: every genotype 0.5, the heritabilities aggression 0.4, boldness 0.35,
+# sociability 0.3, activity 0.45 and exploration 0.3 (generated from 1.2.0's literals). Returns 0. Rust:
+# `BehavioralGenome::default_genome`.
+fn jnt_behavioral_genome_default_genome(out: *JntBehavioralGenome): i64 {
+    var t: JntHeritableTrait;
+    jnt_heritable_trait_new(&t, JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_AGGRESSION_GENOTYPE,
+      JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_AGGRESSION_HERITABILITY);
+    out.aggression = t;
+    jnt_heritable_trait_new(&t, JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_BOLDNESS_GENOTYPE,
+      JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_BOLDNESS_HERITABILITY);
+    out.boldness = t;
+    jnt_heritable_trait_new(&t, JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_SOCIABILITY_GENOTYPE,
+      JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_SOCIABILITY_HERITABILITY);
+    out.sociability = t;
+    jnt_heritable_trait_new(&t, JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_ACTIVITY_GENOTYPE,
+      JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_ACTIVITY_HERITABILITY);
+    out.activity = t;
+    jnt_heritable_trait_new(&t, JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_EXPLORATION_GENOTYPE,
+      JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_EXPLORATION_HERITABILITY);
+    out.exploration = t;
+    return 0;
+}
+
+# Fills *out with the default genome, as default_genome does. Returns 0. Rust: `BehavioralGenome::default()`.
+fn jnt_behavioral_genome_default(out: *JntBehavioralGenome): i64 {
+    return jnt_behavioral_genome_default_genome(out);
+}
+
+# Appends the genome as serde_json writes it: `{"aggression":{"genotype":0.5,"heritability":0.4},"boldness":…}`.
+# Returns its length. Rust: `serde_json::to_string(&g)`.
+fn jnt_behavioral_genome_to_json(sb, p: *JntBehavioralGenome): i64 {
+    var t: *JntHeritableTrait = p;
+    var w = _jnt_sb_byte(sb, 123);
+    var first = 1;
+    var k = 0;
+    while (k < JNT_GENOME_TRAITS) {
+        w = w + _jnt_jw_key(sb, _jnt_name_at(_JNT_BEHAVIORAL_GENOME_FIELDS, JNT_GENOME_TRAITS, k), first);
+        w = w + jnt_heritable_trait_to_json(sb, t + k);
+        first = 0;
+        k = k + 1;
+    }
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a genome from the node v of the open document doc by serde's derive rules, each trait through HeritableTrait's
+# reader (clamped). 1 with *out set, or 0 with *out untouched. Every trait is read before any is stored.
+#must_use
+fn _jnt_behavioral_genome_read(doc, v, out: *JntBehavioralGenome): i64 {
+    var slots[40];
+    if (_jnt_jr_struct(v, _JNT_BEHAVIORAL_GENOME_FIELDS, JNT_GENOME_TRAITS, &slots) == 0) { return 0; }
+    var g: JntBehavioralGenome;
+    var t: *JntHeritableTrait = &g;
+    var k = 0;
+    while (k < JNT_GENOME_TRAITS) {
+        if (_jnt_heritable_trait_read(doc, load64(&slots + 8 * k), t + k) == 0) { return 0; }
+        k = k + 1;
+    }
+    memcpy(out, &g, sizeof(JntBehavioralGenome));
+    return 1;
+}
+
+# Reads a BehavioralGenome document, the n bytes at text, as serde's derive reads one (an object of its five traits, in
+# any order, unknown fields skipped, or an array of five, each trait an object or an array of two), every trait clamped
+# to [0, 1] (D11). Ok(0) with *out filled; Err(JNT_ERR_DESERIALIZE) or Err(JNT_ERR_OUT_OF_MEMORY) with *out untouched.
+# Rust: `serde_json::from_slice::<BehavioralGenome>(text)`.
+fn jnt_behavioral_genome_from_json(text, n, out: *JntBehavioralGenome): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE && _jnt_behavioral_genome_read(&doc, _jnt_json_root(&doc), out) == 0) {
+        e = JNT_ERR_DESERIALIZE;
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the genome as Rust's derived Debug writes it at depth: `BehavioralGenome { aggression: HeritableTrait {
+# genotype: 0.5, heritability: 0.4 }, … }`, or with alt 1 one field a line, each trait nested a level deeper. Returns
+# its length.
+fn jnt_behavioral_genome_debug(sb, p: *JntBehavioralGenome, alt, depth): i64 {
+    var t: *JntHeritableTrait = p;
+    var w = _jnt_dbg_text(sb, "BehavioralGenome");
+    var first = 1;
+    var k = 0;
+    while (k < JNT_GENOME_TRAITS) {
+        var name = _jnt_name_at(_JNT_BEHAVIORAL_GENOME_FIELDS, JNT_GENOME_TRAITS, k);
+        w = w + _jnt_dbg_field(sb, alt, depth, name, first);
+        first = 0;
+        w = w + jnt_heritable_trait_debug(sb, t + k, alt, depth + 1);
+        w = w + _jnt_dbg_next(sb, alt);
+        k = k + 1;
+    }
+    return w + _jnt_dbg_struct_end(sb, alt, depth, JNT_GENOME_TRAITS);
+}
+
+# ── inheritance and fitness ──
+
+# An offspring's genotype from its parents': the midparent (a + b)·0.5 plus the mutation, clamped to [0, 1]. Returns
+# the bits. Rust: `inherit_trait`.
+#must_use
+fn jnt_inherit_trait(parent_a: f32, parent_b: f32, mutation: f32): i64 {  # f32
+    var ab: f32 = parent_a + parent_b;
+    var midparent: f32 = ab * f32_from(0.5);
+    var m: f32 = midparent + mutation;
+    var r: f32 = _jnt_clamp(m, f32_from(0.0), f32_from(1.0));
+    return r;
+}
+
+# Fills *out with the offspring of two genomes: each trait's genotype inherited (inherit_trait, with mutations[k] the
+# k-th of the five values at mutations, in the genome's trait order) and its heritability the parents' mean, both
+# through HeritableTrait::new. Each trait is read from both parents before it is written, so out may be either parent.
+# Returns 0. Rust: `crossover`, which returns the genome.
+fn jnt_crossover(out: *JntBehavioralGenome, parent_a: *JntBehavioralGenome, parent_b: *JntBehavioralGenome,
+  mutations): i64 {
+    var ta: *JntHeritableTrait = parent_a;
+    var tb: *JntHeritableTrait = parent_b;
+    var to: *JntHeritableTrait = out;
+    var k = 0;
+    while (k < JNT_GENOME_TRAITS) {
+        var a: *JntHeritableTrait = ta + k;
+        var b: *JntHeritableTrait = tb + k;
+        var ga: f32 = a.genotype;
+        var gb: f32 = b.genotype;
+        var mu: f32 = _jnt_at(mutations, k);
+        var gt: f32 = jnt_inherit_trait(ga, gb, mu);
+        var ha: f32 = a.heritability;
+        var hb: f32 = b.heritability;
+        var hs: f32 = ha + hb;
+        var h: f32 = hs * f32_from(0.5);
+        jnt_heritable_trait_new(to + k, gt, h);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A genome's fitness in an environment, 0 to 1: the five phenotypes (trait k in environment[k]) weighted by
+# trait_weights[k] and summed, over the weights' sum, clamped; 0 when the weights sum to ≤ 0 (a NaN passes that test).
+# Both sums run left to right from Rust's −0.0 seed. trait_weights and environment each point to five values, in the
+# genome's trait order. Returns the bits. Rust: `genome_fitness`.
+#must_use
+fn jnt_genome_fitness(genome: *JntBehavioralGenome, trait_weights, environment): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var total: f32 = -zero;
+    var k = 0;
+    while (k < JNT_GENOME_TRAITS) {
+        var w: f32 = _jnt_at(trait_weights, k);
+        total = total + w;
+        k = k + 1;
+    }
+    if (total <= zero) { return zero; }
+    var t: *JntHeritableTrait = genome;
+    var weighted: f32 = -zero;
+    k = 0;
+    while (k < JNT_GENOME_TRAITS) {
+        var e: f32 = _jnt_at(environment, k);
+        var ph: f32 = jnt_heritable_trait_phenotype(t + k, e);
+        var wk: f32 = _jnt_at(trait_weights, k);
+        var pw: f32 = ph * wk;
+        weighted = weighted + pw;
+        k = k + 1;
+    }
+    var q: f32 = weighted / total;
+    var r: f32 = _jnt_clamp(q, zero, f32_from(1.0));
+    return r;
+}

@@ -42,8 +42,30 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 3: gametheory (ContestStrategy, hawk–dove, bourgeois with D11's dropped parameter, war of attrition, producer–scrounger) | done 2026-12-03 |
 | M4 part 4: coevolution (EcologicalRole, ArmsRaceTrait, TraitMatchup with its D11 clamp on read, the arms-race terms, Holling type II) | done 2026-12-03 |
 | M4 part 5: mating (mate choice, sexual selection, the competition terms on the binary32 log1p) | done 2026-12-03 |
-| M4 part 6: genetics (HeritableTrait with its D11 clamp on read, BehavioralGenome, inheritance, crossover, fitness), bhava's genome shape | next |
+| M4 part 6: genetics (HeritableTrait with its D11 clamp on read, BehavioralGenome, inheritance, crossover, fitness), bhava's genome shape | done 2026-12-03 |
+| M4 part 7: lifecycle (LifeStage, Kleiber scaling on the correctly rounded `powf`), the last integration test | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 part 6, 2026-12-03** (port-parity.md §27, ADR 002 row 11 as built):
+- **`src/genetics.cyr`** (the f32 tier), **`src/genetics_shared.cyr`** (the field names) and the generated
+  **`src/genetics_data.cyr`** (default_genome's ten literals, each nested `HeritableTrait::new(g, h)` expanded by
+  `gen.py` after checking `new` stores both through a [0, 1] clamp): HeritableTrait (`new`, `phenotype`) and
+  BehavioralGenome (`default_genome`, `Default`, five nested traits) with their codecs and Debug, `inherit_trait`,
+  `crossover` (into `*out`, which may be a parent) and `genome_fitness` (both sums from Rust's −0.0 seed), in
+  genetics.rs's order; each `&[f32; 5]` is a pointer to five values.
+- **The D11 change:** HeritableTrait's reader clamps both fields, and BehavioralGenome's reads its traits through it
+  (row 11).
+- **Rows:** `genetics` has 3,532, all at 0 ulp: `phenotype` 1,328, `inherit_trait` 1,179, `genome_fitness` 490 (the
+  −0.0 seed pinned by three), `new` 225, `crossover` 206 (B), the defaults and both types' codecs and Debug (A). bhava's
+  `trait_seeds_from_genome`: 139 rows appended (`bhava.tsv` 2,222, the earlier rows unchanged). The corpus is 160,048
+  rows on four targets.
+- **Tests:** `tests/genetics.tcyr`, 50 assertions: genetics.rs's eleven tests and five doc tests, the clamps and NaN
+  paths, the defaults, crossover into a parent, fitness's guards and seed, and the nested codecs; its f64 twin passes.
+  `tests/bhava.tcyr` gains bhava's four genome tests, its TraitSeeds round trip and its doc example (88 assertions).
+- **Bookkeeping:** genetics has 15 of 15 items; the ledger has 284 of 363 tests ported.
+- **Bench** (load 5–6): `crossover` 160–173 ns (Rust 4), `genome_fitness` 124–146 ns (Rust 5), most of it calls to
+  the clamp helpers.
+- **Gates:** `scripts/gates.sh` exits 0 in 493 s; coverage 377 of 380 functions (99%).
 
 **M4 part 5, 2026-12-03** (port-parity.md §26):
 - **`src/mating.cyr`** (the f32 tier) and **`src/mating_shared.cyr`** (MatingSystem and CourtshipPhase, their codecs
@@ -642,6 +664,5 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M4 part 6: `genetics` (HeritableTrait with `new`'s clamps and the D11 clamp on read (ADR 002 row 11), BehavioralGenome
-and its default genome, `inherit_trait`, and `crossover` and `genome_fitness` with their `&[f32; 5]` arguments), and
-bhava's genome shape. Then lifecycle (the last integration test), and the M4 exit's reference scenarios.
+M4 part 7: `lifecycle` (LifeStage, `allometric_scale` and Kleiber's laws on the correctly rounded `powf`), with the last
+integration test, `allometric_scaling_consistency`. Then the M4 exit's reference scenarios.

@@ -59,6 +59,9 @@ include "src/coevolution_shared.cyr"
 include "src/coevolution.cyr"
 include "src/mating_shared.cyr"
 include "src/mating.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics_shared.cyr"
+include "src/genetics.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -1076,6 +1079,59 @@ fn bench_mating(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `genetics` (rust-old/benches/benchmarks.rs `bench_genetics`), the same bodies:
+# crossover(default, default, [0.01; 5]); genome_fitness(default, [1.0; 5], [0.5; 5]). A million calls each, in batches
+# of 1,000. Returns 0.
+fn bench_genetics(): i64 {
+    var a: JntBehavioralGenome;
+    var b: JntBehavioralGenome;
+    jnt_behavioral_genome_default_genome(&a);
+    jnt_behavioral_genome_default_genome(&b);
+    var ms: f32[5];
+    var ws: f32[5];
+    var es: f32[5];
+    var k = 0;
+    while (k < 5) {
+        ms[k] = f32_from(0.01);
+        ws[k] = f32_from(1.0);
+        es[k] = f32_from(0.5);
+        k = k + 1;
+    }
+    var child: JntBehavioralGenome;
+    var acc: f32 = f32_from(0.0);
+    var c = bench_new("genetics/crossover");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var i = 0;
+        while (i < 1000) {
+            jnt_crossover(&child, &a, &b, &ms);
+            var cg: f32 = child.exploration.genotype;
+            acc = acc + cg;
+            i = i + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    var f = bench_new("genetics/genome_fitness");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(f);
+        var j = 0;
+        while (j < 1000) {
+            var fit: f32 = jnt_genome_fitness(&a, &ws, &es);
+            acc = acc + fit;
+            j = j + 1;
+        }
+        bench_batch_stop(f, 1000);
+        k = k + 1;
+    }
+    bench_report(f);
+    if (acc < f32_from(0.0)) { println("bench: a genetics answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1278,6 +1334,7 @@ fn main(): i64 {
     bench_gametheory();
     bench_coevolution();
     bench_mating();
+    bench_genetics();
     return 0;
 }
 

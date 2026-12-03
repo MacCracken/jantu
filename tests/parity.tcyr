@@ -77,6 +77,10 @@
 # - `mating` rows (M4 part 5): src/mating.cyr, the f32 tier: FitnessTraits' attractiveness, mate_acceptance (class C,
 #   its `ln_1p` at 0 ulp; the competition an `i:` token, saturated into u32's range), display_cost, selection_pressure
 #   (class C), and the codecs and Debug of MatingSystem, CourtshipPhase and FitnessTraits;
+# - `genetics` rows (M4 part 6): src/genetics.cyr, the f32 tier: HeritableTrait's constructor and phenotype (on raw
+#   states), inherit_trait, BehavioralGenome's default genome, crossover and genome_fitness (a genome's ten values,
+#   then each five-value array, as `g:` tokens), and the codecs and Debug of HeritableTrait and BehavioralGenome (the
+#   readers clamping, ADR 002 row 11);
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -132,6 +136,9 @@ include "src/coevolution_shared.cyr"
 include "src/coevolution.cyr"
 include "src/mating_shared.cyr"
 include "src/mating.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics_shared.cyr"
+include "src/genetics.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2285,6 +2292,145 @@ fn _par_mating(fp, fl): i64 {
     return 0;
 }
 
+# ── genetics rows ───────────────────────────────────────────────────────────────────
+
+# Fills the genome at p (a JntBehavioralGenome; untyped, so p + 4·i steps bytes) from the inputs k … k + 9, `g:` each:
+# each trait's genotype then heritability, in the genome's order (a raw state, as a struct literal holds it). Returns 1.
+fn _par_genome_in(p, k): i64 {
+    var i = 0;
+    while (i < 10) {
+        store32(p + 4 * i, _par_in(k + i));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# Appends the ten values of the genome at p (untyped, as above), each trait's genotype then heritability. Returns 1.
+fn _par_got_genome(p): i64 {
+    var i = 0;
+    while (i < 10) {
+        _par_got_g(load32(p + 4 * i));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# Fills the five values at a from the inputs k … k + 4. Returns 1.
+fn _par_five_in(a, k): i64 {
+    var i = 0;
+    while (i < 5) {
+        store32(a + 4 * i, _par_in(k + i));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# Appends the seven seeds at p (a BhTraitSeeds; untyped, so p + 4·i steps bytes), in bhava's field order. Returns 1.
+fn _par_got_seeds(p): i64 {
+    var i = 0;
+    while (i < 7) {
+        _par_got_g(load32(p + 4 * i));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# One `genetics` row (src/genetics.cyr, src/genetics_shared.cyr and src/genetics_data.cyr).
+fn _par_genetics(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var ht: JntHeritableTrait;
+    var ga: JntBehavioralGenome;
+    var gb: JntBehavioralGenome;
+    if (_par_eq(fp, fl, "genetics::HeritableTrait::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = jnt_heritable_trait_from_json(np, load64(&lw), &ht);
+        if (is_err_result(t) == 1) { _par_got_err(v); return 1; }
+        var hg: f32 = ht.genotype;
+        var hh: f32 = ht.heritability;
+        _par_got_g(load32(&hg));
+        _par_got_g(load32(&hh));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "genetics::BehavioralGenome::from_json") == 1) {
+        var gw[8];
+        var gp = _par_in_bytes(0, &gw);
+        if (gp == 0) { return 0 - 1; }
+        var t2, v2 = jnt_behavioral_genome_from_json(gp, load64(&gw), &ga);
+        if (is_err_result(t2) == 1) { _par_got_err(v2); return 1; }
+        return _par_got_genome(&ga);
+    }
+    if (_par_eq(fp, fl, "genetics::BehavioralGenome::default_genome") == 1) {
+        jnt_behavioral_genome_default_genome(&ga);
+        return _par_got_genome(&ga);
+    }
+    if (_par_eq(fp, fl, "genetics::BehavioralGenome::default") == 1) {
+        jnt_behavioral_genome_default(&ga);
+        return _par_got_genome(&ga);
+    }
+    if (_par_eq(fp, fl, "genetics::crossover") == 1) {
+        if (_par_in_n != 25) { return 0 - 1; }
+        _par_genome_in(&ga, 0);
+        _par_genome_in(&gb, 10);
+        var ms: f32[5];
+        _par_five_in(&ms, 20);
+        var child: JntBehavioralGenome;
+        jnt_crossover(&child, &ga, &gb, &ms);
+        return _par_got_genome(&child);
+    }
+    if (_par_eq(fp, fl, "genetics::genome_fitness") == 1) {
+        if (_par_in_n != 20) { return 0 - 1; }
+        _par_genome_in(&ga, 0);
+        var ws: f32[5];
+        var es: f32[5];
+        _par_five_in(&ws, 10);
+        _par_five_in(&es, 15);
+        _par_got_g(jnt_genome_fitness(&ga, &ws, &es));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "genetics::BehavioralGenome::to_json") == 1
+      || _par_eq(fp, fl, "genetics::BehavioralGenome::debug") == 1) {
+        if (_par_in_n != 10) { return 0 - 1; }
+        _par_genome_in(&ga, 0);
+        if (_par_eq(fp, fl, "genetics::BehavioralGenome::to_json") == 1) {
+            return _par_text(sb, jnt_behavioral_genome_to_json(sb, &ga));
+        }
+        return _par_debug_both(&jnt_behavioral_genome_debug, &ga);
+    }
+    var a: f32 = _par_in(0);
+    var b: f32 = _par_in(1);
+    if (_par_eq(fp, fl, "genetics::inherit_trait") == 1) {
+        var mu: f32 = _par_in(2);
+        _par_got_g(jnt_inherit_trait(a, b, mu));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "genetics::HeritableTrait::new") == 1) {
+        jnt_heritable_trait_new(&ht, a, b);
+        var ng: f32 = ht.genotype;
+        var nh: f32 = ht.heritability;
+        _par_got_g(load32(&ng));
+        _par_got_g(load32(&nh));
+        return 1;
+    }
+    ht.genotype = a;
+    ht.heritability = b;
+    if (_par_eq(fp, fl, "genetics::HeritableTrait::phenotype") == 1) {
+        var env: f32 = _par_in(2);
+        _par_got_g(jnt_heritable_trait_phenotype(&ht, env));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "genetics::HeritableTrait::to_json") == 1) {
+        return _par_text(sb, jnt_heritable_trait_to_json(sb, &ht));
+    }
+    if (_par_eq(fp, fl, "genetics::HeritableTrait::debug") == 1) {
+        return _par_debug_both(&jnt_heritable_trait_debug, &ht);
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2328,6 +2474,29 @@ fn _par_bhava(fp, fl): i64 {
         var lr: f32 = _par_in(0);
         _par_got_g(_bh_stress_from_landscape(lr));
         return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::compat::trait_seeds_from_genome") == 1) {
+        if (_par_in_n != 10) { return 0 - 1; }
+        var bg: JntBehavioralGenome;
+        _par_genome_in(&bg, 0);
+        var ts: BhTraitSeeds;
+        _bh_trait_seeds_from_genome(&bg, &ts);
+        return _par_got_seeds(&ts);
+    }
+    if (_par_eq(fp, fl, "bhava::flow::offspring_seeds") == 1) {
+        if (_par_in_n != 25) { return 0 - 1; }
+        var pa: JntBehavioralGenome;
+        var pb: JntBehavioralGenome;
+        _par_genome_in(&pa, 0);
+        _par_genome_in(&pb, 10);
+        var mu: f32[5];
+        _par_five_in(&mu, 20);
+        var child: JntBehavioralGenome;
+        jnt_crossover(&child, &pa, &pb, &mu);
+        _par_got_genome(&child);
+        var cs: BhTraitSeeds;
+        _bh_trait_seeds_from_genome(&child, &cs);
+        return _par_got_seeds(&cs);
     }
     if (_par_eq(fp, fl, "bhava::flow::landscape_stress") == 1) {
         var lpd: f32 = _par_in(0);
@@ -2531,6 +2700,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "gametheory") == 1) { return _par_gametheory(fp, fl); }
     if (_par_eq(mp, ml, "coevolution") == 1) { return _par_coevolution(fp, fl); }
     if (_par_eq(mp, ml, "mating") == 1) { return _par_mating(fp, fl); }
+    if (_par_eq(mp, ml, "genetics") == 1) { return _par_genetics(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);

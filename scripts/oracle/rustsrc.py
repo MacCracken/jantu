@@ -326,13 +326,23 @@ def struct_names(src, ty):
     return re.findall(r"^\s*(?:pub(?:\(crate\))? )?(\w+):", body[1:-1], re.M)
 
 
-def new_fields(src, ty, names):
-    """The `Self { … }` literal of `impl <ty>`'s fn new, as (field, value text) pairs."""
+def new_fields(src, ty, names, ctor="new"):
+    """The `Self { … }` literal of `impl <ty>`'s fn ctor (`new`, or another constructor such as `default_genome`), as
+    (field, value text) pairs."""
     imp = block(src, rf"impl {ty} \{{")
-    g = struct_fields(block(fn_body(imp, "new")[1:], r"Self \{"))
+    g = struct_fields(block(fn_body(imp, ctor)[1:], r"Self \{"))
     if [k for k, _ in g] != names:
-        raise ValueError(f"{ty}::new fields {[k for k, _ in g]} != {names}")
+        raise ValueError(f"{ty}::{ctor} fields {[k for k, _ in g]} != {names}")
     return g
+
+
+def new_params(src, ty):
+    """The parameter names of `impl <ty>`'s fn new, in order."""
+    imp = block(src, rf"impl {ty} \{{")
+    m = re.search(r"\bfn new\(([^)]*)\)", imp)
+    if not m:
+        raise ValueError(f"no {ty}::new")
+    return [p.split(":")[0].strip() for p in m.group(1).split(",") if p.strip()]
 
 
 def default_fields(src, ty, names):

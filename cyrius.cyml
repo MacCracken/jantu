@@ -81,4 +81,7 @@ modules = [
     "src/coevolution.cyr",
     "src/mating_shared.cyr",
     "src/mating.cyr",
+    "src/genetics_data.cyr",
+    "src/genetics_shared.cyr",
+    "src/genetics.cyr",
 ]

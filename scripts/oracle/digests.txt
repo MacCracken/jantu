@@ -1,6 +1,6 @@
 # sha256 of each generated golden file (D2: the corpus is not committed; gen.py --check requires these).
 # MPFR 4.2.2; regenerate after a reviewed change: python3 -I -B scripts/oracle/gen.py --digests .
-b61cb636f63d79e3231bfc50d7e55c18b5a4e607191b68e1d165c7ac072e46b1  tests/golden/bhava.tsv
+d3179965539a12968b8731a0cb0810d681ddef164df6f2ac351faec8f20475a9  tests/golden/bhava.tsv
 ca7664aa2907763bc63758984f1d9dfd489ae6f72a3a756363611b9b67d14ac6  tests/golden/coevolution.tsv
 951c8a789c3f617fe075609d89c0f449472ce64a1f7434bf95b2cb2181f34796  tests/golden/constants.tsv
 cc859af9995a5b904c54e19c0c261a5162c5d05ad6cbbd6915871aa709a00c16  tests/golden/contagion.tsv
@@ -8,6 +8,7 @@ bdfad5bb507df2732e7ac1c47159309846f52b5b0c455131b2afee19076cc122  tests/golden/d
 72448abc4c68418848ce20d7c2135478bbb945133557ff31eaf5e4285f0de8d6  tests/golden/error.tsv
 ec5ac01ab14bdb962a2cf5ca05a70e57e6c536ed0f6e2e3524d7c07073d97ef1  tests/golden/foraging.tsv
 e86cc412daa052451c15bec24af25474183c809480c3b892bc5558b853f30520  tests/golden/gametheory.tsv
+7cb32eed9d7e4ca83195cb18ccd1e3e22791b305bf4e4bd1cd4b883d40e26e62  tests/golden/genetics.tsv
 fad8e8a0fd69ff046c46c382d8cce700db627783380cf943819eb34c06d2267e  tests/golden/habituation.tsv
 746e9a2dbc7bd0ee88e939e1413b65a05715868865f2247588d904904145bad8  tests/golden/instinct.tsv
 0e684009025ecb4626f496ea80d52e4ead9346ef903eabf874994ce815194245  tests/golden/json.tsv
@@ -18,7 +19,7 @@ a7ecd5c558d6edc4e86ba058dc9f701970da959121f488237f6b5157921dc50a  tests/golden/m
 e1f5fafa428423430a670690ac4f890643de268292e2f752172a72b1af6e042e  tests/golden/mating.tsv
 6b88781d8d9fe064d81b59e33b7a3945753eabbab38c225587e24d3006f77c76  tests/golden/memory.tsv
 83fe58da9ed7f3af50c3b5b1dece1b9a1c39dcac1f3059f7a9ccea4c5fa3896e  tests/golden/midpoints.tsv
-5c8012b4be347152033d97b8b42250ac30cf86a71de8ec36bfda2af963afe3ff  tests/golden/modules.txt
+49e99793e95ae0908082df49d08f8fcdb006045f8f99282157c5bdc15909b552  tests/golden/modules.txt
 d9daf171f4b89fc511be92ad1edf81ba85ed693b1dfd4c26991ca72f2eb96ddb  tests/golden/pack.tsv
 102077f0cf981fc525ddb90defd852a1efbaaf015259f83d206399ca340f8248  tests/golden/signals.tsv
 ed1e04363195ac1473f1008608f3960e14cb8873163a7ed24d50081fe512d52b  tests/golden/social.tsv

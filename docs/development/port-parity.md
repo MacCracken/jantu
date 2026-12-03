@@ -1353,3 +1353,59 @@ selection pressure's guard at −0 and −1, its NaN, infinity and value at 1 (1
 FitnessTraits (traits read round-trip, a refusal leaves them untouched), and runs the four functions on its bits and
 its next word as the competition (the attractiveness, the acceptance and the cost in [0, 1] or NaN, the pressure at
 least 1 or NaN).
+
+## 27. genetics (M4 part 6, 2026-12-03)
+
+`src/genetics.cyr`, the f32 tier, with `src/genetics_shared.cyr` (HeritableTrait's and BehavioralGenome's field names)
+and the generated `src/genetics_data.cyr` (default_genome's literals). Its f64 twin and suite are generated, and the
+suite passes.
+
+**Generated literals.** `BehavioralGenome::default_genome` sets each trait with `HeritableTrait::new(g, h)`, two
+literals. `gen.py`'s `ctor_literals` now reads a named constructor (not only `new` and `Default`) and expands a nested
+constructor's literals to `<field>_<parameter>`, after checking in the source that the nested `new` stores each
+parameter as `<parameter>.clamp(0.0, 1.0)` and that each literal lies in [0, 1], so the stored value is the literal:
+`JNT_BEHAVIORAL_GENOME_DEFAULT_GENOME_AGGRESSION_GENOTYPE` and so on, ten of them, with `JNT64_` twins.
+
+**Transcribed in genetics.rs's order.** `HeritableTrait::new` clamps both fields (Rust's clamp, a NaN passing).
+`phenotype` clamps the environment, then is `genotype·h + environment·(1 − h)`, clamped; a NaN environment gives NaN
+even at h = 1 (NaN · 0). `inherit_trait` is `(a + b)·0.5 + mutation`, clamped. BehavioralGenome holds its five traits
+as nested struct fields, consecutive, so a `*JntHeritableTrait` set to the genome and stepped by k reaches trait k
+(probed: 8-byte steps over a 40-byte genome). `crossover` gives trait k `new(inherit_trait(a.g, b.g, mutations[k]),
+(a.h + b.h)·0.5)`, reading both parents' trait k before writing it, so the offspring may be written over a parent; it
+fills `*out` (Rust returns the genome). `genome_fitness` sums the weights left to right from Rust's −0.0 seed (P1),
+gives 0 for a total ≤ 0 (a NaN passes, an infinite weight gives inf / inf), then sums `phenotype(e_k)·w_k` from the
+same seed and returns the clamped quotient: −0 genotypes in a −0 environment give −0, which a +0 seed would not
+(three rows pin it). Each `&[f32; 5]` argument is a pointer to five consecutive values read through `_jnt_at`.
+
+**The D11 change** (ADR 002 row 11, as built). 1.2.0's derived readers took any value; the port's HeritableTrait reader
+reads both fields, then clamps them through `new` (`-0.0` stays −0), and BehavioralGenome's reads each of its five
+traits through it (an object of traits in any order, or an array of five, each trait an object or an array of two).
+
+| Rows (`tests/golden/genetics.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `HeritableTrait::new`: 15 × 15 values (NaN, ±inf, −1, ±0, the smallest subnormal, 0.1 to 1, 2) | A | 225 |
+| `HeritableTrait::phenotype`: 15 × 15 raw states × a third of 15 environments; 200 drawn; the tests' | B | 1,328 |
+| `inherit_trait`: 15 × 15 parents × a third of 13 mutations (NaN, ±inf, −1 to 1); 200 drawn; the tests' | B | 1,179 |
+| `BehavioralGenome::default_genome`, `BehavioralGenome::default` | A | 1 + 1 |
+| `crossover`: the default genome with itself under six mutation sets (NaN and ±inf among them); 100 drawn pairs; 60 pairs of edge values; 40 raw genomes past [0, 1] with the default | B | 206 |
+| `genome_fitness`: 5 genomes (the default, −0 genotypes, all 0, all 1, a NaN) × 12 weight sets (all 0, all −0, a negative total, NaN, inf, subnormals, 10³⁰, 3·10³⁸) × half of 8 environments; 200 drawn; 50 of edge values | B | 490 |
+| HeritableTrait's writer and Debug (19 traits) and reader (30 documents: field order, the array form and a short one, out-of-range and infinite values clamped, −0, a null, a string or a missing field, an unknown field) | A | 19 + 19 + 30 |
+| BehavioralGenome's writer and Debug (8 genomes, NaN, ±inf and −0 among them) and reader (18 documents: mixed object and array traits in any order, arrays of arrays, four traits, out-of-range traits clamped, a missing or mistyped field, a misnamed trait, an unknown field) | A | 8 + 8 + 18 |
+
+Every row passes at 0 ulp on the four targets.
+
+**bhava's genome shape.** `trait_seeds_from_genome` (bhava 2.0.0's `src/compat.rs`, transcribed in
+`tests/bhava_compat.cyr` with TraitSeeds and its serde codec): each of four genotypes clamped and mapped to [−1, 1],
+then seven seeds, each clamped. 109 rows (bhava's test genomes, the default, each genotype at 12 edges, 40 drawn) and 30
+`bhava::flow::offspring_seeds` rows (crossover's child, then its seeds) are appended to `bhava.tsv` (2,222; the earlier
+rows unchanged). `tests/bhava.tcyr` runs bhava's four tests, its round trip of TraitSeeds and its doc example.
+
+**Tests.** `tests/genetics.tcyr` has 50 assertions: genetics.rs's eleven tests and five doc tests as written, the
+constructor's clamps and NaN, the phenotype on a raw state and with a NaN environment, inheritance's NaN and infinite
+mutations and NaN parent, the reader's clamps, −0 and refusal (the trait untouched), the default genome's literals and
+Default, crossover of the default with itself, the midparent and mean heritability, crossover written over a parent,
+fitness for weights summing to 0, −0 or less, NaN and infinite weights, one weight alone, the −0.0 seed, and both
+types' codecs and Debug (the genome's 246-byte document, 344- and 470-byte Debug texts, a short buffer, arrays of
+arrays clamped, four traits refused with the genome untouched). The fuzz harness reads every input as a HeritableTrait
+and a BehavioralGenome (each read in [0, 1], round-tripping, a refusal leaving it untouched), and runs the phenotype,
+inheritance, crossover and fitness on its first 40 bytes (each value in [0, 1] or NaN).

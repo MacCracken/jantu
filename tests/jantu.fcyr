@@ -7,8 +7,8 @@
 # the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals, foraging, landscape, gametheory, coevolution, mating), with a round trip on what they take. The
-# soorat builders' float inputs join at M6.
+# territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics), with a round trip on what they
+# take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -60,6 +60,9 @@ include "src/coevolution_shared.cyr"
 include "src/coevolution.cyr"
 include "src/mating_shared.cyr"
 include "src/mating.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics_shared.cyr"
+include "src/genetics.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -362,6 +365,7 @@ fn fuzz_modules(data, len) {
     fuzz_gametheory(data, len);
     fuzz_coevolution(data, len);
     fuzz_mating(data, len);
+    fuzz_genetics(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -1028,6 +1032,78 @@ fn fuzz_mating(data, len) {
     return 0;
 }
 
+# 1 when every one of the n values at p (consecutive) lies in [0, 1] or is NaN, else 0.
+fn _fz_unit_or_nan(p, n) {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var k = 0;
+    while (k < n) {
+        var x: f32 = load32(p + 4 * k) & 0xFFFFFFFF;
+        if (_jnt_is_nan(x) == 0 && (x < zero || x > one)) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}
+
+# The input as a HeritableTrait and a BehavioralGenome (each read is in [0, 1] and round-trips; a refusal leaves *out
+# untouched); then on its first 40 bytes, read as a raw genome, with its first and second 20 as five values each: the
+# phenotype, inheritance, crossover and fitness (each value in [0, 1] or NaN).
+fn fuzz_genetics(data, len) {
+    var ht: JntHeritableTrait;
+    var seed: f32 = f32_from(0.25);
+    jnt_heritable_trait_new(&ht, seed, seed);
+    var t, v = jnt_heritable_trait_from_json(data, len, &ht);
+    if (is_err_result(t) == 1) {
+        var g0: f32 = ht.genotype;
+        if (v != JNT_ERR_DESERIALIZE || g0 != seed) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (_fz_unit_or_nan(&ht, 2) == 0 || _jnt_is_nan(ht.genotype) == 1) { _fz_bad = _fz_bad + 1; }
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_heritable_trait_to_json(sb, &ht);
+        var h2: JntHeritableTrait;
+        var t2, v2 = jnt_heritable_trait_from_json(_fz_json_out, w, &h2);
+        if (is_err_result(t2) == 1 || memeq(&ht, &h2, sizeof(JntHeritableTrait)) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var gn: JntBehavioralGenome;
+    jnt_behavioral_genome_default_genome(&gn);
+    var dg: JntBehavioralGenome;
+    jnt_behavioral_genome_default_genome(&dg);
+    var tg, vg = jnt_behavioral_genome_from_json(data, len, &gn);
+    if (is_err_result(tg) == 1) {
+        if (vg != JNT_ERR_DESERIALIZE || memeq(&gn, &dg, sizeof(JntBehavioralGenome)) == 0) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (_fz_unit_or_nan(&gn, 10) == 0) { _fz_bad = _fz_bad + 1; }
+        var sg = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wg = jnt_behavioral_genome_to_json(sg, &gn);
+        var g2: JntBehavioralGenome;
+        var t3, v3 = jnt_behavioral_genome_from_json(_fz_json_out, wg, &g2);
+        if (is_err_result(t3) == 1 || memeq(&gn, &g2, sizeof(JntBehavioralGenome)) == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_behavioral_genome_debug(sbd, &gn, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 40) {
+        var raw: JntBehavioralGenome;
+        memcpy(&raw, data, sizeof(JntBehavioralGenome));
+        var e: f32 = load32(data + 36) & 0xFFFFFFFF;
+        var rt: JntHeritableTrait = raw.activity;
+        var ph: f32 = jnt_heritable_trait_phenotype(&rt, e);
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var it: f32 = jnt_inherit_trait(a, b, e);
+        var child: JntBehavioralGenome;
+        jnt_crossover(&child, &raw, &dg, data + 20);
+        var f: f32 = jnt_genome_fitness(&raw, data, data + 20);
+        var bad = 0;
+        if (_fz_unit_or_nan(&ph, 1) == 0 || _fz_unit_or_nan(&it, 1) == 0) { bad = 1; }
+        if (_fz_unit_or_nan(&child, 10) == 0 || _fz_unit_or_nan(&f, 1) == 0) { bad = 1; }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -1036,7 +1112,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 68;
+    var nseeds = 70;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -1106,6 +1182,8 @@ fn main() {
     store64(seeds + 520, "[1.5,-0,{\"GroupDefense\":null}]");
     store64(seeds + 528, "{\"condition\":0.9,\"display_quality\":0.85,\"territory_quality\":0.8,\"vigor\":0.8}");
     store64(seeds + 536, "[0.9,1e39,-0,0.5,\"Lek\"]");
+    store64(seeds + 544, "{\"aggression\":{\"genotype\":0.5,\"heritability\":0.4},\"boldness\":[0.5,0.35]}");
+    store64(seeds + 552, "[[1.5,-0.5],[0.5,0.35],{\"genotype\":-0,\"heritability\":1e39},[0.5,0.45],[2,0.3]]");
     var i = 0;
     while (i < 50000) {
         var n = 0;

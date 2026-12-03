@@ -1,0 +1,13 @@
+# genetics_shared.cyr — genetics.rs's precision-free part, shared by both tiers (ADR 005, as built): HeritableTrait's
+# and BehavioralGenome's field names. src/genetics.cyr (the f32 tier) and its generated f64 twin both use them;
+# scripts/gen_f64.py never transforms this file, so `[lib.dual]` defines them once.
+
+# HeritableTrait's fields in declaration order, as serde and Debug name them.
+var _JNT_HERITABLE_TRAIT_FIELDS = "genotype\0heritability\0";
+
+# BehavioralGenome's fields in declaration order, as serde and Debug name them.
+var _JNT_BEHAVIORAL_GENOME_FIELDS = "aggression\0boldness\0sociability\0activity\0exploration\0";
+
+# The number of traits in a BehavioralGenome, and of values in crossover's mutations and genome_fitness's weights and
+# environment (Rust's five-element arrays).
+const JNT_GENOME_TRAITS = 5;
