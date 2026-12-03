@@ -261,6 +261,43 @@ fn bench_log1pf(): i64 {
     return 0;
 }
 
+# The binary32 pow (src/crf32.cyr, M4): `_jnt_cr_powf` at (70, 0.75) (lifecycle's bench, the fast path) and the exact
+# path alone there (`_jnt_cr_powf_exact`, the function before the fast path). A million calls each, in batches of
+# 1,000. Returns 0.
+fn bench_powf(): i64 {
+    var x: f32 = f32_from(70.0);
+    var y: f32 = f32_from(0.75);
+    var acc = 0;
+    var b = bench_new("math/powf (70, 0.75)");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            acc = acc + _jnt_cr_powf(x, y);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var c = bench_new("math/powf, the exact path alone (70, 0.75)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            acc = acc + _jnt_cr_powf_exact(x, y);
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    if (acc == 7) { println("bench: unreachable"); }
+    return 0;
+}
+
 # 1.2.0's criterion group `instinct` (rust-old/benches/benchmarks.rs `bench_instinct`), the same bodies:
 # DriveLevel::new(0.75); update_priority on a fear instinct at drive 0.8; dominant_instinct over the nine types, drive
 # i/9 each, priorities updated. A million calls each, in batches of 1,000. Returns 0.
@@ -1374,6 +1411,7 @@ fn main(): i64 {
     bench_report(b);
     bench_expf();
     bench_log1pf();
+    bench_powf();
     bench_stress();
     bench_instinct();
     bench_survival();

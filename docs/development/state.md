@@ -44,8 +44,17 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 5: mating (mate choice, sexual selection, the competition terms on the binary32 log1p) | done 2026-12-03 |
 | M4 part 6: genetics (HeritableTrait with its D11 clamp on read, BehavioralGenome, inheritance, crossover, fitness), bhava's genome shape | done 2026-12-03 |
 | M4 part 7: lifecycle (LifeStage, Kleiber scaling on the correctly rounded `powf`), the last integration test | done 2026-12-03 |
+| The binary32 pow's fast path (probe P14: every x at jantu's exponents, 2³⁰ pairs) | done 2026-12-03 |
 | M4 exit: the reference scenarios (hawk–dove and the contest payoffs, Holling and the marginal value theorem, optimal diet, the landscape of fear, Kleiber, Zahavi) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**The binary32 pow's fast path, 2026-12-03** (port-parity.md §4.10, ADR 003 as built), after part 7:
+`_jnt_cr_powf` evaluates x^y in binary64 to 2⁻⁵⁰ for x > 0 and y ≠ 0 finite with a normal binary32 result. ln x is a
+double-double on kimiya's table, y·ln x has an exact high part, and e^t comes from kimiya's exp table. It narrows the
+value when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes the exact path. Probe P14 compared
+every binary32 x at 0.75, 0.25, −0.25, −0.3, 0.5 and 2, and 2³⁰ seeded pairs, with the exact path: 0 differ, largest
+error 1 ulp. `powf` 145 → 88–89 ns, lifecycle's laws 157–165 → 96–97 ns. The probe gate runs samples of both modes
+on three targets; every golden row is unchanged. `scripts/gates.sh` exits 0 in 447 s.
 
 **M4 part 7, 2026-12-03** (port-parity.md §28):
 - **`src/lifecycle.cyr`** (the f32 tier) and **`src/lifecycle_shared.cyr`** (LifeStage, its codec and Debug):

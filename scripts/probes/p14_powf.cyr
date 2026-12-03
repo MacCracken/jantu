@@ -1,0 +1,180 @@
+# Probe 14 (M4, the binary32 pow's fast path): src/crf32.cyr's `_jnt_cr_powf` against its exact path alone
+# (`_jnt_cr_powf_exact`, kimiya's correctly rounded binary64 pow narrowed, the midpoint settled by the accurate path).
+# Two arguments are too many to scan, so two modes. scripts/probes/p14_powf.py runs them (`--scan`, `--pairs`) and
+# requires no difference; scripts/probes/run.sh runs a sample of each on x86_64 ELF, aarch64 and PE.
+#
+#   cyrius build scripts/probes/p14_powf.cyr build/probes/p14_powf
+#   P14_Y=<bits> P14_START=<bits> P14_END=<bits> [P14_STEP=<n>] ./build/probes/p14_powf    (every x at one y)
+#   P14_PAIRS=<n> [P14_SEED=<n>] ./build/probes/p14_powf                                    (n seeded (x, y) pairs)
+#
+# For each (x, y): both functions' bits (a NaN result compared as NaN), a `diff <x> <y> <fast> <exact>` line for each of
+# the first 10 that differ; for a pair in the fast path's domain whose fast value the exponent test keeps, that value's
+# distance from kimiya's correctly rounded binary64 x^y in binary64 ulps (their bit patterns' difference: both positive
+# and normal), and whether the rounding test took it or fell back. The pairs mode draws x and y as xorshift64* bit
+# patterns: a quarter any x > 0 with any y; a quarter any x > 0 with y in [2^-30, 2^8); a quarter x in [1/2, 2) with
+# y in [2^-30, 2^17); a quarter x in [1/2, 2) with y in [2^7, 2^24). At the end:
+# `p14 <y|pairs> <start> <end>: <n> compared, <d> differ, <f> fast, <g> fell back, max <u> ulps`.
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+
+# A decimal environment variable, or dflt when it is unset.
+fn p14_env(name, dflt): i64 {
+    var s = getenv(name);
+    if (s == 0) { return dflt; }
+    var v = 0;
+    var i = 0;
+    while (load8(s + i) >= 48 && load8(s + i) <= 57) {
+        v = v * 10 + load8(s + i) - 48;
+        i = i + 1;
+    }
+    return v;
+}
+
+# 1 when the binary32 bits b are a NaN.
+#must_use
+fn p14_nan(b): i64 {
+    if ((b & 0x7FFFFFFF) > 0x7F800000) { return 1; }
+    return 0;
+}
+
+var _p14_n = 0;
+var _p14_bad = 0;
+var _p14_fast = 0;
+var _p14_fell = 0;
+var _p14_maxu = 0;
+var _p14_s = 88172645463325252;
+
+# The next xorshift64* word.
+fn p14_next(): i64 {
+    var x = _p14_s;
+    x = x ^ (x >> 12);
+    x = x ^ (x << 25);
+    x = x ^ (x >> 27);
+    _p14_s = x;
+    return x * 2685821657736338717;
+}
+
+# Compares the two functions at the binary32 bits xb and yb, and measures the fast value where the caller would use it.
+fn p14_one(xb, yb): i64 {
+    var xf: f32 = xb;
+    var yf: f32 = yb;
+    var a = _jnt_cr_powf(xf, yf) & 0xFFFFFFFF;
+    var e = _jnt_cr_powf_exact(xf, yf) & 0xFFFFFFFF;
+    _p14_n = _p14_n + 1;
+    if (a != e && (p14_nan(a) == 0 || p14_nan(e) == 0)) {
+        if (_p14_bad < 10) {
+            print("diff ", 5);
+            fmt_hex0x(xb);
+            print(" ", 1);
+            fmt_hex0x(yb);
+            print(" ", 1);
+            fmt_hex0x(a);
+            print(" ", 1);
+            fmt_hex0x(e);
+            println("");
+        }
+        _p14_bad = _p14_bad + 1;
+    }
+    var ay = yb & 0x7FFFFFFF;
+    if (xb >= 1 && xb < 0x7F800000 && ay >= 1 && ay < 0x7F800000) {
+        var xd: f64 = f32_to(xf);
+        var yd: f64 = f32_to(yf);
+        var rb = _jnt_powf_fast(xd, yd);
+        var ex = (rb >> 52) & 0x7FF;
+        if (ex > 897 && ex < 1150) {
+            var cr: f64 = _jnt_km_cr_pow(xd, yd);
+            var u = rb - load64(&cr);
+            if (u < 0) { u = 0 - u; }
+            if (u > _p14_maxu) { _p14_maxu = u; }
+            var d = (rb & 0x1FFFFFFF) - 0x10000000;
+            if (d > _JNT_POWF_GUARD || d < 0 - _JNT_POWF_GUARD) {
+                _p14_fast = _p14_fast + 1;
+            } else {
+                _p14_fell = _p14_fell + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+# A random binary32 y with |y| in [2^lo, 2^hi), either sign, as bits.
+fn p14_rand_y(lo, hi): i64 {
+    var w = p14_next();
+    var ef = 127 + lo + ((w >> 1) & 0x7FFFFFFF) % (hi - lo);
+    var yb = (ef << 23) | ((w >> 32) & 0x7FFFFF);
+    if ((w & 1) == 1) { yb = yb | 0x80000000; }
+    return yb;
+}
+
+# Runs the requested mode and prints the summary.
+fn main(): i64 {
+    alloc_init();
+    var pairs = p14_env("P14_PAIRS", 0);
+    var start = 0;
+    var end = 0;
+    if (pairs > 0) {
+        var seed = p14_env("P14_SEED", 1);
+        _p14_s = _p14_s ^ (seed * 0x9E3779B97F4A7C15);
+        if (_p14_s == 0) { _p14_s = 1; }
+        end = pairs;
+        var i = 0;
+        while (i < pairs) {
+            var w = p14_next();
+            var kind = (w >> 3) & 3;
+            var xb = 0;
+            var yb = 0;
+            if (kind < 2) {
+                xb = 1 + ((w >> 8) & 0x7FFFFFFF) % 0x7F7FFFFF;
+                if (kind == 0) {
+                    yb = (p14_next() >> 7) & 0xFFFFFFFF;
+                } else {
+                    yb = p14_rand_y(0 - 30, 8);
+                }
+            } else {
+                xb = 0x3F000000 + ((w >> 8) & 0x7FFFFFFF) % 0x01000000;
+                if (kind == 2) {
+                    yb = p14_rand_y(0 - 30, 17);
+                } else {
+                    yb = p14_rand_y(7, 24);
+                }
+            }
+            p14_one(xb, yb);
+            i = i + 1;
+        }
+        print("p14 pairs ", 10);
+    } else {
+        var y = p14_env("P14_Y", 0x3F400000);
+        start = p14_env("P14_START", 0);
+        end = p14_env("P14_END", 4294967296);
+        var step = p14_env("P14_STEP", 1);
+        var x = start;
+        while (x < end) {
+            p14_one(x, y);
+            x = x + step;
+        }
+        print("p14 ", 4);
+        fmt_hex0x(y);
+        print(" ", 1);
+    }
+    fmt_int(start);
+    print(" ", 1);
+    fmt_int(end);
+    print(": ", 2);
+    fmt_int(_p14_n);
+    print(" compared, ", 11);
+    fmt_int(_p14_bad);
+    print(" differ, ", 9);
+    fmt_int(_p14_fast);
+    print(" fast, ", 7);
+    fmt_int(_p14_fell);
+    print(" fell back, max ", 16);
+    fmt_int(_p14_maxu);
+    println(" ulps");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

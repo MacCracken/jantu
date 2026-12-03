@@ -433,6 +433,63 @@ rows (each a fallback) and landscape's `perceived_risk`.
 table reduction) and 23–24 ns at 0.003 (the series), against the exact path's 98–99 ns; landscape's
 `perceived_risk` 67–68 ns against 139–147 ns.
 
+### 4.10 P14: the binary32 pow's fast path (M4, 2026-12-03)
+
+`_jnt_cr_powf` was kimiya's correctly rounded binary64 pow, narrowed, with the rare midpoint settled by the accurate
+path: 145 ns a call, all of lifecycle's three Kleiber laws (§28), and migration's cost takes it at M5. kimiya's pow
+works to about 2⁻⁶³ (a double-double ln to degree 8, Dekker's product, a double-double exp) because a binary64 result
+needs it. A binary32 result needs about 2⁻⁴⁵. `_jnt_cr_powf` now takes the method of §4.8 and §4.9 for a binary32
+x > 0 and y ≠ 0, both finite, whose x^y lies in [2⁻¹²⁵, 2¹²⁷), a binary32 normal with room on both sides:
+- **ln x as a double-double** (`_jnt_powf_fast`). kimiya's reduction on its table: x = 2^e·m with m in [0.7495,
+  1.499), ln x = e·ln 2 − ln c_j + ln(1 + r). x's 24-bit m and c_j's at most 10 significant bits make r = m·c_j − 1
+  exact, with |r| < 2⁻⁹·⁴. e·ln2h is exact (|e| ≤ 150). s0 = e·ln2h + lh and s1 = s0 + r are Fast2Sums: |e·ln2h| >
+  |lh| unless e = 0, and every −ln c_j off interval 256 is at least 2⁻⁹ > |r|. ln(1 + r) − r = r²·(−1/2 + r/3 − r²/4 +
+  r³/5 − r⁴/6 + r⁵/7) by Horner's rule (truncation under 2⁻⁷⁸·⁴, roundings under 2⁻⁷¹·²). The low word adds e·ln2m,
+  the table's middle word (−ln c_j to 2⁻¹⁰⁸ with the high word) and the two sums' errors, and a last Fast2Sum
+  normalises the pair. The table's interval 256 is m in [1 − 2⁻¹¹, 1 + 2⁻¹⁰) with c = 1, so for e = 0 there ln x is
+  ln(1 + r) alone and its error is under 2⁻⁶² of it. Everywhere else |ln x| ≥ 2⁻¹¹ (checked over the table) and the
+  absolute error under 2⁻⁷⁰·³ is under 2⁻⁵⁹·³ of it.
+- **t = y·ln x without a product's rounding.** h1 is h with its low 24 bits cleared (29 significant bits), so y·h1 is
+  exact for y's 24 bits, and so is y·(h − h1). Only y·l and the low sum round, under 2⁻⁸⁰ of t. With ln x's error,
+  th + tl is within 2⁻⁵⁹·²·|t| of y·ln x: 2⁻⁵²·⁶ at |t| ≤ 100, past which the fast path declines.
+- **e^t** by kimiya's exp reduction. k = round(th·512/ln 2) with |k| < 2¹⁷, so k·L1 is exact (L1 has 33 bits) and
+  th − k·L1 is exact by Sterbenz. Then r = (th − k·L1) − (k·L2 − tl) to 2⁻⁶³·⁴ with |r| < 2⁻¹⁰·⁵, e^r − 1 by its
+  degree-4 Taylor polynomial (truncation under 2⁻⁵⁹·⁵), 2^(j/512) as A_j + B_j rounded once, and the power of two
+  added to the exponent bits: under 2⁻⁵¹·⁹⁷.
+- **In all**, under 2⁻⁵¹·² of x^y, stated as 2⁻⁵⁰ (8 binary64 ulps). A binary64 transcription in Python of the same
+  operations, run against MPFR during development, gave at most 1 ulp on 175,006 pairs (subnormal x, x near 1 with y
+  up to 2¹⁷, jantu's exponents). Its rounding test agreed with MPFR's binary32 pow on all 243,620 pairs it answered.
+- **The rounding test** is the exp's: a result more than `_JNT_POWF_GUARD` = 1,024 ulps from the binary32 midpoint
+  pattern narrows to the correctly rounded binary32. Anything nearer takes the exact path (`_jnt_cr_powf_exact`, the
+  M0 function), and so does every other (x, y): x ≤ 0, ±inf or NaN; y ±0, ±inf or NaN; |t| > 100; and a result
+  outside [2⁻¹²⁵, 2¹²⁷). Exact results that are binary32 midpoints (x² of a 12-bit x, say) lie within the guard of
+  the midpoint pattern and go to the exact path, where kimiya's exactness test settles them.
+
+**The proof.** Two arguments cannot be scanned exhaustively, so P14 (`scripts/probes/p14_powf.py`) scans every
+binary32 x at each exponent jantu calls `powf` with, and at 0.5 and 2 (exact results and midpoints), and samples
+pairs. It compares `_jnt_cr_powf` with `_jnt_cr_powf_exact` bit for bit, and the fast value with kimiya's correctly
+rounded binary64 x^y. The full run took 20 minutes on 12 processes:
+
+| Run | Compared | Differ | Fast path | Fell back | Largest error |
+|---|---|---|---|---|---|
+| `--scan`, y = 0.75 (Kleiber's metabolic rate), every x | 4,294,967,296 | **0** | 2,139,086,816 | 8,223 | 1 ulp |
+| y = 0.25 (lifespan) | 4,294,967,296 | **0** | 2,139,085,736 | 9,303 | 1 ulp |
+| y = −0.25 (heart rate) | 4,294,967,296 | **0** | 2,139,086,366 | 8,673 | 1 ulp |
+| y = −0.3 (migration's cost) | 4,294,967,296 | **0** | 2,139,086,878 | 8,161 | 1 ulp |
+| y = 0.5 | 4,294,967,296 | **0** | 2,139,086,122 | 8,917 | 1 ulp |
+| y = 2 | 4,294,967,296 | **0** | 1,056,853,224 | 111,384 | 1 ulp |
+| `--pairs`: 2³⁰ seeded (x, y), a quarter each: any x and y; any x, y in [2⁻³⁰, 2⁸); x in [½, 2), y in [2⁻³⁰, 2¹⁷); x in [½, 2), y in [2⁷, 2²⁴) | 1,073,741,824 | **0** | 597,005,849 | 1,772 | 1 ulp |
+
+The guard is 1,024 ulps and the bound 8; the largest error measured anywhere is 1. y = 2 falls back 25 times as often
+as the rest: a binary32 x's square is exact in binary64 and its low bits are structured, and the true midpoints among
+them must take the exact path. `run.sh --gate` runs a sample of both modes on x86_64 ELF, aarch64 and PE (every 4,099th
+x at y = 0.75, and 10⁶ pairs): 0 differences, and the same lines on all three. Every golden row is unchanged:
+`f32::powf`'s 956 rows, its 9 midpoint rows (each a fallback) and lifecycle's 2,924 class-C rows.
+
+**Cost** (pinned, three rounds, `expf` at its recorded 25 ns and memory's `reinforce` at 20–21 ns in the same
+rounds): `powf` at (70, 0.75) 88–89 ns against the exact path's 145 ns; lifecycle's three laws 96–97 ns against
+157–165 ns.
+
 ## 5. Logging: `JANTU_LOG` against Rust's filter (M1 part 2, 2026-12-02)
 
 1.2.0's `try_init` installs `EnvFilter::try_from_env("JANTU_LOG").unwrap_or_else(|_| EnvFilter::new("warn"))` as the

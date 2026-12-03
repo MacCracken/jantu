@@ -3899,10 +3899,134 @@ fn _jnt_cr_cosf(x: f32): i64 {
     return _jnt_f32_pick(y, s);
 }
 
-# x^y, correctly rounded to binary32, as bits. A negative result (x < 0, y an odd integer) is −|x|^y, so the side is
-# taken on magnitudes. Mirrors `f32::powf`.
+# The binary32 pow's fast path, the method of the exp's and the log1p's: x^y in binary64 to well under 2^-45 of it, and
+# the same rounding test. For a binary32 x > 0 and a non-zero binary32 y, both finite, whose x^y is a binary32 normal in
+# [2^-125, 2^127), the fast value's error is below 2^-50 of it, 8 of its binary64 ulps (the bound below; the scans
+# measure the largest, port-parity.md §4.10). A result more than _JNT_POWF_GUARD ulps from a binary32 midpoint narrows
+# to the correctly rounded binary32; a nearer one, and every other (x, y), takes the exact path. Probe P14 compares
+# the result with the exact path's over all 2^32 x at each of jantu's exponents and over sampled pairs.
+const _JNT_POWF_GUARD = 1024;
+
+# x^y in binary64 for a binary32 x > 0 and a binary32 y, both finite, as its bits, to under 2^-50 of it when |y·ln x|
+# ≤ 100 (else 0, which the caller's exponent test refuses): the fast path of _jnt_cr_powf.
+#
+# ln x as a double-double h + l, by kimiya's ln reduction on its table (src/crmath.cyr `_jnt_km_ln_core`), in plain
+# binary64: x = 2^e·m with m in [0.7495, 1.499), ln x = e·ln 2 − ln c_j + ln(1 + r), c_j the table's 1/m with at most
+# 10 significant bits, so r = m·c_j − 1 is exact for x's 24-bit m, and |r| < 2^-9.4. e·ln2h is exact (ln2h has 42
+# bits, |e| ≤ 150); −ln c_j is the table's high and middle words (to 2^-108); s0 = e·ln2h + lh and s1 = s0 + r are
+# Fast2Sums (|e·ln2h| > |lh| unless e = 0, and |s0| ≥ 2^-9 > |r| unless s0 = 0); ln(1 + r) − r is r²·(−1/2 + r/3 −
+# r²/4 + r³/5 − r⁴/6 + r⁵/7) by Horner's rule, its truncation under 2^-78.4 and its roundings under 2^-71.2; the low
+# word sums e·ln2m, the middle word, that and the two sums' errors. On the table's interval 256 (m in [1 − 2^-11,
+# 1 + 2^-10), c = 1) with e = 0, ln x is ln(1 + r) alone and its error under 2^-62 of it; elsewhere |ln x| ≥ 2^-11
+# and the error, under 2^-70.3, is under 2^-59.3 of it. A last Fast2Sum makes h + l a normalised double-double.
+#
+# t = y·ln x as th + tl: h's low 24 bits cleared give h1 (29 bits), so th = y·h1 is exact for y's 24 bits, as is
+# y·(h − h1); tl adds y·l, rounding under 2^-80 of t. With ln x's error, th + tl is within 2^-59.2·|t| of y·ln x:
+# 2^-52.6 at |t| ≤ 100.
+#
+# e^t by kimiya's exp reduction (src/crmath.cyr `_jnt_km_exp_core`): k = round(th·512/ln 2) (|k| < 2^17, so k·L1 is
+# exact and th − k·L1 exact by Sterbenz), r = (th − k·L1) − (k·L2 − tl) to 2^-63.4 with |r| < 2^-10.5, e^r − 1 by its
+# degree-4 Taylor polynomial (truncation under 2^-59.5), 2^(j/512) as A_j + B_j rounded once, and the power of two
+# added to the exponent bits: under 2^-51.97. In all, under 2^-51.2 of x^y, which the bound above rounds up to 2^-50.
+#must_use
+#pure
+fn _jnt_powf_fast(xd: f64, yd: f64): i64 {
+    var ui = load64(&xd);
+    var t = ui - 0x3FE7FC0000000000;
+    var e = t >>> 52;
+    var ti = ((t >> 43) & 511) * 32;
+    var mb = ui - (e << 52);
+    var m: f64 = mb;
+    var c: f64 = load64(&_JNT_KM_CR_LN_T + ti);
+    var lh: f64 = load64(&_JNT_KM_CR_LN_T + ti + 8);
+    var lm: f64 = load64(&_JNT_KM_CR_LN_T + ti + 16);
+    var r: f64 = (m * c) - 1.0;                    # exact
+    var c3: f64 = _JNT_KM_CR_LN_C3;                # 1/3
+    var c4: f64 = _JNT_KM_CR_LN_C4;                # −1/4
+    var c5: f64 = _JNT_KM_CR_LN_C5;                # 1/5
+    var c6: f64 = _JNT_KM_CR_LN_C6;                # −1/6
+    var c7: f64 = _JNT_KM_CR_LN_C7;                # 1/7
+    var pp: f64 = (r * c7) + c6;
+    pp = (r * pp) + c5;
+    pp = (r * pp) + c4;
+    pp = (r * pp) + c3;
+    pp = (r * pp) - 0.5;
+    var z: f64 = r * r;
+    var p: f64 = z * pp;                           # ln(1 + r) − r
+    var ef: f64 = f64_from(e);
+    var ln2h: f64 = _JNT_KM_CR_LN_LN2H;
+    var ln2m: f64 = _JNT_KM_CR_LN_LN2M;
+    var a: f64 = ef * ln2h;                        # exact
+    var s0: f64 = a + lh;
+    var d0: f64 = lh - (s0 - a);
+    var s1: f64 = s0 + r;
+    var d1: f64 = r - (s1 - s0);
+    var lo: f64 = (((ef * ln2m) + lm) + p) + (d0 + d1);
+    var h: f64 = s1 + lo;
+    var l: f64 = lo - (h - s1);                    # h + l = s1 + lo exactly
+    var hb = load64(&h) & 0xFFFFFFFFFF000000;
+    var h1: f64 = hb;
+    var h2: f64 = h - h1;
+    var th: f64 = yd * h1;                         # exact: 24 + 29 bits
+    var tl: f64 = (yd * h2) + (yd * l);
+    var ath: f64 = f64_abs(th);
+    var lim: f64 = 100.0;
+    if (ath > lim) { return 0; }
+    var inv: f64 = _JNT_KM_CR_EXP_INVLN2N;
+    var el1: f64 = _JNT_KM_CR_EXP_L1;
+    var el2: f64 = _JNT_KM_CR_EXP_L2;
+    var tt: f64 = (th * inv) + 6755399441055744.0;    # 1.5·2^52: rounds th·512/ln 2 to an integer
+    var kd: f64 = tt - 6755399441055744.0;
+    var k = load64(&tt) - 0x4338000000000000;
+    var rh: f64 = th - (kd * el1);                 # exact
+    var sk: f64 = (kd * el2) - tl;
+    var xr: f64 = rh - sk;
+    var p3: f64 = _JNT_KM_CR_EXP_P3;               # 1/6
+    var p4: f64 = _JNT_KM_CR_EXP_P4;               # 1/24
+    var q2: f64 = (xr * p4) + p3;
+    q2 = (xr * q2) + 0.5;
+    var q: f64 = ((xr * xr) * q2) + xr;            # e^r − 1 to 2^-59.4
+    var tj = (k & 511) * 32;
+    var ta: f64 = load64(&_JNT_KM_CR_EXP_T + tj);
+    var tb: f64 = load64(&_JNT_KM_CR_EXP_T + tj + 8);
+    var tab: f64 = ta + tb;
+    var y0: f64 = (tab * q) + tab;
+    return load64(&y0) + ((k >>> 9) << 52);
+}
+
+# x^y, correctly rounded to binary32, as bits. Mirrors `f32::powf`. For a binary32 x > 0 and a non-zero y, both finite,
+# the fast path (_jnt_powf_fast) and its rounding test when its result lies in [2^-125, 2^127); otherwise (x ≤ 0, ±inf
+# or NaN, y ±0, ±inf or NaN, a result outside that range, or a fast result within the guard of a midpoint) the exact
+# path.
 #must_use
 fn _jnt_cr_powf(x: f32, y: f32): i64 {
+    var xb = load32(&x) & 0xFFFFFFFF;
+    var yb = load32(&y) & 0x7FFFFFFF;
+    # x positive and finite (its sign bit clear, below +inf's 0x7F800000), y finite and neither zero.
+    if (xb >= 1 && xb < 0x7F800000 && yb >= 1 && yb < 0x7F800000) {
+        var xd: f64 = f32_to(x);
+        var yd: f64 = f32_to(y);
+        var rb = _jnt_powf_fast(xd, yd);
+        var ex = (rb >> 52) & 0x7FF;
+        # 897 is 2^-126's exponent field and 1150 is 2^127's: the result in [2^-125, 2^127), a binary32 normal with
+        # room for the fast value's error on both sides.
+        if (ex > 897 && ex < 1150) {
+            var d = (rb & 0x1FFFFFFF) - 0x10000000;
+            if (d > _JNT_POWF_GUARD || d < 0 - _JNT_POWF_GUARD) {
+                var y0: f64 = rb;
+                return f32_from(y0);
+            }
+        }
+    }
+    return _jnt_cr_powf_exact(x, y);
+}
+
+# x^y correctly rounded to binary32 by the exact path alone: kimiya's correctly rounded binary64 pow, narrowed, the
+# midpoint settled by the accurate path's sign. A negative result (x < 0, y an odd integer) is −|x|^y, so the side is
+# taken on magnitudes. _jnt_cr_powf before its fast path, kept as the reference the scans compare it with
+# (scripts/probes/p14_powf.cyr) and as its fallback's definition.
+#must_use
+fn _jnt_cr_powf_exact(x: f32, y: f32): i64 {
     var xd: f64 = f32_to(x);
     var yd: f64 = f32_to(y);
     var r: f64 = _jnt_km_cr_pow(xd, yd);

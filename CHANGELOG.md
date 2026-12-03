@@ -332,6 +332,14 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   arguments: 0 differ, the fast value's largest error is 5 binary64 ulps against a guard of 1,024, and 5,771 arguments
   fall back. `log1pf` goes from 98–99 to 35–37 ns (23–24 ns below 2⁻⁸) and `landscape/perceived_risk` from 139–147 to
   67–68 ns (Rust: 6 ns), pinned. A strided sample of the scan runs in the probe gate on x86_64 ELF, aarch64 and PE.
+- **The binary32 pow** (`_jnt_cr_powf`, after M4 part 7): the same method, for x > 0 and y ≠ 0 finite with a normal
+  binary32 result. ln x is a double-double on kimiya's table, exact in its reduction for a binary32 x; y·ln x keeps an
+  exact high part by y's 24 bits; e^t comes from kimiya's exp table. That gives a value within 2⁻⁵⁰ of x^y, then the
+  same rounding test; the exact path takes the rest. Two arguments cannot be scanned exhaustively, so probe P14
+  (`scripts/probes/p14_powf.py`) compares the two on every binary32 x at jantu's exponents (0.75, 0.25, −0.25, −0.3)
+  and at 0.5 and 2, and on 2³⁰ seeded pairs. 0 differ, and the fast value's largest error is 1 binary64 ulp against a
+  guard of 1,024. `powf` goes from 145 to 88–89 ns, and lifecycle's three laws from 157–165 to 96–97 ns (Rust: 5 ns),
+  pinned. Samples of both modes run in the probe gate on x86_64 ELF, aarch64 and PE.
 - **`_jnt_at` inlined** (M3 part 1): `#inline` on the slice reader takes `social/group_cohesion_100` from 461–474 ns
   to 278–284 ns (Rust: 40 ns), pinned, three rounds each at a load average of 5.
 - **`_jnt_f32_is_mid`** decides with two integer tests on the bits for every normal binary32 result. That cut the

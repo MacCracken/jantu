@@ -79,6 +79,17 @@ arguments with the exact path: no difference, the fast value's largest error 5 u
 `log1pf` from 98 to 35 ns and landscape's `perceived_risk` from about 143 to 68 ns. `sinf`, `cosf` and `powf` keep the
 exact path.
 
+## As built: the binary32 pow's fast path (M4, 2026-12-03)
+
+`_jnt_cr_powf` takes the same method for a binary32 x > 0 and y ≠ 0, both finite, whose x^y is a binary32 normal in
+[2⁻¹²⁵, 2¹²⁷). ln x is a double-double from kimiya's ln table, exact in its reduction for x's 24 bits. The product
+y·ln x keeps its high part exact by y's 24 bits. e^t comes from kimiya's exp table with a degree-4 polynomial. The
+result, under 2⁻⁵⁰ of x^y, narrows unless it lies within 1,024 binary64 ulps of a binary32 midpoint; everything else
+takes the exact path. With two arguments the proof cannot be exhaustive. Probe P14 (port-parity.md §4.10) compared
+every binary32 x at jantu's four exponents and at 0.5 and 2, and 2³⁰ seeded pairs, with the exact path: no
+difference, and the fast value's largest error 1 ulp. It cuts `powf` from 145 to 89 ns and lifecycle's three laws from
+about 160 to 97 ns. `sinf` and `cosf` keep the exact path.
+
 ## Alternatives considered
 
 - **The stdlib builtins or ganita's f32 functions (≤ 1 ulp).** Rejected: not correctly rounded, and not the same bits

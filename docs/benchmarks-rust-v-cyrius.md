@@ -479,3 +479,21 @@ to core 5, at a load average of 3–5 (memory's `reinforce` at 21–22 ns and `m
 then the binary32 midpoint test) and a multiplication. Rust's is glibc's or libm's `powf`, not correctly rounded.
 `expf` and `log1pf` gained a binary64 fast path with an exhaustive proof (P12, P13); `powf` has none, and it is the
 whole of these rows.
+
+### The binary32 pow's fast path (M4, 2026-12-03)
+
+`_jnt_cr_powf` gained the exp's method (port-parity.md §4.10): a binary64 value within 2⁻⁵⁰ of x^y and a rounding test
+before the exact path, proven by probe P14 on every binary32 x at jantu's exponents and on 2³⁰ pairs. Three rounds,
+pinned to core 5 (`math/expf` at 25 ns and memory's `reinforce` at 20–21 ns in the same rounds).
+
+| Row | Before | After |
+|---|---|---|
+| `math/powf (70, 0.75)` | 145 ns (the exact path alone) | 88–89 ns |
+| `lifecycle/basal_metabolic_rate` (70, 70) (Rust 5 ns) | 158–165 ns | 96 ns |
+| `lifecycle/estimated_lifespan` (70, 10) (Rust 5 ns) | 159–164 ns | 96 ns |
+| `lifecycle/heart_rate_bpm` (70, 200) (Rust 5 ns) | 157–164 ns | 97 ns |
+
+**Findings.** The fast value is about 55 binary64 operations and three table loads. The exact path it replaces was
+kimiya's binary64 pow to its own correct rounding (to about 2⁻⁶³, with a degree-8 ln and Dekker's product), then the
+binary32 midpoint test. A binary32 answer needs far less: here 2⁻⁵⁰. What is left of each lifecycle law beyond the
+`powf` is its guard, a call and a multiplication.

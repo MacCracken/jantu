@@ -22,6 +22,9 @@
 #   PE. The full scan (`p12_expf.py --scan`: all 2^32 patterns, about a minute on 12 processes) runs by hand.
 # - p13 (the binary32 log1p's fast path, M4): the same for `_jnt_cr_log1pf` against its exact path, every 4099th
 #   pattern on x86_64 ELF, aarch64 and PE. The full scan (`p13_log1pf.py --scan`, all 2^32 patterns) runs by hand.
+# - p14 (the binary32 pow's fast path, M4): `_jnt_cr_powf` against its exact path at every 4099th binary32 x with
+#   y = 0.75, and on 10^6 seeded (x, y) pairs, on x86_64 ELF, aarch64 and PE. The full runs (`p14_powf.py --scan`: all
+#   2^32 x at six exponents; `--pairs`: 2^30 pairs) run by hand.
 # - p11's tests and bench (stress.rs's ten numeric #[test]s and its criterion group, in the f32 conventions, with their
 #   `gen_f64.py --file` twins): one driver per tier; the tests must pass on x86_64 ELF, aarch64 and PE in both tiers,
 #   and the benches build warning-free here and are timed outside --gate.
@@ -56,7 +59,7 @@ python3 -I -B scripts/gen_f64.py . --file scripts/probes/p11_bench.cyr "$OUT/p11
 
 # Every probe builds; only p8 warns, and exactly as often as it has diagnosed traps ("large static data" aside).
 for p in p0_f32 p1_math p2_fmod p3_midpoints p4_slices p5_soorat_mem p7_json p8_float_hygiene p9_cost p11_driver p12_expf \
-    p13_log1pf; do
+    p13_log1pf p14_powf; do
     if ! cyrius build "scripts/probes/$p.cyr" "$OUT/$p" > "$OUT/$p.build" 2>&1; then
         FAILED+=("build $p")
         grep -vE '^note' "$OUT/$p.build" | head -5
@@ -308,6 +311,30 @@ if grep -q ' 0 differ, ' "$OUT/p13-sample-elf.out" && cmp -s "$OUT/p13-sample-el
 else
     FAILED+=("p13 sample: a difference, or the targets disagree")
     head -3 "$OUT/p13-sample-elf.out" "$OUT/p13-sample-aarch64.out" "$OUT/p13-sample-pe.out"
+fi
+
+# p14's samples on every target, one at a time: the fast binary32 pow against its exact path, every 4099th x at
+# y = 0.75 and 10^6 seeded (x, y) pairs; no difference, and the same lines on all three.
+cyrius build --aarch64 scripts/probes/p14_powf.cyr "$OUT/p14_powf-a64" > "$OUT/p14-a64.build" 2>&1 \
+    || FAILED+=("build p14 --aarch64")
+cyrius build --win scripts/probes/p14_powf.cyr "$OUT/p14_powf.exe" > "$OUT/p14-pe.build" 2>&1 \
+    || FAILED+=("build p14 --win")
+p14sample() { # p14sample <label> <cmd...>
+    local label=$1
+    shift
+    { env P14_Y=1061158912 P14_START=0 P14_END=4294967296 P14_STEP=4099 "$@" \
+        && env P14_PAIRS=1000000 P14_SEED=7 "$@"; } > "$OUT/p14-sample-$label.out" 2>&1 || FAILED+=("p14 sample $label")
+}
+p14sample elf "./$OUT/p14_powf"
+p14sample aarch64 qemu-aarch64 "./$OUT/p14_powf-a64"
+p14sample pe env WINEDEBUG=-all wine "./$OUT/p14_powf.exe"
+if [ "$(grep -c ' 0 differ, ' "$OUT/p14-sample-elf.out")" = 2 ] \
+    && cmp -s "$OUT/p14-sample-elf.out" "$OUT/p14-sample-aarch64.out" \
+    && cmp -s "$OUT/p14-sample-elf.out" "$OUT/p14-sample-pe.out"; then
+    echo "probe p14 samples: $(tr '\n' ';' < "$OUT/p14-sample-elf.out") the same on ELF, aarch64 and PE"
+else
+    FAILED+=("p14 samples: a difference, or the targets disagree")
+    head -3 "$OUT/p14-sample-elf.out" "$OUT/p14-sample-aarch64.out" "$OUT/p14-sample-pe.out"
 fi
 
 # p10: the library on the bare-metal and AGNOS targets, warning-free.
