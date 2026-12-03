@@ -4176,6 +4176,36 @@ def gametheory_rows():
             k = None
         m.row("gametheory::ContestStrategy::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize") if k is None else g.e("ContestStrategy", kinds[k])])
+
+    # The M4 exit's scenarios: the hawk–dove replicator (T, frames of 10 ticks: inputs V, C, dt and the share; outputs
+    # the share and the last w_H − w_D), the bourgeois ESS (B), the war of attrition's asymmetry (B) and the
+    # producer–scrounger equilibrium (B).
+    runs = [(2.0, 10.0, "0.05"), (2.0, 10.0, "0.95"), (4.0, 10.0, "0.05"), (4.0, 10.0, "0.95"), (8.0, 10.0, "0.5"),
+            (10.0, 5.0, "0.05"), (10.0, 10.0, "0.5"), (1.0, 100.0, "0.5"), (50.0, 60.0, "0.05")]
+    runs += [(rng.uniform(0.5, 20.0), rng.uniform(1.0, 40.0), rng.unit()) for _ in range(3)]
+    dt = L("0.1")
+    for v, c, p0 in runs:
+        v, c = R(v), R(c)
+        p = L(p0) if isinstance(p0, str) else R(p0)
+        for _ in range(20):
+            ins = [tok(v), tok(c), tok(dt), tok(p)]
+            for _ in range(10):
+                p, diff = hd_tick(gm, p, v, c, dt)
+            m.row("gametheory::scenario::hawk_dove", "T", ins, [tok(p), tok(diff)])
+    for v in (0.5, 1.0, 2.0, 4.0, 8.0, 10.0, 12.0, 20.0):
+        for c in (1.0, 5.0, 10.0, 20.0, 100.0):
+            m.row("gametheory::scenario::bourgeois", "B", [tok(R(v)), tok(R(c))],
+                  [tok(x) for x in bourgeois_scenario(gm, R(v), R(c))])
+    for _ in range(20):
+        v, c = R(rng.uniform(0.0, 30.0)), R(rng.uniform(0.0, 30.0))
+        m.row("gametheory::scenario::bourgeois", "B", [tok(v), tok(c)], [tok(x) for x in bourgeois_scenario(gm, v, c)])
+    for v in (0.5, 1.0, 10.0, 20.0):
+        for k in range(11):
+            m.row("gametheory::scenario::attrition", "B", [tok(R(v)), g.i(k)], [tok(attrition_scenario(gm, R(v), k))])
+    for share in ("0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.8", "1.0"):
+        for group in (1, 2, 3, 5, 10, 20, 50, 100):
+            m.row("gametheory::scenario::producer_scrounger", "B", [tok(L(share)), g.i(group)],
+                  [g.i(scrounger_equilibrium(gm, L(share), group))])
     return m
 
 
@@ -4564,6 +4594,14 @@ def mating_rows():
         xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
         m.row("mating::FitnessTraits::from_json", "A", [g.sb(d)],
               [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs])
+
+    # The M4 exit's scenario: Zahavi's handicap (B), the best display at each condition k/10 and weight 1, 2 or 4, and
+    # at ten drawn ones.
+    hc = [(R(R(float(k)) / L("10.0")), R(w)) for w in (1.0, 2.0, 4.0) for k in range(11)]
+    hc += [(R(rng.unit()), R(rng.uniform(0.5, 5.0))) for _ in range(10)]
+    for c, w in hc:
+        k, net = handicap_scenario(mm, c, w)
+        m.row("mating::scenario::handicap", "B", [tok(c), tok(w)], [g.i(k), tok(net)])
     return m
 
 
@@ -4901,6 +4939,12 @@ def lifecycle_rows():
             k = None
         m.row("lifecycle::LifeStage::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize") if k is None else g.e("LifeStage", stages[k])])
+
+    # The M4 exit's scenario: Kleiber's law and a lifetime's heartbeats across body sizes (C), over masses 2^(k/2)
+    # from 2^-6 to 2^13 kg and a few animals' (a mouse's 20 g to an elephant's 5 t).
+    for mass in [R(2.0 ** (k / 2.0)) for k in range(-12, 27)] + [L(x) for x in ("0.02", "0.5", "5.0", "70.0", "500.0",
+                                                                               "5000.0")]:
+        m.row("lifecycle::scenario::kleiber", "C", [tok(mass)], [tok(x) for x in kleiber_scenario(lm, mass)])
     return m
 
 
@@ -4989,6 +5033,92 @@ def quorum_time(sw, total, start, a, b, th, limit=1000):
             return t
         v = quorum_tick(total, v, a, b)
     return -1
+
+
+# ── the M4 exit: reference scenarios ──
+#
+# Port plan §6.2's scenarios for M4's modules, as the M3 exit's: scripts over the port's functions in a fixed order,
+# their own arithmetic rounded at the tier's precision, pinned as rows appended to each module's file; the suites assert
+# the literature's properties in both tiers. Part 1:
+# - The hawk–dove ESS (Maynard Smith & Price 1973): replicator dynamics on hawk_dove_payoff, p += dt·p·(1 − p)·(w_H −
+#   w_D) with w the expected payoffs against the population, converging to hawk_dove_ess's V/C (1 when V ≥ C).
+# - The bourgeois ESS (Maynard Smith & Parker 1976): owner and intruder equally likely; a resident convention's mean
+#   payoff (bourgeois_payoff) against a hawk mutant's and a dove mutant's (hawk_dove_payoff against the convention's
+#   moves), and the mixed ESS population's mean.
+# - The war of attrition with assessment (Enquist & Leimar 1983): war_of_attrition_duration between strengths
+#   (1 ± d)/2, shortening as the asymmetry d grows.
+# - The producer–scrounger game (Barnard & Sibly 1981; Vickery et al. 1991): the producer keeps producer_payoff, each
+#   scrounger takes an equal part of every find's remainder, (1 − f)·G·(1 − share)/(f·G + 1); the equilibrium is the
+#   first scrounger fraction k/1000 at which producing pays as well, Vickery's 1 − share − 1/G.
+# - Kleiber's law (Kleiber 1932) and the invariant heartbeats of a lifetime (Levine 1997): the metabolic rate, the
+#   mass-specific rate and heart_rate_bpm × estimated_lifespan_years across body sizes.
+# - Zahavi's handicap (Zahavi 1975; Grafen 1990): a male of condition c shows the display k/100 that maximises w ×
+#   attractiveness − display_cost; costlier for a male in poor condition, the display rises with condition.
+
+
+def hd_tick(gm, p, v, c, dt):
+    """One replicator step of the hawk share p: (the new share, w_H − w_D at p)."""
+    R, L = gm.R, gm.L
+    q = R(L("1.0") - p)
+    wh = R(R(p * gm.payoff(1, 1, v, c)) + R(q * gm.payoff(1, 0, v, c)))
+    wd = R(R(p * gm.payoff(0, 1, v, c)) + R(q * gm.payoff(0, 0, v, c)))
+    diff = R(wh - wd)
+    return R(p + R(R(R(dt * p) * q) * diff)), diff
+
+
+def bourgeois_scenario(gm, v, c):
+    """[the convention's mean payoff, a hawk mutant's, a dove mutant's, the mixed ESS population's mean]."""
+    R, L = gm.R, gm.L
+    half = L("0.5")
+    wb = R(R(gm.bourgeois(1, v) + gm.bourgeois(0, v)) * half)
+    whm = R(R(gm.payoff(1, 0, v, c) + gm.payoff(1, 1, v, c)) * half)
+    wdm = R(R(gm.payoff(0, 0, v, c) + gm.payoff(0, 1, v, c)) * half)
+    p = gm.ess(v, c)
+    q = R(L("1.0") - p)
+    wh = R(R(p * gm.payoff(1, 1, v, c)) + R(q * gm.payoff(1, 0, v, c)))
+    wd = R(R(p * gm.payoff(0, 1, v, c)) + R(q * gm.payoff(0, 0, v, c)))
+    return [wb, whm, wdm, R(R(p * wh) + R(q * wd))]
+
+
+def attrition_scenario(gm, v, k):
+    """The contest's duration between strengths (1 + d)/2 and (1 − d)/2, d = k/10."""
+    R, L = gm.R, gm.L
+    d = R(R(float(k)) / L("10.0"))
+    return gm.attrition(v, R(R(L("1.0") + d) * L("0.5")), R(R(L("1.0") - d) * L("0.5")))
+
+
+def scrounger_equilibrium(gm, share, group):
+    """The first k in 0 … 1000 at which a producer does as well as a scrounger at scrounger fraction k/1000, or -1."""
+    R, L = gm.R, gm.L
+    gf = R(float(group))
+    for k in range(1001):
+        f = R(R(float(k)) / L("1000.0"))
+        n = R(gf * f)
+        scr = R(R(R(R(L("1.0") - f) * gf) * R(L("1.0") - share)) / R(n + L("1.0")))
+        if gm.producer(share, group, f) >= scr:
+            return k
+    return -1
+
+
+def kleiber_scenario(lm, mass):
+    """[the basal metabolic rate (constant 70), the mass-specific rate, heart rate (200) × lifespan (10)]."""
+    R = lm.R
+    bmr = lm.kleiber("basal_metabolic_rate", mass, R(70.0))
+    beats = R(lm.kleiber("heart_rate_bpm", mass, R(200.0)) * lm.kleiber("estimated_lifespan_years", mass, R(10.0)))
+    return [bmr, R(bmr / mass), beats]
+
+
+def handicap_scenario(mm, c, w):
+    """(the display k/100 that maximises w·attractiveness − display_cost at condition c, the first of equals; the net)."""
+    R, L = mm.R, mm.L
+    best, bk = None, -1
+    rest = L("0.5")
+    for k in range(101):
+        d = R(R(float(k)) / L("100.0"))
+        net = R(R(w * mm.attractiveness((c, d, rest, rest, rest))) - mm.display_cost(d, c))
+        if best is None or net > best:
+            best, bk = net, k
+    return bk, best
 
 
 # ── bhava's call shapes (the M2 exit) ──

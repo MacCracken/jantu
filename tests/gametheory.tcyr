@@ -322,6 +322,200 @@ fn strategy_surface() {
     return 0;
 }
 
+# The hawk share after n replicator steps from p (the M4 exit's script, gen.py's hd_tick): each step
+# p += dt·p·(1 − p)·(w_H − w_D), w the expected payoffs against the population. Returns the bits.
+fn hd_run(v: f32, c: f32, dt: f32, p0: f32, n): i64 {  # f32
+    var one: f32 = f32_from(1.0);
+    var ehh: f32 = jnt_hawk_dove_payoff(1, 1, v, c);
+    var ehd: f32 = jnt_hawk_dove_payoff(1, 0, v, c);
+    var edh: f32 = jnt_hawk_dove_payoff(0, 1, v, c);
+    var edd: f32 = jnt_hawk_dove_payoff(0, 0, v, c);
+    var p: f32 = p0;
+    var t = 0;
+    while (t < n) {
+        var q: f32 = one - p;
+        var a1: f32 = p * ehh;
+        var a2: f32 = q * ehd;
+        var wh: f32 = a1 + a2;
+        var b1: f32 = p * edh;
+        var b2: f32 = q * edd;
+        var wd: f32 = b1 + b2;
+        var diff: f32 = wh - wd;
+        var g1: f32 = dt * p;
+        var g2: f32 = g1 * q;
+        var g3: f32 = g2 * diff;
+        p = p + g3;
+        t = t + 1;
+    }
+    return p;
+}
+
+# w_H − w_D at the hawk share p: the hawks' expected payoff less the doves'. Returns the bits.
+fn hd_diff(v: f32, c: f32, p: f32): i64 {  # f32
+    var one: f32 = f32_from(1.0);
+    var q: f32 = one - p;
+    var ehh: f32 = jnt_hawk_dove_payoff(1, 1, v, c);
+    var ehd: f32 = jnt_hawk_dove_payoff(1, 0, v, c);
+    var edh: f32 = jnt_hawk_dove_payoff(0, 1, v, c);
+    var edd: f32 = jnt_hawk_dove_payoff(0, 0, v, c);
+    var a1: f32 = p * ehh;
+    var a2: f32 = q * ehd;
+    var wh: f32 = a1 + a2;
+    var b1: f32 = p * edh;
+    var b2: f32 = q * edd;
+    var wd: f32 = b1 + b2;
+    var diff: f32 = wh - wd;
+    return diff;
+}
+
+# The first k in 0 … 1000 at which a producer does as well as a scrounger at scrounger fraction k/1000 (each scrounger
+# taking an equal part of every find's remainder), or -1: the M4 exit's producer–scrounger script.
+fn scrounger_eq(share: f32, group): i64 {
+    var one: f32 = f32_from(1.0);
+    var gf: f32 = _jnt_of_int(group);
+    var keep: f32 = one - share;
+    var k = 0;
+    while (k <= 1000) {
+        var kk: f32 = _jnt_of_int(k);
+        var f: f32 = kk / f32_from(1000.0);
+        var n: f32 = gf * f;
+        var rest: f32 = one - f;
+        var s1: f32 = rest * gf;
+        var s2: f32 = s1 * keep;
+        var n1: f32 = n + one;
+        var scr: f32 = s2 / n1;
+        var prod: f32 = jnt_producer_payoff(share, group, f);
+        if (prod >= scr) { return k; }
+        k = k + 1;
+    }
+    return 0 - 1;
+}
+
+# The M4 exit's reference scenario, the hawk–dove ESS (Maynard Smith & Price 1973), in both tiers. Replicator dynamics
+# from a population of few hawks and from one of many converge to hawk_dove_ess's V/C, from below and above: by 200
+# steps of 0.1 the share is within 10^-6 of it. Below V/C hawks earn more than doves, above it less, and at it exactly
+# as much (the difference is exactly 0). When V ≥ C the hawks take over.
+fn hawk_dove_scenario() {
+    test_group("gametheory: the hawk–dove ESS scenario");
+    var dt: f32 = f32_from(0.1);
+    var lo: f32 = f32_from(0.05);
+    var hi: f32 = f32_from(0.95);
+    var tol: f32 = f32_from(0.000001);
+    var ten: f32 = f32_from(10.0);
+    var k = 0;
+    while (k < 3) {
+        var v: f32 = f32_from(2.0);
+        if (k == 1) { v = f32_from(4.0); }
+        if (k == 2) { v = f32_from(8.0); }
+        var ess: f32 = jnt_hawk_dove_ess(v, ten);
+        var a: f32 = hd_run(v, ten, dt, lo, 200);
+        var b: f32 = hd_run(v, ten, dt, hi, 200);
+        var da: f32 = a - ess;
+        var db: f32 = b - ess;
+        var ada: f32 = _jnt_abs(da);
+        var adb: f32 = _jnt_abs(db);
+        assert(ada < tol && adb < tol, "from 0.05 and from 0.95 the hawks settle at V/C");
+        k = k + 1;
+    }
+    var two: f32 = f32_from(2.0);
+    var below: f32 = hd_diff(two, ten, f32_from(0.15));
+    var at: f32 = hd_diff(two, ten, f32_from(0.2));
+    var above: f32 = hd_diff(two, ten, f32_from(0.25));
+    var z: f32 = f32_from(0.0);
+    assert(below > z && at == z && above < z, "hawks invade below V/C, doves above, a tie at it");
+    var takeover: f32 = hd_run(ten, f32_from(5.0), dt, lo, 200);
+    assert(takeover > f32_from(0.9999), "V >= C: the hawks take over");
+    return 0;
+}
+
+# The M4 exit's other contest scenarios, in both tiers.
+# - The bourgeois ESS (Maynard Smith & Parker 1976): owner and intruder equally likely, the convention earns V/2 a
+#   contest; a hawk mutant ((V + (V − C)/2)/2) and a dove mutant (V/4) earn less while V < C, so neither invades; at
+#   V = C a hawk ties, past it a hawk invades. The convention also beats the mixed ESS population's (V/2)(1 − V/C).
+# - The war of attrition with assessment (Enquist & Leimar 1983): between strengths (1 ± d)/2 the contest lasts V/2 at
+#   d = 0 and shortens to 0 as the asymmetry d grows; it is proportional to V.
+# - The producer–scrounger game (Barnard & Sibly 1981; Vickery et al. 1991): the scrounger fraction at which producing
+#   pays as well as scrounging is 1 − share − 1/G, within the grid's step; it falls as the finder's share grows and
+#   rises with the group.
+fn contest_scenarios() {
+    test_group("gametheory: the bourgeois, attrition and producer–scrounger scenarios");
+    var half: f32 = f32_from(0.5);
+    var ten: f32 = f32_from(10.0);
+    var j = 0;
+    while (j < 4) {
+        var v: f32 = f32_from(2.0);
+        if (j == 1) { v = f32_from(8.0); }
+        if (j == 2) { v = ten; }
+        if (j == 3) { v = f32_from(12.0); }
+        var o1: f32 = jnt_bourgeois_payoff(1, v);
+        var o0: f32 = jnt_bourgeois_payoff(0, v);
+        var os: f32 = o1 + o0;
+        var wb: f32 = os * half;
+        var hd: f32 = jnt_hawk_dove_payoff(1, 0, v, ten);
+        var hh: f32 = jnt_hawk_dove_payoff(1, 1, v, ten);
+        var hs: f32 = hd + hh;
+        var whm: f32 = hs * half;
+        var dd: f32 = jnt_hawk_dove_payoff(0, 0, v, ten);
+        var dh: f32 = jnt_hawk_dove_payoff(0, 1, v, ten);
+        var ds: f32 = dd + dh;
+        var wdm: f32 = ds * half;
+        assert(wb > wdm, "a dove never invades the convention");
+        if (j < 2) { assert(wb > whm, "V < C: nor a hawk"); }
+        if (j == 2) { assert(wb == whm, "V = C: a hawk ties"); }
+        if (j == 3) { assert(whm > wb, "V > C: a hawk invades"); }
+        j = j + 1;
+    }
+    var two: f32 = f32_from(2.0);
+    var p: f32 = jnt_hawk_dove_ess(two, ten);
+    var one: f32 = f32_from(1.0);
+    var q: f32 = one - p;
+    var ehh: f32 = jnt_hawk_dove_payoff(1, 1, two, ten);
+    var ehd: f32 = jnt_hawk_dove_payoff(1, 0, two, ten);
+    var edh: f32 = jnt_hawk_dove_payoff(0, 1, two, ten);
+    var edd: f32 = jnt_hawk_dove_payoff(0, 0, two, ten);
+    var a1: f32 = p * ehh;
+    var a2: f32 = q * ehd;
+    var wh: f32 = a1 + a2;
+    var b1: f32 = p * edh;
+    var b2: f32 = q * edd;
+    var wd: f32 = b1 + b2;
+    var m1: f32 = p * wh;
+    var m2: f32 = q * wd;
+    var wm: f32 = m1 + m2;
+    assert(wm < one && wm > f32_from(0.79), "the mixed ESS population earns (V/2)(1 − V/C) = 0.8 < V/2 = 1");
+    var prev: f32 = f32_from(100.0);
+    var dec = 1;
+    var k = 0;
+    while (k <= 10) {
+        var kf: f32 = _jnt_of_int(k);
+        var d: f32 = kf / ten;
+        var sp: f32 = one + d;
+        var s0: f32 = sp * half;
+        var sm: f32 = one - d;
+        var s1: f32 = sm * half;
+        var dur: f32 = jnt_war_of_attrition_duration(ten, s0, s1);
+        var dur2: f32 = jnt_war_of_attrition_duration(f32_from(20.0), s0, s1);
+        var twice: f32 = dur * two;
+        if (dur >= prev) { dec = 0; }
+        assert(dur2 == twice, "the duration is proportional to the resource's value");
+        if (k == 0) { assert(dur == f32_from(5.0), "an even match lasts V/2"); }
+        if (k == 10) { assert(dur == f32_from(0.0), "a total mismatch, not at all"); }
+        prev = dur;
+        k = k + 1;
+    }
+    assert_eq(dec, 1, "the contest shortens as the asymmetry grows");
+    var s1v: f32 = f32_from(0.1);
+    assert(scrounger_eq(s1v, 10) == 800 && scrounger_eq(s1v, 100) == 890, "share 0.1: 1 − 0.1 − 1/G");
+    var s6v: f32 = f32_from(0.6);
+    assert_eq(scrounger_eq(s6v, 2), 0, "1 − 0.6 − 1/2 < 0: nobody scrounges");
+    var e1 = scrounger_eq(f32_from(0.2), 10);
+    var e2 = scrounger_eq(f32_from(0.4), 10);
+    var e3 = scrounger_eq(f32_from(0.4), 20);
+    assert(e1 >= 699 && e1 <= 701 && e2 >= 499 && e2 <= 501 && e3 >= 549 && e3 <= 551, "Vickery's rule, within a step");
+    assert(e1 > e2 && e3 > e2, "a bigger finder's share, fewer scroungers; a bigger group, more");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -347,6 +541,8 @@ fn main() {
     contest_surface();
     attrition_and_producer();
     strategy_surface();
+    hawk_dove_scenario();
+    contest_scenarios();
     return assert_summary();
 }
 

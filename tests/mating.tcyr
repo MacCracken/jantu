@@ -422,6 +422,57 @@ fn codec_surface() {
     return 0;
 }
 
+# The display k/100 (k in 0 … 100) that maximises w × attractiveness − display_cost for a male of condition c, his
+# other traits 0.5, the first of equal ones: the M4 exit's handicap script.
+fn best_display(c: f32, w: f32): i64 {
+    var rest: f32 = f32_from(0.5);
+    var tr: JntFitnessTraits;
+    traits(&tr, c, rest, rest, rest, rest);
+    var best: f32 = f32_from(0.0);
+    var bk = 0 - 1;
+    var k = 0;
+    while (k <= 100) {
+        var kf: f32 = _jnt_of_int(k);
+        var d: f32 = kf / f32_from(100.0);
+        tr.display_quality = d;
+        var a: f32 = jnt_fitness_traits_attractiveness(&tr);
+        var wa: f32 = w * a;
+        var cost: f32 = jnt_display_cost(d, c);
+        var net: f32 = wa - cost;
+        if (bk < 0 || net > best) {
+            best = net;
+            bk = k;
+        }
+        k = k + 1;
+    }
+    return bk;
+}
+
+# The M4 exit's reference scenario, Zahavi's handicap (Zahavi 1975; Grafen 1990), in both tiers. A display costs a male
+# in poor condition more, so the display that pays best rises with condition, from 0.4 to 0.6 at a weight of 4 (its
+# exact optimum 0.3·w/(3 − c)) and from 0.1 to 0.15 at a weight of 1: the display is an honest signal of condition.
+fn handicap_scenario() {
+    test_group("mating: the handicap scenario");
+    var w4: f32 = f32_from(4.0);
+    var prev = 0 - 1;
+    var rising = 1;
+    var k = 0;
+    while (k <= 10) {
+        var kf: f32 = _jnt_of_int(k);
+        var c: f32 = kf / f32_from(10.0);
+        var d = best_display(c, w4);
+        if (d < prev) { rising = 0; }
+        prev = d;
+        k = k + 1;
+    }
+    assert_eq(rising, 1, "the best display never falls as condition rises");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    assert(best_display(zero, w4) == 40 && best_display(one, w4) == 60, "weight 4: 0.40 at worst, 0.60 at best");
+    assert(best_display(zero, one) == 10 && best_display(one, one) == 15, "weight 1: 0.10 and 0.15");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -446,6 +497,7 @@ fn main() {
     choice_surface();
     cost_and_pressure();
     codec_surface();
+    handicap_scenario();
     return assert_summary();
 }
 

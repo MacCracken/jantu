@@ -224,6 +224,64 @@ fn stage_surface() {
     return 0;
 }
 
+# The M4 exit's reference scenario, Kleiber's law (Kleiber 1932) and a lifetime's heartbeats (Levine 1997), in both
+# tiers. Doubling the mass multiplies the metabolic rate by 2^0.75 (within 4·10^-7), so the mass-specific rate falls
+# with size, from a mouse's 186 per kilogram to an elephant's 8; heart rate × lifespan, M^-1/4 × M^1/4, is the same
+# 2000 across sizes (within 10^-3).
+fn kleiber_scenario() {
+    test_group("lifecycle: the Kleiber scenario");
+    var c70: f32 = f32_from(70.0);
+    var c200: f32 = f32_from(200.0);
+    var c10: f32 = f32_from(10.0);
+    var two: f32 = f32_from(2.0);
+    var k34: f32 = f32_from(1.681792830507429);
+    var tol: f32 = f32_from(0.0000004);
+    var j = 0;
+    while (j < 4) {
+        var m: f32 = f32_from(0.02);
+        if (j == 1) { m = f32_from(1.0); }
+        if (j == 2) { m = c70; }
+        if (j == 3) { m = f32_from(5000.0); }
+        var b1: f32 = jnt_basal_metabolic_rate(m, c70);
+        var m2: f32 = m * two;
+        var b2: f32 = jnt_basal_metabolic_rate(m2, c70);
+        var ratio: f32 = b2 / b1;
+        var dr: f32 = ratio - k34;
+        var adr: f32 = _jnt_abs(dr);
+        assert(adr < tol, "twice the mass, 2^0.75 times the metabolism");
+        j = j + 1;
+    }
+    var prev: f32 = f32_from(1000000.0);
+    var dec = 1;
+    var flat = 1;
+    var m: f32 = f32_from(0.015625);
+    var step: f32 = f32_from(1.4142135623730951);
+    var k = 0;
+    while (k < 39) {
+        var b: f32 = jnt_basal_metabolic_rate(m, c70);
+        var spec: f32 = b / m;
+        if (spec >= prev) { dec = 0; }
+        prev = spec;
+        var hr: f32 = jnt_heart_rate_bpm(m, c200);
+        var life: f32 = jnt_estimated_lifespan_years(m, c10);
+        var beats: f32 = hr * life;
+        var db: f32 = beats - f32_from(2000.0);
+        var adb: f32 = _jnt_abs(db);
+        if (adb > f32_from(0.001)) { flat = 0; }
+        m = m * step;
+        k = k + 1;
+    }
+    assert_eq(dec, 1, "the mass-specific rate falls with size");
+    assert_eq(flat, 1, "heartbeats per lifetime are the same at every size");
+    var mouse: f32 = jnt_basal_metabolic_rate(f32_from(0.02), c70);
+    var ms: f32 = mouse / f32_from(0.02);
+    var elephant: f32 = jnt_basal_metabolic_rate(f32_from(5000.0), c70);
+    var es: f32 = elephant / f32_from(5000.0);
+    assert(ms > f32_from(186.0) && ms < f32_from(186.2), "a mouse burns 186 per kilogram");
+    assert(es > f32_from(8.3) && es < f32_from(8.35), "an elephant 8.3");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -240,6 +298,7 @@ fn main() {
     doc_heart_rate_bpm();
     allometry_surface();
     stage_surface();
+    kleiber_scenario();
     return assert_summary();
 }
 

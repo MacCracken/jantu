@@ -2091,8 +2091,123 @@ fn _par_landscape(fp, fl): i64 {
 
 # ── gametheory rows ─────────────────────────────────────────────────────────────────
 
+# The hawk share after one replicator step at p (written back through pp) and w_H − w_D at p, the M4 exit's hawk–dove
+# script (gen.py's hd_tick). Returns the difference's bits.
+fn _par_hd_tick(pp, v: f32, c: f32, dt: f32): i64 {  # f32
+    var p: f32 = load32(pp) & 0xFFFFFFFF;
+    var one: f32 = f32_from(1.0);
+    var q: f32 = one - p;
+    var ehh: f32 = jnt_hawk_dove_payoff(1, 1, v, c);
+    var ehd: f32 = jnt_hawk_dove_payoff(1, 0, v, c);
+    var edh: f32 = jnt_hawk_dove_payoff(0, 1, v, c);
+    var edd: f32 = jnt_hawk_dove_payoff(0, 0, v, c);
+    var a1: f32 = p * ehh;
+    var a2: f32 = q * ehd;
+    var wh: f32 = a1 + a2;
+    var b1: f32 = p * edh;
+    var b2: f32 = q * edd;
+    var wd: f32 = b1 + b2;
+    var diff: f32 = wh - wd;
+    var g1: f32 = dt * p;
+    var g2: f32 = g1 * q;
+    var g3: f32 = g2 * diff;
+    var np: f32 = p + g3;
+    store32(pp, load32(&np));
+    return diff;
+}
+
+# One `gametheory::scenario::*` row (the M4 exit), or 0 for another name.
+fn _par_gametheory_scenario(fp, fl): i64 {
+    var one: f32 = f32_from(1.0);
+    var half: f32 = f32_from(0.5);
+    if (_par_eq(fp, fl, "gametheory::scenario::hawk_dove") == 1) {
+        var hv: f32 = _par_in(0);
+        var hc: f32 = _par_in(1);
+        var hdt: f32 = _par_in(2);
+        var hp: f32 = _par_in(3);
+        var hd: f32 = f32_from(0.0);
+        var t = 0;
+        while (t < 10) {
+            hd = _par_hd_tick(&hp, hv, hc, hdt);
+            t = t + 1;
+        }
+        _par_got_g(load32(&hp));
+        _par_got_g(load32(&hd));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "gametheory::scenario::bourgeois") == 1) {
+        var bv: f32 = _par_in(0);
+        var bc: f32 = _par_in(1);
+        var o1: f32 = jnt_bourgeois_payoff(1, bv);
+        var o0: f32 = jnt_bourgeois_payoff(0, bv);
+        var os: f32 = o1 + o0;
+        var wb: f32 = os * half;
+        var ehh: f32 = jnt_hawk_dove_payoff(1, 1, bv, bc);
+        var ehd: f32 = jnt_hawk_dove_payoff(1, 0, bv, bc);
+        var edh: f32 = jnt_hawk_dove_payoff(0, 1, bv, bc);
+        var edd: f32 = jnt_hawk_dove_payoff(0, 0, bv, bc);
+        var hs: f32 = ehd + ehh;
+        var whm: f32 = hs * half;
+        var ds: f32 = edd + edh;
+        var wdm: f32 = ds * half;
+        var p: f32 = jnt_hawk_dove_ess(bv, bc);
+        var q: f32 = one - p;
+        var a1: f32 = p * ehh;
+        var a2: f32 = q * ehd;
+        var wh: f32 = a1 + a2;
+        var b1: f32 = p * edh;
+        var b2: f32 = q * edd;
+        var wd: f32 = b1 + b2;
+        var m1: f32 = p * wh;
+        var m2: f32 = q * wd;
+        var wm: f32 = m1 + m2;
+        _par_got_g(load32(&wb));
+        _par_got_g(load32(&whm));
+        _par_got_g(load32(&wdm));
+        _par_got_g(load32(&wm));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "gametheory::scenario::attrition") == 1) {
+        var av: f32 = _par_in(0);
+        var kf: f32 = _jnt_of_int(_par_in(1));
+        var d: f32 = kf / f32_from(10.0);
+        var sp: f32 = one + d;
+        var s0: f32 = sp * half;
+        var sm: f32 = one - d;
+        var s1: f32 = sm * half;
+        _par_got_g(jnt_war_of_attrition_duration(av, s0, s1));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "gametheory::scenario::producer_scrounger") == 1) {
+        var share: f32 = _par_in(0);
+        var group = _par_in(1);
+        var gf: f32 = _jnt_of_int(group);
+        var keep: f32 = one - share;
+        var found = 0 - 1;
+        var k = 0;
+        while (k <= 1000 && found < 0) {
+            var kk: f32 = _jnt_of_int(k);
+            var f: f32 = kk / f32_from(1000.0);
+            var n: f32 = gf * f;
+            var rest: f32 = one - f;
+            var s1: f32 = rest * gf;
+            var s2: f32 = s1 * keep;
+            var n1: f32 = n + one;
+            var scr: f32 = s2 / n1;
+            var prod: f32 = jnt_producer_payoff(share, group, f);
+            if (prod >= scr) { found = k; }
+            k = k + 1;
+        }
+        _par_got_i(found);
+        return 1;
+    }
+    return 0;
+}
+
 # One `gametheory` row (src/gametheory.cyr and src/gametheory_shared.cyr).
 fn _par_gametheory(fp, fl): i64 {
+    var sc = _par_gametheory_scenario(fp, fl);
+    if (sc != 0) { return sc; }
     if (_par_eq(fp, fl, "gametheory::hawk_dove_ess") == 1) {
         var v: f32 = _par_in(0);
         var c: f32 = _par_in(1);
@@ -2242,6 +2357,36 @@ fn _par_ft_in(p: *JntFitnessTraits, k): i64 {
 
 # One `mating` row (src/mating.cyr and src/mating_shared.cyr).
 fn _par_mating(fp, fl): i64 {
+    if (_par_eq(fp, fl, "mating::scenario::handicap") == 1) {
+        var hcond: f32 = _par_in(0);
+        var hw: f32 = _par_in(1);
+        var rest: f32 = f32_from(0.5);
+        var tr: JntFitnessTraits;
+        tr.condition = hcond;
+        tr.territory_quality = rest;
+        tr.genetic_quality = rest;
+        tr.vigor = rest;
+        var best: f32 = f32_from(0.0);
+        var bk = 0 - 1;
+        var k = 0;
+        while (k <= 100) {
+            var kf: f32 = _jnt_of_int(k);
+            var d: f32 = kf / f32_from(100.0);
+            tr.display_quality = d;
+            var a: f32 = jnt_fitness_traits_attractiveness(&tr);
+            var wa: f32 = hw * a;
+            var cost: f32 = jnt_display_cost(d, hcond);
+            var net: f32 = wa - cost;
+            if (bk < 0 || net > best) {
+                best = net;
+                bk = k;
+            }
+            k = k + 1;
+        }
+        _par_got_i(bk);
+        _par_got_g(load32(&best));
+        return 1;
+    }
     var hdr[24];
     var buf[_PAR_TEXT_CAP];
     var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
@@ -2439,6 +2584,18 @@ fn _par_genetics(fp, fl): i64 {
 
 # One `lifecycle` row (src/lifecycle.cyr and src/lifecycle_shared.cyr).
 fn _par_lifecycle(fp, fl): i64 {
+    if (_par_eq(fp, fl, "lifecycle::scenario::kleiber") == 1) {
+        var km: f32 = _par_in(0);
+        var bmr: f32 = jnt_basal_metabolic_rate(km, f32_from(70.0));
+        var spec: f32 = bmr / km;
+        var hr: f32 = jnt_heart_rate_bpm(km, f32_from(200.0));
+        var life: f32 = jnt_estimated_lifespan_years(km, f32_from(10.0));
+        var beats: f32 = hr * life;
+        _par_got_g(load32(&bmr));
+        _par_got_g(load32(&spec));
+        _par_got_g(load32(&beats));
+        return 1;
+    }
     if (_par_eq(fp, fl, "lifecycle::allometric_scale") == 1) {
         var am: f32 = _par_in(0);
         var ac: f32 = _par_in(1);
@@ -2830,6 +2987,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "lifecycle::basal_metabolic_rate") == 1) { return 0; }
     if (_par_eq(fp, fl, "lifecycle::estimated_lifespan_years") == 1) { return 0; }
     if (_par_eq(fp, fl, "lifecycle::heart_rate_bpm") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::scenario::kleiber") == 1) { return 0; }
     return 0 - 1;
 }
 

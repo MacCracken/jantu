@@ -1494,3 +1494,64 @@ constant), and LifeStage's codec. `tests/integration.tcyr` gains `allometric_sca
 of 1.2.0's integration tests (23 assertions in all). The fuzz harness reads every input as a LifeStage and runs
 `allometric_scale` on its first 12 bytes (exactly +0 for a NaN or non-positive mass) and each Kleiber law (the same
 bits as `allometric_scale` at its exponent).
+
+## 29. The M4 exit, part 1: the contest, Kleiber and handicap scenarios (2026-12-03)
+
+Port plan §6.2's scenarios for gametheory, lifecycle and mating, built as the M3 exit's (§21): each is a script over
+the port's functions in a fixed order, its own arithmetic rounded at the tier's precision. gen.py runs it on its models
+(the M4-exit helpers), the harness replays it through the port, and the rows are appended to the module's file. The
+earlier rows of all three files are unchanged (checked). Each suite asserts the literature's properties in both tiers,
+and each property was checked on both tiers' models first. Part 2 brings the foraging group (optimal diet, the
+marginal value theorem, giving-up densities and the landscape of fear, Holling's type II).
+
+**The hawk–dove ESS** (Maynard Smith & Price 1973). `gametheory::scenario::hawk_dove`: replicator dynamics on
+`hawk_dove_payoff`, p += dt·p·(1 − p)·(w_H − w_D), w the expected payoffs against the population. Rows are frames of
+10 steps of 0.1 from nine scripted (V, C, p) and three drawn, 200 steps each. The suite's `hawk_dove_scenario`:
+- **Convergence:** from 0.05 and from 0.95 the hawk share reaches `hawk_dove_ess`'s V/C (0.2, 0.4, 0.8 at C = 10)
+  within 10⁻⁶ by step 200, from below and above. The worst is 3.6·10⁻⁷ in binary32 and 2.8·10⁻⁸ in binary64.
+- **Stability:** w_H − w_D is 0.25 at p = 0.15, exactly 0 at V/C and −0.25 at 0.25, in both tiers: hawks invade
+  below the ESS, doves above it.
+- **V ≥ C:** the hawks take over (above 0.9999 by step 200).
+
+**The bourgeois ESS** (Maynard Smith & Parker 1976). `gametheory::scenario::bourgeois`: owner and intruder equally
+likely, a resident convention (`bourgeois_payoff`) earns V/2 a contest. A hawk mutant meets the convention's moves
+(`hawk_dove_payoff`) and earns (V + (V − C)/2)/2; a dove mutant earns V/4. The mixed ESS population's mean is
+(V/2)(1 − V/C). There are 60 rows (V × C and drawn). The suite: at C = 10 the convention earns 1, 4, 5 and 6 at V = 2,
+8, 10 and 12, against a hawk's −1, 3.5, 5 and 6.5 and a dove's half of the convention's. Neither mutant invades while
+V < C; a hawk ties at V = C and invades past it. The mixed ESS population earns 0.8 where the convention earns 1.
+
+**The war of attrition with assessment** (Enquist & Leimar 1983). `gametheory::scenario::attrition`:
+`war_of_attrition_duration` between strengths (1 ± d)/2 for d = k/10 (44 rows). The duration is exactly V/2 at d = 0,
+falls strictly to 0 at d = 1, and doubles exactly with V: matched contests last longest.
+
+**The producer–scrounger game** (Barnard & Sibly 1981; Vickery, Giraldeau, Templeton & Kramer 1991).
+`gametheory::scenario::producer_scrounger`. A producer keeps `producer_payoff`, which is share + (1 − share)/(n + 1)
+for n = f·G scroungers. Each scrounger takes an equal part of every find's remainder, (1 − f)·G·(1 − share)/(f·G + 1).
+The equilibrium is the first f = k/1000 at which producing pays as well (72 rows: nine shares × eight group sizes).
+Equating the two gives Vickery's rule, f* = 1 − share − 1/G. The script reaches it within one step of the grid, where
+an exact tie's rounding decides: 800 at share 0.1 and G = 10, 890 at G = 100. Nobody scrounges when 1 − share − 1/G <
+0. The fraction falls as the finder's share grows and rises with the group.
+
+**Kleiber's law** (Kleiber 1932) **and a lifetime's heartbeats** (Levine 1997). `lifecycle::scenario::kleiber` covers
+masses 2^(k/2) from 2⁻⁶ to 2¹³ kg and six animals (45 rows, class C, all on the correctly rounded `powf`). Each row
+gives the basal metabolic rate, the mass-specific rate and `heart_rate_bpm` × `estimated_lifespan_years`. Doubling the
+mass multiplies the rate by 2^0.75: within 9.4·10⁻⁸ (1 binary32 ulp) in binary32, exactly in binary64. The
+mass-specific rate falls monotonically, from a mouse's 186 per kilogram to an elephant's 8.3. Heartbeats per lifetime,
+M^−¼ × M^¼, stay 2,000 within 1.2·10⁻⁴ (2 binary32 ulps) at every size.
+
+**Zahavi's handicap** (Zahavi 1975; Grafen 1990). `mating::scenario::handicap`: a male of condition c, his other
+traits 0.5, shows the display k/100 that maximises w × `attractiveness` − `display_cost`, the first of equals (43
+rows: eleven conditions at weights 1, 2 and 4, and ten drawn). A display costs a male in poor condition more, so the
+best display rises with condition. At w = 4 it runs 0.40, 0.41, 0.43, 0.44, 0.46, 0.48, 0.50, 0.52, 0.55, 0.57 and
+0.60 from c = 0 to 1, the same in both tiers, against the exact optimum 0.3·w/(3 − c). The net benefit at the best
+display rises with condition too: the display is an honest signal of quality.
+
+| Rows (appended) | Class | Count |
+|---|---|---|
+| `gametheory::scenario::hawk_dove`, `::bourgeois`, `::attrition`, `::producer_scrounger` | T, B, B, B | 240, 60, 44, 72 |
+| `lifecycle::scenario::kleiber` | C | 45 |
+| `mating::scenario::handicap` | B | 43 |
+
+Every row passed on the first run on the four targets. The suites gain `hawk_dove_scenario` and `contest_scenarios`
+(gametheory, 82 assertions), `kleiber_scenario` (lifecycle, 46) and `handicap_scenario` (mating, 77), each passing in
+both tiers.

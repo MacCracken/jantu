@@ -45,8 +45,23 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 6: genetics (HeritableTrait with its D11 clamp on read, BehavioralGenome, inheritance, crossover, fitness), bhava's genome shape | done 2026-12-03 |
 | M4 part 7: lifecycle (LifeStage, Kleiber scaling on the correctly rounded `powf`), the last integration test | done 2026-12-03 |
 | The binary32 pow's fast path (probe P14: every x at jantu's exponents, 2³⁰ pairs) | done 2026-12-03 |
-| M4 exit: the reference scenarios (hawk–dove and the contest payoffs, Holling and the marginal value theorem, optimal diet, the landscape of fear, Kleiber, Zahavi) | next |
+| M4 exit part 1: the contest scenarios (hawk–dove, bourgeois, attrition, producer–scrounger), Kleiber, Zahavi | done 2026-12-03 |
+| M4 exit part 2: the foraging scenarios (optimal diet, the marginal value theorem, giving-up densities and the landscape of fear, Holling) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 exit part 1, 2026-12-03** (port-parity.md §29): port plan §6.2's scenarios for gametheory, lifecycle and
+mating, as the M3 exit's: scripts over the port's functions, rows appended to each module's file (the earlier rows
+unchanged) and the literature's properties asserted in both tiers.
+- **gametheory** (416 rows): the hawk–dove ESS by replicator dynamics (Maynard Smith & Price), reaching V/C within
+  10⁻⁶ from either side with w_H − w_D exactly 0 there; the bourgeois ESS (Maynard Smith & Parker), uninvadable by
+  hawks and doves while V < C and better than the mixed ESS; the war of attrition (Enquist & Leimar), shortening with
+  asymmetry; the producer–scrounger equilibrium at Vickery's 1 − share − 1/G, within a step.
+- **lifecycle** (45 rows, class C): Kleiber's ¾ law, doubling the mass multiplying the rate by 2^0.75 within an ulp;
+  the mass-specific rate falling with size; heartbeats per lifetime 2,000 at every size (Levine).
+- **mating** (43 rows): Zahavi's handicap, the best display rising with condition (0.40 to 0.60 at weight 4).
+- **Rows and tests:** 504 rows, all ok on the first run; the corpus is 163,509 rows on four targets. The suites gain
+  the scenario tests (gametheory 82 assertions, lifecycle 46, mating 77), each passing in both tiers.
+- **Gates:** `scripts/gates.sh` exits 0 in 483 s; coverage 388 of 391 functions (99%).
 
 **The binary32 pow's fast path, 2026-12-03** (port-parity.md §4.10, ADR 003 as built), after part 7:
 `_jnt_cr_powf` evaluates x^y in binary64 to 2⁻⁵⁰ for x > 0 and y ≠ 0 finite with a normal binary32 result. ln x is a
@@ -697,7 +712,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-The M4 exit: port plan §6.2's reference scenarios for M4's modules, scripted over the port's functions as rows and
-suite tests in both tiers: the hawk–dove ESS at V/C (Maynard Smith & Price), the war of attrition, bourgeois and
-producer–scrounger payoffs; Holling type II and the marginal value theorem (Charnov) with giving-up densities (Brown);
-optimal diet (MacArthur & Pianka); the landscape of fear (Laundré, Brown); Kleiber's ¾ scaling; Zahavi's handicap.
+The M4 exit part 2: port plan §6.2's foraging scenarios, scripted over the port's functions as rows and suite tests
+in both tiers: optimal diet (MacArthur & Pianka 1966; Charnov's prey model and its zero-one rule); the marginal value
+theorem (Charnov 1976); giving-up densities (Brown 1988) with the landscape of fear (Laundré et al. 2001); Holling's
+type II (1959), its half-saturation and ceiling. Then M4 is complete.
