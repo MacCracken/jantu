@@ -9030,3 +9030,148 @@ fn jnt_quorum_reached(votes, total, threshold: f32): i64 {
     if (share >= threshold) { return 1; }
     return 0;
 }
+
+# --- territory_shared.cyr ---
+
+# territory_shared.cyr — territory.rs's precision-free part, shared by both tiers (ADR 005, as built): TerritoryMark's
+# field names. src/territory.cyr (the f32 tier) and its generated f64 twin both use them; scripts/gen_f64.py never
+# transforms this file, so `[lib.dual]` defines them once.
+
+# TerritoryMark's fields in declaration order, as serde and Debug name them.
+var _JNT_TERRITORY_MARK_FIELDS = "position\0strength\0owner_id\0";
+
+# --- territory.cyr ---
+
+# territory.cyr — territory marking and territorial aggression (Rust 1.2.0's `territory.rs`), the f32 tier.
+# scripts/gen_f64.py writes its f64 twin, src/f64/territory.cyr; TerritoryMark's field names are shared
+# (src/territory_shared.cyr).
+#
+# Each function is transcribed in territory.rs's operation order. `decay` floors at 0 with Rust's max, which drops a
+# NaN, so a NaN strength or rate decays to 0. TerritoryMark's `[f32; 3]` position is three consecutive fields,
+# position_x, position_y and position_z, as Pheromone's (src/swarm.cyr), written and read as serde's three-number
+# array; its owner id, a u64 in 1.2.0, is held as its 64-bit word (a value at or past 2^63 is a negative word here)
+# and written unsigned. No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/territory.tsv pins
+# it.
+
+# A scent mark: its owner's identifier (a u64's word), its world-space position and its strength (0 unmarked, 1 fresh).
+# Rust: `TerritoryMark`, its 8-byte field first (Cyrius packs with no padding); serde and Debug keep 1.2.0's order.
+struct JntTerritoryMark { owner_id: i64; position_x: f32; position_y: f32; position_z: f32; strength: f32; }
+
+# ── TerritoryMark ──
+
+# Decays the mark: its strength less rate, floored at 0 by Rust's max (a NaN gives 0). Returns 0. Rust:
+# `TerritoryMark::decay`.
+fn jnt_territory_mark_decay(p: *JntTerritoryMark, rate: f32): i64 {
+    var less: f32 = p.strength - rate;
+    var s: f32 = _jnt_max(less, f32_from(0.0));
+    p.strength = s;
+    return 0;
+}
+
+# 1 when the mark is still detectable (strength above 0.05), else 0. Rust: `TerritoryMark::is_active`.
+#must_use
+fn jnt_territory_mark_is_active(p: *JntTerritoryMark): i64 {
+    if (p.strength > f32_from(0.05)) { return 1; }
+    return 0;
+}
+
+# Appends the mark as serde_json writes it: `{"position":[1.0,2.0,3.0],"strength":0.8,"owner_id":42}` (a non-finite
+# number as `null`, the owner unsigned). Returns its length. Rust: `serde_json::to_string(&m)`.
+fn jnt_territory_mark_to_json(sb, p: *JntTerritoryMark): i64 {
+    var pos: f32[3];
+    var x: f32 = p.position_x;
+    var y: f32 = p.position_y;
+    var z: f32 = p.position_z;
+    pos[0] = x;
+    pos[1] = y;
+    pos[2] = z;
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "position", 1);
+    w = w + _jnt_jw_nums(sb, &pos, 3);
+    w = w + _jnt_jw_key(sb, "strength", 0);
+    var s: f32 = p.strength;
+    w = w + _jnt_jw_num(sb, s);
+    w = w + _jnt_jw_key(sb, "owner_id", 0);
+    w = w + _jnt_jw_u64(sb, p.owner_id);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a mark from the node v of the open document doc by serde's derive rules: its position an array of exactly
+# three numbers, its strength a number, its owner a JSON integer in u64's range; values are read as written. 1 with
+# *out set, or 0 with *out untouched. Every field is read before any is stored.
+#must_use
+fn _jnt_territory_mark_read(doc, v, out: *JntTerritoryMark): i64 {
+    var slots[24];
+    if (_jnt_jr_struct(v, _JNT_TERRITORY_MARK_FIELDS, 3, &slots) == 0) { return 0; }
+    var pos: f32[3];
+    if (_jnt_jr_nums(doc, load64(&slots), &pos, 3) == 0) { return 0; }
+    var s: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 8), &s) == 0) { return 0; }
+    var owner[8];
+    if (_jnt_jr_uint(load64(&slots + 16), 0 - 1, &owner) == 0) { return 0; }
+    var x: f32 = pos[0];
+    var y: f32 = pos[1];
+    var z: f32 = pos[2];
+    out.owner_id = load64(&owner);
+    out.position_x = x;
+    out.position_y = y;
+    out.position_z = z;
+    out.strength = s;
+    return 1;
+}
+
+# Reads a TerritoryMark document, the n bytes at text, as serde's derive reads one (an object of its three fields, in
+# any order, unknown fields skipped, or an array of three): Ok(0) with *out filled; Err(JNT_ERR_DESERIALIZE) for a
+# document serde refuses (a position of other than three numbers, an owner that is a float, negative or past u64's
+# range among them), Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had, *out untouched. Rust:
+# `serde_json::from_slice::<TerritoryMark>(text)`.
+fn jnt_territory_mark_from_json(text, n, out: *JntTerritoryMark): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE && _jnt_territory_mark_read(&doc, _jnt_json_root(&doc), out) == 0) {
+        e = JNT_ERR_DESERIALIZE;
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the mark as Rust's derived Debug writes it at depth: `TerritoryMark { position: [1.0, 2.0, 3.0], strength:
+# 0.8, owner_id: 42 }`, or with alt 1 one field a line, the position's numbers a level deeper. Returns its length.
+fn jnt_territory_mark_debug(sb, p: *JntTerritoryMark, alt, depth): i64 {
+    var pos: f32[3];
+    var x: f32 = p.position_x;
+    var y: f32 = p.position_y;
+    var z: f32 = p.position_z;
+    pos[0] = x;
+    pos[1] = y;
+    pos[2] = z;
+    var w = _jnt_dbg_text(sb, "TerritoryMark");
+    w = w + _jnt_dbg_field(sb, alt, depth, "position", 1);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, &pos, 3);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "strength", 0);
+    var s: f32 = p.strength;
+    w = w + _jnt_dbg_num(sb, s);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "owner_id", 0);
+    w = w + _jnt_dbg_u64(sb, p.owner_id);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 3);
+}
+
+# ── territorial response ──
+
+# The aggression modifier on meeting another's territory (above 1 more aggressive, below 1 retreat): the owner's
+# strength over the intruder's plus 0.01, each floored at 0 by Rust's max (a NaN as 0), times the aggression. Returns
+# the bits. Rust: `territorial_response`.
+#must_use
+fn jnt_territorial_response(own_strength: f32, intruder_strength: f32, aggression: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var own: f32 = _jnt_max(own_strength, zero);
+    var intruder: f32 = _jnt_max(intruder_strength, zero);
+    var den: f32 = intruder + f32_from(0.01);
+    var dominance: f32 = own / den;
+    var r: f32 = dominance * aggression;
+    return r;
+}

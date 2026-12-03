@@ -2,10 +2,11 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
-# memory, hierarchy positions, contagion and cohesion are transcribed in tests/bhava_compat.cyr, and
-# tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own tests and doc examples of those conversions
-# run on the port, as bhava wrote them, to show its calls carry over (port plan §6.2, consumer call shapes). They are
-# bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them (`# bhava` markers, not `# rust`).
+# memory, hierarchy positions, contagion, cohesion and territorial responses are transcribed in tests/bhava_compat.cyr,
+# and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own tests and doc examples of those
+# conversions run on the port, as bhava wrote them, to show its calls carry over (port plan §6.2, consumer call shapes).
+# They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them (`# bhava` markers, not `#
+# rust`).
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -33,6 +34,8 @@ include "src/social_shared.cyr"
 include "src/social.cyr"
 include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
+include "src/territory_shared.cyr"
+include "src/territory.cyr"
 include "tests/bhava_compat.cyr"
 
 # Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
@@ -454,6 +457,47 @@ fn doc_trust_from_cohesion() {
     return 0;
 }
 
+# A strong territorial defense raises dominance and frustration.
+# bhava src/compat.rs: strong_territorial_high_dominance
+fn strong_territorial_high_dominance() {
+    test_group("bhava: strong_territorial_high_dominance");
+    var md: BhMood;
+    _bh_mood_from_territorial(f32_from(0.9), &md);
+    var dm: f32 = md.dominance;
+    var fr: f32 = md.frustration;
+    assert(dm > f32_from(0.4), "mood.dominance > 0.4");
+    assert(fr > f32_from(0.3), "mood.frustration > 0.3");
+    return 0;
+}
+
+# A weak response has little effect.
+# bhava src/compat.rs: weak_territorial_low_effect
+fn weak_territorial_low_effect() {
+    test_group("bhava: weak_territorial_low_effect");
+    var md: BhMood;
+    _bh_mood_from_territorial(f32_from(0.1), &md);
+    var dm: f32 = md.dominance;
+    assert(dm < f32_from(0.1), "mood.dominance < 0.1");
+    return 0;
+}
+
+# mood_from_territorial's doc example.
+# bhava src/compat.rs: doc mood_from_territorial
+fn doc_mood_from_territorial() {
+    test_group("bhava: the mood_from_territorial doc example");
+    var strong: BhMood;
+    _bh_mood_from_territorial(f32_from(0.9), &strong);
+    var sd: f32 = strong.dominance;
+    var sf: f32 = strong.frustration;
+    assert(sd > f32_from(0.0), "strong_defense.dominance > 0.0");
+    assert(sf > f32_from(0.0), "strong_defense.frustration > 0.0");
+    var weak: BhMood;
+    _bh_mood_from_territorial(f32_from(0.1), &weak);
+    var wd: f32 = weak.dominance;
+    assert(wd < sd, "weak_response.dominance < strong_defense.dominance");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -489,6 +533,9 @@ fn main() {
     mid_cohesion_neutral_trust();
     doc_mood_from_contagion();
     doc_trust_from_cohesion();
+    strong_territorial_high_dominance();
+    weak_territorial_low_effect();
+    doc_mood_from_territorial();
     return assert_summary();
 }
 

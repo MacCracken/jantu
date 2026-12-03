@@ -270,3 +270,15 @@ core 5, at a load average of 5 (memory's `reinforce` at 22–25 ns in the same r
 **Findings.** `path_selection_probability` is five dependent additions through the inlined `_jnt_at`, a comparison
 and a division: about 3 ns an element, as `group_cohesion`'s. `quorum_reached` is two saturations and two conversions
 (calls Rust inlines), a division and a comparison.
+
+## M3 part 6: territory (2026-12-03)
+
+1.2.0's criterion bench `territorial_response` (ungrouped in 1.2.0), the same body, a million calls in batches of
+1,000. Three rounds, pinned to core 5, at a load average of 4 (memory's `reinforce` at 21–22 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `territorial_response` (0.8, 0.5, 0.7) | 1 ns | 15 ns |
+
+**Findings.** Two NaN-dropping max calls, an addition, a division and a multiplication behind a call; Rust inlines
+all of it.

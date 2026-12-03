@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 154 ported; 28 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 162 ported; 20 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -36,9 +36,9 @@
 | `src/stress.rs` | 12 | 4 | 16 | 0 | 0 | — |
 | `src/survival.rs` | 6 | 3 | 9 | 0 | 0 | — |
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
-| `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
-| `tests/integration.rs` | 6 | 0 | 4 | 0 | 0 | 1 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **154** | **0** | **0** | |
+| `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
+| `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
+| **Total** | **258** | **105** | **162** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -194,7 +194,15 @@
 | `src/swarm.rs` `serde_roundtrip_pheromone` | `tests/swarm.tcyr` `serde_roundtrip_pheromone` |
 | `src/swarm.rs` `serde_roundtrip_pheromone_type` | `tests/swarm.tcyr` `serde_roundtrip_pheromone_type` |
 | `src/swarm.rs` `serde_roundtrip_swarm_behavior` | `tests/swarm.tcyr` `serde_roundtrip_swarm_behavior` |
+| `src/territory.rs` `doc TerritoryMark` | `tests/territory.tcyr` `doc_territory_mark` |
+| `src/territory.rs` `doc territorial_response` | `tests/territory.tcyr` `doc_territorial_response` |
+| `src/territory.rs` `mark_decays` | `tests/territory.tcyr` `mark_decays` |
+| `src/territory.rs` `mark_decays_to_zero` | `tests/territory.tcyr` `mark_decays_to_zero` |
+| `src/territory.rs` `serde_roundtrip_territory_mark` | `tests/territory.tcyr` `serde_roundtrip_territory_mark` |
+| `src/territory.rs` `stronger_territory_more_aggressive` | `tests/territory.tcyr` `stronger_territory_more_aggressive` |
+| `src/territory.rs` `weak_mark_inactive` | `tests/territory.tcyr` `weak_mark_inactive` |
 | `tests/integration.rs` `alpha_predator_hunts_successfully` | `tests/integration.tcyr` `alpha_predator_hunts_successfully` |
 | `tests/integration.rs` `fearful_fast_creature_flees` | `tests/integration.tcyr` `fearful_fast_creature_flees` |
 | `tests/integration.rs` `social_dynamics` | `tests/integration.tcyr` `social_dynamics` |
 | `tests/integration.rs` `swarm_decision_making` | `tests/integration.tcyr` `swarm_decision_making` |
+| `tests/integration.rs` `territory_lifecycle` | `tests/integration.tcyr` `territory_lifecycle` |

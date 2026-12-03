@@ -33,8 +33,29 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 part 3: kin (Relatedness, Hamilton's rule, inclusive fitness, alarm calls) | done 2026-12-03 |
 | M3 part 4: pack (HuntPhase, hunt success, `food_share`) | done 2026-12-03 |
 | M3 part 5: swarm (SwarmBehavior, Pheromone, path selection, quorum) | done 2026-12-03 |
-| M3 part 6: territory (TerritoryMark with its u64 owner id, `territorial_response`), bhava's territory shape | next |
+| M3 part 6: territory (TerritoryMark with its u64 owner id, `territorial_response`), bhava's territory shape | done 2026-12-03 |
+| M3 part 7: signals (SignalModality, SignalFunction, Signal, range, cost, detection, response), bhava's signal shape | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 part 6, 2026-12-03** (port-parity.md §19):
+- **`src/territory.cyr`** (the f32 tier) and **`src/territory_shared.cyr`** (TerritoryMark's field names):
+  TerritoryMark's `decay` (`(strength − rate).max(0)`, Rust's max dropping a NaN) and `is_active`, and
+  `territorial_response` (both strengths floored by Rust's max), in territory.rs's order. No D11 change.
+- **TerritoryMark:** its `[f32; 3]` position is three fields as Pheromone's; its owner id, a u64, is held as its 64-bit
+  word, read from any JSON integer in u64's range (2⁶³ and up become negative words) and written and printed unsigned.
+- **Rows:** `territory` has 1,582, all at 0 ulp: `territorial_response` 1,025 (B), `decay` 358 (B) and 96 session
+  frames (T), `is_active` at 0.05, the codec and Debug with owners over u64's range. bhava's `mood_from_territorial`
+  adds 75 rows, alone and fed `territorial_response` (`bhava::flow::territorial_mood`; `bhava.tsv` 1,644, its earlier
+  rows unchanged). The corpus is 135,713 rows on four targets.
+- **Tests:** `tests/territory.tcyr`, 34 assertions: territory.rs's five tests and two doc tests, decay's floor through
+  NaN and a negative rate, the strict 0.05, the response's floors, and the codec over u64's whole range (a float,
+  negative or overflowing owner refused); its f64 twin passes. `tests/integration.tcyr` gains `territory_lifecycle`
+  (five of the six now ported; the last waits for lifecycle at M4). `tests/bhava.tcyr` gains bhava's 2 territorial
+  tests and doc example (52 assertions). The fuzz harness reads every input as a TerritoryMark and runs decay and the
+  response on its bits.
+- **Bookkeeping:** territory has 7 of 7 items; the ledger has 162 of 363 tests ported.
+- **Bench** (load 4): `territorial_response` 15 ns (Rust 1).
+- **Gates:** `scripts/gates.sh` exits 0 in 427 s; coverage 243 of 246 functions (98%).
 
 **M3 part 5, 2026-12-03** (port-parity.md §18):
 - **`src/swarm.cyr`** (the f32 tier) and **`src/swarm_shared.cyr`** (SwarmBehavior and PheromoneType, their codecs
@@ -473,6 +494,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M3 part 6: `territory` (TerritoryMark, its `[f32; 3]` position and u64 owner id, `decay`, `is_active`,
-`territorial_response`), with bhava's `mood_from_territorial` over its response. Then signals, each with bhava's shapes over its types where bhava has one (territory, signals),
-and the M3 exit: the reference scenarios (Hamilton's rule, emotional contagion after Hatfield, quorum sensing).
+M3 part 7: `signals` (SignalModality, SignalFunction, Signal with its D11 clamp on read, `signal_range`,
+`signal_cost`, `detection_probability` with its `expf` sigmoid, `receiver_response`), with bhava's `mood_from_signal`.
+Then the M3 exit: the reference scenarios (Hamilton's rule, emotional contagion after Hatfield, quorum sensing).

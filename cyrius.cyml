@@ -66,4 +66,6 @@ modules = [
     "src/pack.cyr",
     "src/swarm_shared.cyr",
     "src/swarm.cyr",
+    "src/territory_shared.cyr",
+    "src/territory.cyr",
 ]

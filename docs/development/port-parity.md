@@ -973,3 +973,46 @@ refused, serde's sequence form, a type that is no variant). `tests/integration.t
 The fuzz harness reads every input as the three types (a deposit read with finite numbers round-trips bit for bit),
 runs path choice over its bytes (a NaN path gives NaN, or 0 when the total is not above 0) and the quorum on its first
 20 bytes.
+
+## 19. territory (M3 part 6, 2026-12-03)
+
+`src/territory.cyr`, the f32 tier, with `src/territory_shared.cyr` (TerritoryMark's field names). territory.rs has no
+`Default` or `new` literal and no enum, so the shared file holds only the names. Its f64 twin and suite are
+generated, and the suite passes.
+
+**Transcribed in territory.rs's order.** `decay` is `(strength − rate).max(0.0)`, Rust's max dropping a NaN, so a NaN
+strength or rate decays to 0 and a negative rate adds strength, uncapped; `is_active` is `strength > 0.05`.
+`territorial_response` is `own.max(0) / (intruder.max(0) + 0.01) · aggression`: both strengths floored, a NaN as 0,
+the aggression's sign and NaN carried through.
+
+**TerritoryMark.** Its `[f32; 3]` position is three fields, `position_x`, `position_y` and `position_z`, as Pheromone's
+(§18), written and read as serde's three-number array. Its owner id is a u64 in 1.2.0. The port holds it as the
+64-bit word in an i64: `_jnt_jr_uint` with a maximum of −1 reads any JSON integer from 0 to 2⁶⁴ − 1 (2⁶³ and up become
+negative words), and `_jnt_jw_u64` and `_jnt_dbg_u64` write the word unsigned, so the text is 1.2.0's over u64's whole
+range. A float, a negative number, `-0` or 2⁶⁴ is refused, as serde_json refuses them for a u64. ADR 002 row 8 makes
+soorat's TerritoryRegion's owner a u64 like this one at M6.
+
+| Rows (`tests/golden/territory.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `TerritoryMark::decay`: 16 strengths (NaN, ±inf, −1, ±0, the smallest subnormal, 0.05 and its neighbours, 0.1 to 2) × 13 rates (NaN, ±inf, −1, ±0, the smallest subnormal, 0.05 to 2), owners over u64's range; 150 drawn | B | 358 |
+| 16 sessions of repeated decay in frames of 20 steps: 40 at 0.05, 20 at 0.3 and 0.96, 20 at 0.5 from 0.1, 1,200 at 0.001, 10 drawn, one through NaN, ±inf and a negative rate | T | 96 |
+| `TerritoryMark::is_active` at 0.05 and its neighbours | A | 26 |
+| `territorial_response`: 12 owner strengths × 12 intruder strengths (NaN, ±inf, −1, −0.01, ±0, the smallest subnormal, 0.3 to 2) × half of 10 aggressions; 300 drawn; the tests' | B | 1,025 |
+| TerritoryMark's codec and Debug (owners 0, 1, 42, 2⁶³ − 1, 2⁶³, 2⁶⁴ − 1 and drawn; refused owners and positions) | A | 20 + 37 + 20 |
+
+Every row passes at 0 ulp on the four targets. No D11 change.
+
+**bhava's `mood_from_territorial`.** bhava documents its input as `territorial_response`'s answer: the response
+clamped to [0, 1] times six coefficients into a MoodVector (joy −0.1, arousal 0.5, dominance 0.6, trust −0.2,
+interest 0.2, frustration 0.4; the negative ones bhava's negative literals). Its rows run alone (35) and fed the
+port's `territorial_response` (`bhava::flow::territorial_mood`, 40, responses past 1 among them). The 75 rows are
+appended to `bhava.tsv`, the earlier 1,569 unchanged, and bhava's two tests and doc example run in `tests/bhava.tcyr`.
+
+**Tests.** `tests/territory.tcyr` has 34 assertions: territory.rs's five tests and two doc tests as written, decay
+with a NaN rate, a NaN strength and a negative rate, the position and owner kept, 0.05 itself inactive, the response
+with a negative intruder (as 0), a NaN owner (as 0), a negative and a NaN aggression, and the codec (the document,
+both Debug forms, a short buffer, u64's maximum written unsigned and read back to the word −1, and a float, negative
+or overflowing owner and a two-number position refused, the mark untouched). `tests/integration.tcyr` gains
+`territory_lifecycle`: twenty decays of 0.05 leave a fresh mark inactive. The fuzz harness reads every input as a
+TerritoryMark (a mark with finite numbers round-trips bit for bit), and runs decay (never negative nor NaN) and the
+response on its bits.

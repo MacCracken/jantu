@@ -1,13 +1,13 @@
 # bhava_compat.cyr — bhava 2.0.0's calls into jantu's types, transcribed for the tests (not part of jantu)
 #
 # bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation, memory,
-# hierarchy positions, contagion pressure and group cohesion into its mood model. Port plan §2 item 10 and §6.2 pin
-# those call shapes, as rasayan pinned sharira's: these are bhava's functions over jantu's Cyrius API, in bhava's
-# operation order, for tests/parity.tcyr (the `bhava` rows, whose model is gen.py's bhava section) and tests/bhava.tcyr
-# (bhava's own tests and doc examples of them). A Rust tuple return is two functions here. mood_from_threat_response
-# reads only the enum, which the survival rows pin. M3 part 1 adds dominance_from_rank, part 2 mood_from_contagion and
-# trust_from_cohesion; M3's later parts, M4 and M5 add bhava's other shapes. The including file includes jantu's modules
-# first.
+# hierarchy positions, contagion pressure, group cohesion and territorial responses into its mood model. Port plan §2
+# item 10 and §6.2 pin those call shapes, as rasayan pinned sharira's: these are bhava's functions over jantu's Cyrius
+# API, in bhava's operation order, for tests/parity.tcyr (the `bhava` rows, whose model is gen.py's bhava section) and
+# tests/bhava.tcyr (bhava's own tests and doc examples of them). A Rust tuple return is two functions here.
+# mood_from_threat_response reads only the enum, which the survival rows pin. M3 part 1 adds dominance_from_rank, part 2
+# mood_from_contagion and trust_from_cohesion, part 6 mood_from_territorial; M3's later parts, M4 and M5 add bhava's
+# other shapes. The including file includes jantu's modules first.
 
 # bhava's Emotion variants, in declaration order (src/mood/types.rs).
 var _BH_EMOTION_NAMES = "Joy\0Arousal\0Dominance\0Trust\0Interest\0Frustration\0";
@@ -221,4 +221,13 @@ fn _bh_trust_from_cohesion(cohesion: f32): i64 {  # f32
     var c: f32 = _jnt_clamp(cohesion, f32_from(0.0), f32_from(1.0));
     var r: f32 = c - f32_from(0.5);
     return r;
+}
+
+# bhava's `mood_from_territorial`: the response (territorial_response's answer) clamped to [0, 1], times the six
+# coefficients (joy −0.1, arousal 0.5, dominance 0.6, trust −0.2, interest 0.2, frustration 0.4), into *out. Returns 0.
+fn _bh_mood_from_territorial(response_intensity: f32, out: *BhMood): i64 {
+    var r: f32 = _jnt_clamp(response_intensity, f32_from(0.0), f32_from(1.0));
+    var j: f32 = _bh_neg(f32_from(0.1));
+    var t: f32 = _bh_neg(f32_from(0.2));
+    return _bh_mood_scaled(out, r, j, f32_from(0.5), f32_from(0.6), t, f32_from(0.2), f32_from(0.4));
 }

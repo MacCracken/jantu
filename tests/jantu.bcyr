@@ -44,6 +44,8 @@ include "src/pack_shared.cyr"
 include "src/pack.cyr"
 include "src/swarm_shared.cyr"
 include "src/swarm.cyr"
+include "src/territory_shared.cyr"
+include "src/territory.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -650,6 +652,31 @@ fn bench_swarm(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion bench `territorial_response` (rust-old/benches/benchmarks.rs `bench_territory`), the same body:
+# territorial_response(0.8, 0.5, 0.7). A million calls, in batches of 1,000. Returns 0.
+fn bench_territory(): i64 {
+    var own: f32 = f32_from(0.8);
+    var intruder: f32 = f32_from(0.5);
+    var ag: f32 = f32_from(0.7);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("territorial_response");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var r: f32 = jnt_territorial_response(own, intruder, ag);
+            acc = acc + r;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    if (acc < f32_from(0.0)) { println("bench: territorial_response went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -844,6 +871,7 @@ fn main(): i64 {
     bench_kin();
     bench_pack();
     bench_swarm();
+    bench_territory();
     return 0;
 }
 

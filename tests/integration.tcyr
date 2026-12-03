@@ -3,8 +3,9 @@
 #
 # Each test crosses modules. scripts/rust_test_ledger.py dates each one by the latest module it uses: M2 brings
 # `fearful_fast_creature_flees` (instinct and survival), M3 part 1 `social_dynamics` (social), M3 part 4
-# `alpha_predator_hunts_successfully` (survival and pack), M3 part 5 `swarm_decision_making` (swarm); the rest join at
-# M3's later parts and M4. (Comments here name no precision: the f64 transform rewrites the word in comments too.)
+# `alpha_predator_hunts_successfully` (survival and pack), M3 part 5 `swarm_decision_making` (swarm), M3 part 6
+# `territory_lifecycle` (territory); the rest join at M4. (Comments here name no precision: the f64 transform rewrites
+# the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -27,6 +28,8 @@ include "src/pack_shared.cyr"
 include "src/pack.cyr"
 include "src/swarm_shared.cyr"
 include "src/swarm.cyr"
+include "src/territory_shared.cyr"
+include "src/territory.cyr"
 
 # A creature with a high fear drive selects fear as its dominant instinct, and flees when it has the speed.
 # rust tests/integration.rs: fearful_fast_creature_flees
@@ -124,11 +127,35 @@ fn swarm_decision_making() {
     return 0;
 }
 
+# A territory mark expires after enough decay, and the stronger holder is the more aggressive.
+# rust tests/integration.rs: territory_lifecycle
+fn territory_lifecycle() {
+    test_group("integration: territory_lifecycle");
+    var mk: JntTerritoryMark;
+    mk.position_x = f32_from(10.0);
+    mk.position_y = f32_from(0.0);
+    mk.position_z = f32_from(10.0);
+    mk.strength = f32_from(1.0);
+    mk.owner_id = 1;
+    assert_eq(jnt_territory_mark_is_active(&mk), 1, "mark.is_active()");
+    var k = 0;
+    while (k < 20) {
+        jnt_territory_mark_decay(&mk, f32_from(0.05));
+        k = k + 1;
+    }
+    assert_eq(jnt_territory_mark_is_active(&mk), 0, "mark should expire after enough decay");
+    var strong: f32 = jnt_territorial_response(f32_from(1.0), f32_from(0.3), f32_from(0.8));
+    var weak: f32 = jnt_territorial_response(f32_from(0.3), f32_from(1.0), f32_from(0.8));
+    assert(strong > weak, "strong > weak");
+    return 0;
+}
+
 # Runs every ported test; returns the number of failed assertions.
 fn main() {
     alloc_init();
     fearful_fast_creature_flees();
     alpha_predator_hunts_successfully();
+    territory_lifecycle();
     swarm_decision_making();
     social_dynamics();
     return assert_summary();

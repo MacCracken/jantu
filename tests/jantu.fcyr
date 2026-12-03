@@ -6,8 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
-# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm),
-# with a round trip on what they take. The soorat builders' float inputs join at M6.
+# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
+# territory), with a round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -44,6 +44,8 @@ include "src/pack_shared.cyr"
 include "src/pack.cyr"
 include "src/swarm_shared.cyr"
 include "src/swarm.cyr"
+include "src/territory_shared.cyr"
+include "src/territory.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -339,6 +341,7 @@ fn fuzz_modules(data, len) {
     fuzz_kin(data, len);
     fuzz_pack(data, len);
     fuzz_swarm(data, len);
+    fuzz_territory(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -714,6 +717,56 @@ fn fuzz_swarm(data, len) {
     return 0;
 }
 
+# The input as a TerritoryMark (a mark read with finite numbers round-trips bit for bit, its owner over u64's range; a
+# refusal leaves *out untouched); then decay (never below 0 nor NaN) and the response on its first 12 bytes.
+fn fuzz_territory(data, len) {
+    var m: JntTerritoryMark;
+    m.owner_id = 77;
+    m.position_x = f32_from(1.0);
+    m.position_y = f32_from(2.0);
+    m.position_z = f32_from(3.0);
+    m.strength = f32_from(0.5);
+    var t, v = jnt_territory_mark_from_json(data, len, &m);
+    if (is_err_result(t) == 1) {
+        var s0: f32 = m.strength;
+        if (v != JNT_ERR_DESERIALIZE || m.owner_id != 77 || s0 != f32_from(0.5)) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_territory_mark_to_json(sb, &m);
+        var m2: JntTerritoryMark;
+        var t2, v2 = jnt_territory_mark_from_json(_fz_json_out, w, &m2);
+        var x: f32 = m.position_x;
+        var y: f32 = m.position_y;
+        var z: f32 = m.position_z;
+        var s: f32 = m.strength;
+        var finite = 0;
+        if (_jnt_is_finite(x) == 1 && _jnt_is_finite(y) == 1 && _jnt_is_finite(z) == 1 && _jnt_is_finite(s) == 1) {
+            finite = 1;
+        }
+        var same = 0;
+        if (is_err_result(t2) == 0 && memeq(&m, &m2, sizeof(JntTerritoryMark)) == 1) { same = 1; }
+        if (finite == 1 && same == 0) { _fz_bad = _fz_bad + 1; }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_territory_mark_debug(sbd, &m, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 12) {
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+        m.strength = a;
+        jnt_territory_mark_decay(&m, b);
+        var d: f32 = m.strength;
+        var d_ok = 0;
+        if (_jnt_is_nan(d) == 0 && d >= f32_from(0.0)) { d_ok = 1; }
+        if (d_ok == 0) { _fz_bad = _fz_bad + 1; }
+        var r: f32 = jnt_territorial_response(a, b, c);
+        if (_jnt_is_nan(r) == 1 && _jnt_is_nan(c) == 0 && _jnt_is_finite(a) == 1) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -722,7 +775,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 57;
+    var nseeds = 59;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -781,6 +834,8 @@ fn main() {
     store64(seeds + 432, "{\"Encircling\":null}");
     store64(seeds + 440, "{\"position\":[1.0,2.0,3.0],\"strength\":0.75,\"pheromone_type\":\"Food\"}");
     store64(seeds + 448, "[[1e39,-0,2],0.5,\"Trail\"]");
+    store64(seeds + 456, "{\"position\":[1.0,2.0,3.0],\"strength\":0.8,\"owner_id\":18446744073709551615}");
+    store64(seeds + 464, "[[0,0,0],1,9223372036854775808]");
     var i = 0;
     while (i < 50000) {
         var n = 0;
