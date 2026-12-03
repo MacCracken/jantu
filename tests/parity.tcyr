@@ -81,6 +81,8 @@
 #   states), inherit_trait, BehavioralGenome's default genome, crossover and genome_fitness (a genome's ten values,
 #   then each five-value array, as `g:` tokens), and the codecs and Debug of HeritableTrait and BehavioralGenome (the
 #   readers clamping, ADR 002 row 11);
+# - `lifecycle` rows (M4 part 7): src/lifecycle.cyr, the f32 tier: allometric_scale and the three Kleiber laws (class
+#   C, their `powf` at 0 ulp), and LifeStage's codec and Debug;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -139,6 +141,8 @@ include "src/mating.cyr"
 include "src/genetics_data.cyr"
 include "src/genetics_shared.cyr"
 include "src/genetics.cyr"
+include "src/lifecycle_shared.cyr"
+include "src/lifecycle.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2431,6 +2435,37 @@ fn _par_genetics(fp, fl): i64 {
     return 0;
 }
 
+# ── lifecycle rows ──────────────────────────────────────────────────────────────────
+
+# One `lifecycle` row (src/lifecycle.cyr and src/lifecycle_shared.cyr).
+fn _par_lifecycle(fp, fl): i64 {
+    if (_par_eq(fp, fl, "lifecycle::allometric_scale") == 1) {
+        var am: f32 = _par_in(0);
+        var ac: f32 = _par_in(1);
+        var ae: f32 = _par_in(2);
+        _par_got_g(jnt_allometric_scale(am, ac, ae));
+        return 1;
+    }
+    var r = _par_unit_enum(fp, fl, "lifecycle::LifeStage::", "LifeStage.", _JNT_LIFE_STAGE_NAMES,
+      JNT_LIFE_STAGE_COUNT, &jnt_life_stage_to_json, &jnt_life_stage_debug, &jnt_life_stage_from_json);
+    if (r != 0) { return r; }
+    var mass: f32 = _par_in(0);
+    var c: f32 = _par_in(1);
+    if (_par_eq(fp, fl, "lifecycle::basal_metabolic_rate") == 1) {
+        _par_got_g(jnt_basal_metabolic_rate(mass, c));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "lifecycle::estimated_lifespan_years") == 1) {
+        _par_got_g(jnt_estimated_lifespan_years(mass, c));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "lifecycle::heart_rate_bpm") == 1) {
+        _par_got_g(jnt_heart_rate_bpm(mass, c));
+        return 1;
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2701,6 +2736,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "coevolution") == 1) { return _par_coevolution(fp, fl); }
     if (_par_eq(mp, ml, "mating") == 1) { return _par_mating(fp, fl); }
     if (_par_eq(mp, ml, "genetics") == 1) { return _par_genetics(fp, fl); }
+    if (_par_eq(mp, ml, "lifecycle") == 1) { return _par_lifecycle(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -2790,6 +2826,10 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "landscape::perceived_risk") == 1) { return 0; }
     if (_par_eq(fp, fl, "mating::mate_acceptance") == 1) { return 0; }
     if (_par_eq(fp, fl, "mating::selection_pressure") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::allometric_scale") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::basal_metabolic_rate") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::estimated_lifespan_years") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::heart_rate_bpm") == 1) { return 0; }
     return 0 - 1;
 }
 

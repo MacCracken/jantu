@@ -4806,6 +4806,104 @@ def genetics_rows():
     return m
 
 
+# ── lifecycle (M4 part 7) ──
+#
+# lifecycle.rs read as text: allometric_scale is 0 for a NaN or non-positive mass and else `constant · powf(mass,
+# exponent)` (powf correctly rounded, MPFR, with IEEE 754's special cases: pow(1, NaN) = 1, pow(x, ±0) = 1, pow(+inf,
+# y < 0) = +0); basal_metabolic_rate, estimated_lifespan_years and heart_rate_bpm are it at the exponents 0.75, 0.25 and
+# −0.25 (Kleiber). No D11 change.
+
+LIFE_STAGES = ["Egg", "Juvenile", "Adolescent", "Adult", "Elder", "Deceased"]
+# lifecycle.rs's wrappers and their exponents, as its source writes them.
+KLEIBER = [("basal_metabolic_rate", "0.75"), ("estimated_lifespan_years", "0.25"), ("heart_rate_bpm", "-0.25")]
+
+
+class LifecycleModel:
+    """lifecycle.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def allometric(self, mass, constant, exponent):
+        if mass != mass or mass <= 0.0:
+            return 0.0
+        return self.R(constant * self.t.pow(mass, exponent))
+
+    def kleiber(self, name, mass, constant):
+        return self.allometric(mass, constant, self.L(dict(KLEIBER)[name]))
+
+
+def lifecycle_rows():
+    """lifecycle.rs (M4 part 7), the f32 tier: allometric_scale (C, powf) over masses, constants and exponents at their
+    edges (NaN, ±inf, ±0, the smallest subnormal, negative) and draws; the three Kleiber laws (C) over masses at their
+    edges, a sweep of masses through 2^−20 to 2^30 at the tests' constants, and draws; LifeStage's serde codec and Debug
+    (A)."""
+    m = g.Module("lifecycle")
+    rng = Rng(0x6C696665)  # "life"
+    lm = LifecycleModel(T32)
+    tok, R, L = T32.tok, lm.R, lm.L
+    stages = enum_variants("lifecycle", "LifeStage")
+    if stages != LIFE_STAGES:
+        raise SystemExit(f"gen: LifeStage's variants changed: {stages}")
+    src = rs.module_src("lifecycle")
+    for name, ex in KLEIBER:
+        if not re.search(rf"fn {name}\([^)]*\)[^{{]*\{{\s*allometric_scale\(body_mass_kg, constant, {re.escape(ex)}\)", src):
+            raise SystemExit(f"gen: lifecycle::{name} is no longer allometric_scale at {ex}")
+
+    masses = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-30, 0.02, 0.5, 1.0, 2.0, 10.0, 20.0, 40.0, 70.0,
+                             5000.0, 1e30, 3e38, INF)]
+    consts = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, 1.0, 10.0, 70.0, 200.0, 1e30, INF)]
+    exps = [R(x) for x in (NAN, -INF, -1.0, -0.25, -0.0, 0.0, 0.25, 0.5, 0.667, 0.75, 1.0, 2.0, INF)]
+
+    def allo_row(mass, c, e):
+        m.row("lifecycle::allometric_scale", "C", [tok(mass), tok(c), tok(e)], [tok(lm.allometric(mass, c, e))])
+
+    for i, mass in enumerate(masses):
+        for j, e in enumerate(exps):
+            for c in consts[(i + j) % 3::3]:
+                allo_row(mass, c, e)
+    for _ in range(300):
+        allo_row(R(10.0 ** rng.uniform(-3.0, 4.0)), R(rng.uniform(0.0, 300.0)), R(rng.uniform(-1.0, 1.0)))
+    for mass, c, e in ((40.0, 70.0, 0.75), (40.0, 70.0, 0.667)):
+        allo_row(R(mass), R(c), R(e))
+
+    for name, _ in KLEIBER:
+        def k_row(mass, c):
+            m.row(f"lifecycle::{name}", "C", [tok(mass), tok(c)], [tok(lm.kleiber(name, mass, c))])
+        for i, mass in enumerate(masses):
+            for c in consts[i % 2::2]:
+                k_row(mass, c)
+        for k in range(-40, 61):
+            for c in (R(10.0), R(70.0), R(200.0)):
+                k_row(R(2.0 ** (k / 2.0)), c)
+        for _ in range(150):
+            k_row(R(10.0 ** rng.uniform(-3.0, 4.0)), R(rng.uniform(0.0, 300.0)))
+        for mass, c in ((0.02, 70.0), (70.0, 70.0), (10.0, 70.0), (20.0, 70.0), (0.02, 10.0), (5000.0, 10.0),
+                        (0.02, 200.0), (5000.0, 200.0), (5000.0, 70.0), (70.0, 10.0), (70.0, 200.0), (0.0, 70.0),
+                        (0.0, 10.0), (0.0, 200.0)):
+            k_row(R(mass), R(c))
+
+    # serde and Debug.
+    for n in stages:
+        m.row("lifecycle::LifeStage::to_json", "A", [g.e("LifeStage", n)], [g.s(f'"{n}"')])
+        m.row("lifecycle::LifeStage::debug", "A", [g.e("LifeStage", n)], [g.s(n)])
+    docs = [f'"{n}"'.encode() for n in stages] + [f'{{"{n}":null}}'.encode() for n in stages]
+    docs += [b'"egg"', b'"Dead"', b"0", b'{"Adult":0}', b"null", b'["Elder"]', b' "Deceased" ', b'"Larva"', b'""']
+    for doc in docs:
+        try:
+            k = serde_unit(json_value(doc), stages)
+        except JsonRefused:
+            k = None
+        m.row("lifecycle::LifeStage::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else g.e("LifeStage", stages[k])])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -5276,7 +5374,8 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("territory", territory_rows), ("signals", signals_rows),
            ("foraging", foraging_rows), ("landscape", landscape_rows),
            ("gametheory", gametheory_rows), ("coevolution", coevolution_rows),
-           ("mating", mating_rows), ("genetics", genetics_rows), ("bhava", bhava_rows)]
+           ("mating", mating_rows), ("genetics", genetics_rows),
+           ("lifecycle", lifecycle_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

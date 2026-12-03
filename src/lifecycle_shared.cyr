@@ -1,0 +1,38 @@
+# lifecycle_shared.cyr — lifecycle.rs's precision-free part, shared by both tiers (ADR 005, as built): LifeStage, with
+# its JSON codec and Debug. src/lifecycle.cyr (the f32 tier) and its generated f64 twin both use it; scripts/gen_f64.py
+# never transforms this file and keeps its names, so `[lib.dual]` defines them once.
+
+# A creature's life stage. Rust: `LifeStage`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntLifeStage {
+    JNT_LIFE_STAGE_EGG = 0;
+    JNT_LIFE_STAGE_JUVENILE = 1;
+    JNT_LIFE_STAGE_ADOLESCENT = 2;
+    JNT_LIFE_STAGE_ADULT = 3;
+    JNT_LIFE_STAGE_ELDER = 4;
+    JNT_LIFE_STAGE_DECEASED = 5;
+}
+
+# The number of LifeStage variants: every value is in 0 .. JNT_LIFE_STAGE_COUNT - 1.
+const JNT_LIFE_STAGE_COUNT = 6;
+
+# LifeStage's variants in declaration order, as serde and Debug name them.
+var _JNT_LIFE_STAGE_NAMES = "Egg\0Juvenile\0Adolescent\0Adult\0Elder\0Deceased\0";
+
+# Appends the stage k as serde_json writes it: its name in quotes (`"Adult"`). Returns its length; -1, writing nothing,
+# for a value that is no variant. Rust: `serde_json::to_string(&s)`.
+fn jnt_life_stage_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_LIFE_STAGE_NAMES, JNT_LIFE_STAGE_COUNT, k);
+}
+
+# Reads a LifeStage document, the n bytes at text (`"Elder"`, or serde's map form `{"Elder":null}`): Ok(the variant);
+# Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had. Rust:
+# `serde_json::from_slice::<LifeStage>(text)`.
+fn jnt_life_stage_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_LIFE_STAGE_NAMES, JNT_LIFE_STAGE_COUNT);
+}
+
+# Appends the stage k as Rust's derived Debug writes it: its name (`Adult`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_life_stage_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_LIFE_STAGE_NAMES, JNT_LIFE_STAGE_COUNT, k);
+}

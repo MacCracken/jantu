@@ -1,0 +1,248 @@
+# jantu — src/lifecycle.cyr: Rust 1.2.0's lifecycle tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# lifecycle.rs's six #[test]s and five doc tests run here as they are written. tests/golden/lifecycle.tsv pins every
+# function against the model at 0 ulp, the correctly rounded powers among them. Beside them: allometric_scale's guard
+# (a NaN, negative or zero mass gives +0) and the power's special cases (a mass of 1 for any exponent, an exponent of
+# 0, an infinite mass), exact powers of 16 under the three laws, and LifeStage's codec and Debug. (Comments here name
+# no precision: the f64 transform rewrites the word in comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/lifecycle_shared.cyr"
+include "src/lifecycle.cyr"
+
+var _t_hdr[24];
+var _t_buf[512];
+
+# An empty builder over the 512-byte test buffer, filled with 0xAA past cap.
+fn sbuf(cap) {
+    var k = 0;
+    while (k < 512) {
+        store8(&_t_buf + k, 170);
+        k = k + 1;
+    }
+    return jnt_sb_on(&_t_hdr, &_t_buf, cap);
+}
+
+# 1 when builder sb holds exactly the C string a.
+fn holds(sb, a) {
+    var na = strlen(a);
+    if (load64(sb + 8) != na) { return 0; }
+    return memeq(load64(sb), a, na);
+}
+
+# Every stage, written by serde_json and read back, is the same variant.
+# rust src/lifecycle.rs: serde_roundtrip_life_stage
+fn serde_roundtrip_life_stage() {
+    test_group("lifecycle: serde_roundtrip_life_stage");
+    var k = 0;
+    while (k < JNT_LIFE_STAGE_COUNT) {
+        var sb = sbuf(512);
+        var n = jnt_life_stage_to_json(sb, k);
+        var t, v = jnt_life_stage_from_json(load64(sb), n);
+        assert_eq(is_err_result(t), 0, "serde_json::from_str(&json)");
+        assert_eq(v, k, "assert_eq!(s, s2)");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A larger animal has a higher basal metabolic rate.
+# rust src/lifecycle.rs: larger_animal_higher_bmr
+fn larger_animal_higher_bmr() {
+    test_group("lifecycle: larger_animal_higher_bmr");
+    var mouse: f32 = jnt_basal_metabolic_rate(f32_from(0.02), f32_from(70.0));
+    var human: f32 = jnt_basal_metabolic_rate(f32_from(70.0), f32_from(70.0));
+    assert(human > mouse, "human > mouse");
+    return 0;
+}
+
+# A larger animal lives longer.
+# rust src/lifecycle.rs: larger_animal_lives_longer
+fn larger_animal_lives_longer() {
+    test_group("lifecycle: larger_animal_lives_longer");
+    var mouse: f32 = jnt_estimated_lifespan_years(f32_from(0.02), f32_from(10.0));
+    var elephant: f32 = jnt_estimated_lifespan_years(f32_from(5000.0), f32_from(10.0));
+    assert(elephant > mouse, "elephant > mouse");
+    return 0;
+}
+
+# A smaller animal has a faster heart.
+# rust src/lifecycle.rs: smaller_animal_faster_heart
+fn smaller_animal_faster_heart() {
+    test_group("lifecycle: smaller_animal_faster_heart");
+    var mouse: f32 = jnt_heart_rate_bpm(f32_from(0.02), f32_from(200.0));
+    var elephant: f32 = jnt_heart_rate_bpm(f32_from(5000.0), f32_from(200.0));
+    assert(mouse > elephant, "mouse > elephant");
+    return 0;
+}
+
+# A zero mass gives 0 under every law.
+# rust src/lifecycle.rs: zero_mass_safe
+fn zero_mass_safe() {
+    test_group("lifecycle: zero_mass_safe");
+    var zero: f32 = f32_from(0.0);
+    var b: f32 = jnt_basal_metabolic_rate(zero, f32_from(70.0));
+    assert(b == zero, "assert_eq!(basal_metabolic_rate(0.0, 70.0), 0.0)");
+    var l: f32 = jnt_estimated_lifespan_years(zero, f32_from(10.0));
+    assert(l == zero, "assert_eq!(estimated_lifespan_years(0.0, 10.0), 0.0)");
+    var h: f32 = jnt_heart_rate_bpm(zero, f32_from(200.0));
+    assert(h == zero, "assert_eq!(heart_rate_bpm(0.0, 200.0), 0.0)");
+    return 0;
+}
+
+# Doubling the mass raises the metabolic rate by about 2^0.75 ≈ 1.68.
+# rust src/lifecycle.rs: kleiber_three_quarter_power
+fn kleiber_three_quarter_power() {
+    test_group("lifecycle: kleiber_three_quarter_power");
+    var m1: f32 = jnt_basal_metabolic_rate(f32_from(10.0), f32_from(70.0));
+    var m2: f32 = jnt_basal_metabolic_rate(f32_from(20.0), f32_from(70.0));
+    var ratio: f32 = m2 / m1;
+    var d: f32 = ratio - f32_from(1.68);
+    var ad: f32 = _jnt_abs(d);
+    assert(ad < f32_from(0.05), "ratio should be ~1.68");
+    return 0;
+}
+
+# LifeStage's doc example.
+# rust src/lifecycle.rs: doc LifeStage
+fn doc_life_stage() {
+    test_group("lifecycle: the LifeStage doc example");
+    var stage = JNT_LIFE_STAGE_ADULT;
+    assert(stage != JNT_LIFE_STAGE_JUVENILE, "assert_ne!(stage, LifeStage::Juvenile)");
+    return 0;
+}
+
+# allometric_scale's doc example.
+# rust src/lifecycle.rs: doc allometric_scale
+fn doc_allometric_scale() {
+    test_group("lifecycle: the allometric_scale doc example");
+    var bmr: f32 = jnt_allometric_scale(f32_from(40.0), f32_from(70.0), f32_from(0.75));
+    assert(bmr > f32_from(0.0), "Kleiber BMR: bmr > 0.0");
+    var bmr_23: f32 = jnt_allometric_scale(f32_from(40.0), f32_from(70.0), f32_from(0.667));
+    assert(bmr_23 < bmr, "2/3 scaling: bmr_23 < bmr");
+    return 0;
+}
+
+# basal_metabolic_rate's doc example.
+# rust src/lifecycle.rs: doc basal_metabolic_rate
+fn doc_basal_metabolic_rate() {
+    test_group("lifecycle: the basal_metabolic_rate doc example");
+    var mouse: f32 = jnt_basal_metabolic_rate(f32_from(0.02), f32_from(70.0));
+    var human: f32 = jnt_basal_metabolic_rate(f32_from(70.0), f32_from(70.0));
+    assert(human > mouse, "human > mouse");
+    return 0;
+}
+
+# estimated_lifespan_years's doc example.
+# rust src/lifecycle.rs: doc estimated_lifespan_years
+fn doc_estimated_lifespan_years() {
+    test_group("lifecycle: the estimated_lifespan_years doc example");
+    var mouse: f32 = jnt_estimated_lifespan_years(f32_from(0.02), f32_from(10.0));
+    var elephant: f32 = jnt_estimated_lifespan_years(f32_from(5000.0), f32_from(10.0));
+    assert(elephant > mouse, "elephant > mouse");
+    return 0;
+}
+
+# heart_rate_bpm's doc example.
+# rust src/lifecycle.rs: doc heart_rate_bpm
+fn doc_heart_rate_bpm() {
+    test_group("lifecycle: the heart_rate_bpm doc example");
+    var mouse_hr: f32 = jnt_heart_rate_bpm(f32_from(0.02), f32_from(200.0));
+    var elephant_hr: f32 = jnt_heart_rate_bpm(f32_from(5000.0), f32_from(200.0));
+    assert(mouse_hr > elephant_hr, "mouse_hr > elephant_hr");
+    return 0;
+}
+
+# The guard: a NaN, -inf, negative, -0 or +0 mass gives +0 (1/x is +inf). The power's special cases: a mass of 1
+# gives the constant for any exponent, NaN included (1^NaN = 1); an exponent of 0 gives the constant; an infinite mass
+# gives inf at a positive exponent and +0 at a negative one; a NaN constant gives NaN, a zero constant at an infinite
+# mass NaN (0 · inf). Powers of 16 are exact: the three laws give 8, 2 and 1/2 times the constant.
+fn allometry_surface() {
+    test_group("lifecycle: allometric_scale's guard and special cases");
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var c: f32 = f32_from(70.0);
+    var e: f32 = f32_from(0.75);
+    var nan: f32 = zero / zero;
+    var inf: f32 = one / zero;
+    var minf: f32 = -inf;
+    var mz: f32 = -zero;
+    var m1: f32 = -one;
+    var a1: f32 = jnt_allometric_scale(nan, c, e);
+    var a2: f32 = jnt_allometric_scale(minf, c, e);
+    var a3: f32 = jnt_allometric_scale(m1, c, e);
+    var a4: f32 = jnt_allometric_scale(mz, c, e);
+    var inv: f32 = one / a4;
+    assert(a1 == zero && a2 == zero && a3 == zero && a4 == zero && inv > zero, "a NaN or non-positive mass: +0");
+    var u: f32 = jnt_allometric_scale(one, c, nan);
+    var z: f32 = jnt_allometric_scale(f32_from(5.0), c, zero);
+    assert(u == c && z == c, "1^NaN = 1 and x^0 = 1: the constant");
+    var big: f32 = jnt_allometric_scale(inf, c, e);
+    var shrink: f32 = jnt_allometric_scale(inf, c, f32_from(-0.25));
+    assert(big == inf && shrink == zero, "an infinite mass: inf up, +0 down");
+    var cn: f32 = jnt_allometric_scale(f32_from(5.0), nan, e);
+    var c0: f32 = jnt_allometric_scale(inf, zero, e);
+    assert(_jnt_is_nan(cn) == 1 && _jnt_is_nan(c0) == 1, "a NaN constant, or 0 · inf: NaN");
+    var sixteen: f32 = f32_from(16.0);
+    var b: f32 = jnt_basal_metabolic_rate(sixteen, one);
+    var l: f32 = jnt_estimated_lifespan_years(sixteen, one);
+    var h: f32 = jnt_heart_rate_bpm(sixteen, one);
+    assert(b == f32_from(8.0) && l == f32_from(2.0) && h == f32_from(0.5), "16^0.75 = 8, 16^0.25 = 2, 16^-0.25 = 1/2");
+    var b1: f32 = jnt_basal_metabolic_rate(one, c);
+    var h1: f32 = jnt_heart_rate_bpm(one, c);
+    assert(b1 == c && h1 == c, "a mass of 1: the constant");
+    return 0;
+}
+
+# LifeStage's codec and Debug: by name, serde's map form, refusals, and -1 for no variant.
+fn stage_surface() {
+    test_group("lifecycle: LifeStage's codec and Debug");
+    var sb = sbuf(512);
+    jnt_life_stage_to_json(sb, JNT_LIFE_STAGE_ADOLESCENT);
+    assert_eq(holds(sb, "\"Adolescent\""), 1, "to_json");
+    sb = sbuf(512);
+    jnt_life_stage_debug(sb, JNT_LIFE_STAGE_DECEASED);
+    assert_eq(holds(sb, "Deceased"), 1, "debug");
+    var t, v = jnt_life_stage_from_json("{\"Egg\":null}", 12);
+    assert_eq(v, JNT_LIFE_STAGE_EGG, "serde's map form of a unit variant");
+    var t2, v2 = jnt_life_stage_from_json("\"Larva\"", 7);
+    assert_eq(v2, JNT_ERR_DESERIALIZE, "no such variant: Deserialize");
+    sb = sbuf(512);
+    assert_eq(jnt_life_stage_to_json(sb, JNT_LIFE_STAGE_COUNT), 0 - 1, "no variant: -1");
+    assert_eq(jnt_life_stage_debug(sb, 0 - 1), 0 - 1, "no variant: -1");
+    assert_eq(load64(sb + 8), 0, "and nothing written");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    serde_roundtrip_life_stage();
+    larger_animal_higher_bmr();
+    larger_animal_lives_longer();
+    smaller_animal_faster_heart();
+    zero_mass_safe();
+    kleiber_three_quarter_power();
+    doc_life_stage();
+    doc_allometric_scale();
+    doc_basal_metabolic_rate();
+    doc_estimated_lifespan_years();
+    doc_heart_rate_bpm();
+    allometry_surface();
+    stage_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

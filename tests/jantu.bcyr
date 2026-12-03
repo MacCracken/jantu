@@ -62,6 +62,8 @@ include "src/mating.cyr"
 include "src/genetics_data.cyr"
 include "src/genetics_shared.cyr"
 include "src/genetics.cyr"
+include "src/lifecycle_shared.cyr"
+include "src/lifecycle.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -1132,6 +1134,61 @@ fn bench_genetics(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `lifecycle` (rust-old/benches/benchmarks.rs `bench_lifecycle`), the same bodies:
+# basal_metabolic_rate(70, 70); estimated_lifespan_years(70, 10); heart_rate_bpm(70, 200). A million calls each, in
+# batches of 1,000. Returns 0.
+fn bench_lifecycle(): i64 {
+    var mass: f32 = f32_from(70.0);
+    var c70: f32 = f32_from(70.0);
+    var c10: f32 = f32_from(10.0);
+    var c200: f32 = f32_from(200.0);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("lifecycle/basal_metabolic_rate");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var r: f32 = jnt_basal_metabolic_rate(mass, c70);
+            acc = acc + r;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var l = bench_new("lifecycle/estimated_lifespan");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(l);
+        var j = 0;
+        while (j < 1000) {
+            var y: f32 = jnt_estimated_lifespan_years(mass, c10);
+            acc = acc + y;
+            j = j + 1;
+        }
+        bench_batch_stop(l, 1000);
+        k = k + 1;
+    }
+    bench_report(l);
+    var h = bench_new("lifecycle/heart_rate_bpm");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(h);
+        var q = 0;
+        while (q < 1000) {
+            var hr: f32 = jnt_heart_rate_bpm(mass, c200);
+            acc = acc + hr;
+            q = q + 1;
+        }
+        bench_batch_stop(h, 1000);
+        k = k + 1;
+    }
+    bench_report(h);
+    if (acc < f32_from(0.0)) { println("bench: a lifecycle answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1335,6 +1392,7 @@ fn main(): i64 {
     bench_coevolution();
     bench_mating();
     bench_genetics();
+    bench_lifecycle();
     return 0;
 }
 

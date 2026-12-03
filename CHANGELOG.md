@@ -201,6 +201,12 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   twin passes. bhava's `trait_seeds_from_genome` joins its call shapes, alone and fed `crossover`'s offspring (139 rows
   appended to `bhava.tsv`), with its 5 tests and doc example in `tests/bhava.tcyr` (its TraitSeeds codec over the
   port's field helpers, for the round-trip test).
+- **lifecycle** (M4 part 7, `src/lifecycle.cyr` with `src/lifecycle_shared.cyr`; port-parity.md §28): LifeStage,
+  `allometric_scale` (0 for a NaN or non-positive mass, else `constant · powf(mass, exponent)` on the correctly rounded
+  `powf`) and Kleiber's three laws, `basal_metabolic_rate`, `estimated_lifespan_years` and `heart_rate_bpm`, at
+  lifecycle.rs's exponents 0.75, 0.25 and −0.25. Its 2,957 rows pass at 0 ulp, the 2,924 class-C rows among them.
+  `tests/lifecycle.tcyr` holds lifecycle.rs's 6 tests and 5 doc tests (38 assertions), and its f64 twin passes.
+  `tests/integration.tcyr` gains `allometric_scaling_consistency`: all six of 1.2.0's integration tests now run.
 - **Reference scenarios** (the M3 exit; port-parity.md §21): Hamilton's rule (Hamilton 1964, with Haldane's "two
   brothers or eight cousins" and Sherman's alarm calls), emotional contagion through a group (Hatfield et al. 1993),
   and pheromone choice and quorum sensing (the double bridge of Goss et al. 1989 and Deneubourg et al. 1990; Seeley &
@@ -227,8 +233,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `landscape`, 2,001; `gametheory`,
-  3,157; `coevolution`, 3,973; `mating`, 2,444; `genetics`, 3,532; `bhava`, 2,222. The corpus is 160,048 rows, all ok
-  on four targets.
+  3,157; `coevolution`, 3,973; `mating`, 2,444; `genetics`, 3,532; `lifecycle`, 2,957; `bhava`, 2,222. The corpus is
+  163,005 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

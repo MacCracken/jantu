@@ -1409,3 +1409,31 @@ types' codecs and Debug (the genome's 246-byte document, 344- and 470-byte Debug
 arrays clamped, four traits refused with the genome untouched). The fuzz harness reads every input as a HeritableTrait
 and a BehavioralGenome (each read in [0, 1], round-tripping, a refusal leaving it untouched), and runs the phenotype,
 inheritance, crossover and fitness on its first 40 bytes (each value in [0, 1] or NaN).
+
+## 28. lifecycle (M4 part 7, 2026-12-03)
+
+`src/lifecycle.cyr`, the f32 tier, with `src/lifecycle_shared.cyr` (LifeStage, its codec and Debug). lifecycle.rs has
+no struct and no `Default` or `new` literal. Its f64 twin and suite are generated, and the suite passes.
+
+**Transcribed in lifecycle.rs's order.** `allometric_scale` is 0 for a NaN or non-positive mass (`is_nan() || mass <=
+0.0`, so −0 gives +0) and else `constant · powf(mass, exponent)`, the power `_jnt_cr_powf` (correctly rounded,
+`_jnt64_cr_pow` in the f64 tier) with IEEE 754's special cases: x^±0 = 1 and 1^y = 1 for every x and y, NaN
+included, and (+inf)^y = inf for y > 0 and +0 for y < 0. `basal_metabolic_rate`,
+`estimated_lifespan_years` and `heart_rate_bpm` call it at lifecycle.rs's exponents, 0.75, 0.25 and −0.25 (`gen.py`
+checks each wrapper's text before the model uses its exponent). No D11 change.
+
+| Rows (`tests/golden/lifecycle.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `allometric_scale`: 19 masses (NaN, ±inf, −1, ±0, the smallest subnormal, 10⁻³⁰ to 3·10³⁸) × 13 exponents (NaN, ±inf, −1, −0.25, ±0, 0.25 to 2) × a third of 11 constants; 300 drawn; the doc example's | C | 1,208 |
+| `basal_metabolic_rate`, `estimated_lifespan_years`, `heart_rate_bpm`: 19 masses × half of 11 constants; 101 masses from 2⁻²⁰ to 2³⁰ in half octaves × 3 constants; 150 drawn; the tests' | C | 572 each |
+| LifeStage's codec and Debug | A | 6 + 21 + 6 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/lifecycle.tcyr` has 38 assertions: lifecycle.rs's six tests and five doc tests as written, the
+guard (a NaN, −inf, negative, −0 or +0 mass gives +0), the power's special cases (a mass of 1 for a NaN exponent, an
+exponent of 0, an infinite mass up and down, a NaN constant, 0 · inf), exact powers of 16 (8, 2 and ½ times the
+constant), and LifeStage's codec. `tests/integration.tcyr` gains `allometric_scaling_consistency`, the sixth and last
+of 1.2.0's integration tests (23 assertions in all). The fuzz harness reads every input as a LifeStage and runs
+`allometric_scale` on its first 12 bytes (exactly +0 for a NaN or non-positive mass) and each Kleiber law (the same
+bits as `allometric_scale` at its exponent).

@@ -463,3 +463,19 @@ calls, in one binary, two rounds each; the same bits on the bench inputs:
 hand at each site would duplicate Rust's clamp rule a hundred times, which the port keeps in one helper; it is not
 done. jantu's addendum to the cyrius issue now carries these numbers. When `#inline` accepts a three-parameter body
 with two `if`s, marking `_jnt_clamp` (and `_jnt_clamp01`) is the change to measure again.
+
+## M4 part 7: lifecycle (2026-12-03)
+
+1.2.0's criterion group `lifecycle`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned
+to core 5, at a load average of 3–5 (memory's `reinforce` at 21–22 ns and `math/expf` at 26–27 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `lifecycle/basal_metabolic_rate` (70, 70) | 5 ns | 158–165 ns |
+| `lifecycle/estimated_lifespan` (70, 10) | 5 ns | 159–164 ns |
+| `lifecycle/heart_rate_bpm` (70, 200) | 5 ns | 157–164 ns |
+
+**Findings.** Each is one correctly rounded `powf` (159 ns by P9: kimiya's binary64 `pow` to its own correct rounding,
+then the binary32 midpoint test) and a multiplication. Rust's is glibc's or libm's `powf`, not correctly rounded.
+`expf` and `log1pf` gained a binary64 fast path with an exhaustive proof (P12, P13); `powf` has none, and it is the
+whole of these rows.

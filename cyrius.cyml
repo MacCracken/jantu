@@ -84,4 +84,6 @@ modules = [
     "src/genetics_data.cyr",
     "src/genetics_shared.cyr",
     "src/genetics.cyr",
+    "src/lifecycle_shared.cyr",
+    "src/lifecycle.cyr",
 ]

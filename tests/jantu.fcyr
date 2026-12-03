@@ -7,8 +7,8 @@
 # the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics), with a round trip on what they
-# take. The soorat builders' float inputs join at M6.
+# territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle), with a round trip on
+# what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -63,6 +63,8 @@ include "src/mating.cyr"
 include "src/genetics_data.cyr"
 include "src/genetics_shared.cyr"
 include "src/genetics.cyr"
+include "src/lifecycle_shared.cyr"
+include "src/lifecycle.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -366,6 +368,7 @@ fn fuzz_modules(data, len) {
     fuzz_coevolution(data, len);
     fuzz_mating(data, len);
     fuzz_genetics(data, len);
+    fuzz_lifecycle(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -1104,6 +1107,33 @@ fn fuzz_genetics(data, len) {
     return 0;
 }
 
+# The input as a LifeStage; then on its first 12 bytes, a mass, a constant and an exponent: allometric_scale gives
+# exactly +0 for a NaN or non-positive mass, and each Kleiber law gives allometric_scale's bits at its exponent.
+fn fuzz_lifecycle(data, len) {
+    var ts, vs = jnt_life_stage_from_json(data, len);
+    if (is_err_result(ts) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vs < 0 || vs >= JNT_LIFE_STAGE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 12) {
+        var mass: f32 = load32(data) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var e: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var a: f32 = jnt_allometric_scale(mass, c, e);
+        var bad = 0;
+        if ((_jnt_is_nan(mass) == 1 || mass <= f32_from(0.0)) && (load32(&a) & 0xFFFFFFFF) != 0) { bad = 1; }
+        var b: f32 = jnt_basal_metabolic_rate(mass, c);
+        var b2: f32 = jnt_allometric_scale(mass, c, f32_from(0.75));
+        var l: f32 = jnt_estimated_lifespan_years(mass, c);
+        var l2: f32 = jnt_allometric_scale(mass, c, f32_from(0.25));
+        var h: f32 = jnt_heart_rate_bpm(mass, c);
+        var h2: f32 = jnt_allometric_scale(mass, c, f32_from(-0.25));
+        if (load32(&b) != load32(&b2) || load32(&l) != load32(&l2) || load32(&h) != load32(&h2)) { bad = 1; }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -1112,7 +1142,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 70;
+    var nseeds = 71;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -1184,6 +1214,7 @@ fn main() {
     store64(seeds + 536, "[0.9,1e39,-0,0.5,\"Lek\"]");
     store64(seeds + 544, "{\"aggression\":{\"genotype\":0.5,\"heritability\":0.4},\"boldness\":[0.5,0.35]}");
     store64(seeds + 552, "[[1.5,-0.5],[0.5,0.35],{\"genotype\":-0,\"heritability\":1e39},[0.5,0.45],[2,0.3]]");
+    store64(seeds + 560, "{\"Deceased\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

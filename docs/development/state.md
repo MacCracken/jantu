@@ -43,8 +43,24 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 4: coevolution (EcologicalRole, ArmsRaceTrait, TraitMatchup with its D11 clamp on read, the arms-race terms, Holling type II) | done 2026-12-03 |
 | M4 part 5: mating (mate choice, sexual selection, the competition terms on the binary32 log1p) | done 2026-12-03 |
 | M4 part 6: genetics (HeritableTrait with its D11 clamp on read, BehavioralGenome, inheritance, crossover, fitness), bhava's genome shape | done 2026-12-03 |
-| M4 part 7: lifecycle (LifeStage, Kleiber scaling on the correctly rounded `powf`), the last integration test | next |
+| M4 part 7: lifecycle (LifeStage, Kleiber scaling on the correctly rounded `powf`), the last integration test | done 2026-12-03 |
+| M4 exit: the reference scenarios (hawk–dove and the contest payoffs, Holling and the marginal value theorem, optimal diet, the landscape of fear, Kleiber, Zahavi) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 part 7, 2026-12-03** (port-parity.md §28):
+- **`src/lifecycle.cyr`** (the f32 tier) and **`src/lifecycle_shared.cyr`** (LifeStage, its codec and Debug):
+  `allometric_scale` (0 for a NaN or non-positive mass, else `constant · powf(mass, exponent)` on the correctly
+  rounded `powf`) and Kleiber's three laws at lifecycle.rs's exponents 0.75, 0.25 and −0.25. No D11 change.
+- **Rows:** `lifecycle` has 2,957, all at 0 ulp: `allometric_scale` 1,208 and each Kleiber law 572 (C), LifeStage's
+  codec and Debug (A). The corpus is 163,005 rows on four targets.
+- **Tests:** `tests/lifecycle.tcyr`, 38 assertions: lifecycle.rs's six tests and five doc tests, the guard, the
+  power's special cases and exact powers of 16; its f64 twin passes. `tests/integration.tcyr` gains
+  `allometric_scaling_consistency`: all six of 1.2.0's integration tests run.
+- **Bookkeeping:** lifecycle has 14 of 14 items; the ledger has 296 of 363 tests ported; M4's seven modules have all
+  113 of their tests and all 20 of their benches.
+- **Bench** (load 3–5): the three laws 157–165 ns (Rust 5), each one correctly rounded `powf` (159 ns, P9), which has
+  no fast path yet.
+- **Gates:** `scripts/gates.sh` exits 0 in 535 s; coverage 388 of 391 functions (99%).
 
 **`#inline` and the clamp helpers, 2026-12-03** (`docs/benchmarks-rust-v-cyrius.md`), after part 6: cyrius 6.7.18
 refuses `#inline` on `_jnt_max` and `_jnt_min` (an `if`), `_jnt_clamp` (three parameters) and `_jnt_clamp01` (over 32
@@ -672,5 +688,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M4 part 7: `lifecycle` (LifeStage, `allometric_scale` and Kleiber's laws on the correctly rounded `powf`), with the last
-integration test, `allometric_scaling_consistency`. Then the M4 exit's reference scenarios.
+The M4 exit: port plan §6.2's reference scenarios for M4's modules, scripted over the port's functions as rows and
+suite tests in both tiers: the hawk–dove ESS at V/C (Maynard Smith & Price), the war of attrition, bourgeois and
+producer–scrounger payoffs; Holling type II and the marginal value theorem (Charnov) with giving-up densities (Brown);
+optimal diet (MacArthur & Pianka); the landscape of fear (Laundré, Brown); Kleiber's ¾ scaling; Zahavi's handicap.

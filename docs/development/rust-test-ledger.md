@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 284 ported; 12 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 296 ported; 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -24,7 +24,7 @@
 | `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
 | `src/kin.rs` | 9 | 4 | 13 | 0 | 0 | — |
 | `src/landscape.rs` | 9 | 5 | 14 | 0 | 0 | — |
-| `src/lifecycle.rs` | 6 | 5 | 0 | 0 | 0 | 11 (M4) |
+| `src/lifecycle.rs` | 6 | 5 | 11 | 0 | 0 | — |
 | `src/logging.rs` | 1 | 1 | 2 | 0 | 0 | — |
 | `src/math.rs` | 3 | 0 | 3 | 0 | 0 | — |
 | `src/mating.rs` | 12 | 6 | 18 | 0 | 0 | — |
@@ -37,8 +37,8 @@
 | `src/survival.rs` | 6 | 3 | 9 | 0 | 0 | — |
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
-| `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **284** | **0** | **0** | |
+| `tests/integration.rs` | 6 | 0 | 6 | 0 | 0 | — |
+| **Total** | **258** | **105** | **296** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -195,6 +195,17 @@
 | `src/landscape.rs` `net_value_safe_positive` | `tests/landscape.tcyr` `net_value_safe_positive` |
 | `src/landscape.rs` `no_predators_low_risk` | `tests/landscape.tcyr` `no_predators_low_risk` |
 | `src/landscape.rs` `serde_roundtrip_habitat_type` | `tests/landscape.tcyr` `serde_roundtrip_habitat_type` |
+| `src/lifecycle.rs` `doc LifeStage` | `tests/lifecycle.tcyr` `doc_life_stage` |
+| `src/lifecycle.rs` `doc allometric_scale` | `tests/lifecycle.tcyr` `doc_allometric_scale` |
+| `src/lifecycle.rs` `doc basal_metabolic_rate` | `tests/lifecycle.tcyr` `doc_basal_metabolic_rate` |
+| `src/lifecycle.rs` `doc estimated_lifespan_years` | `tests/lifecycle.tcyr` `doc_estimated_lifespan_years` |
+| `src/lifecycle.rs` `doc heart_rate_bpm` | `tests/lifecycle.tcyr` `doc_heart_rate_bpm` |
+| `src/lifecycle.rs` `kleiber_three_quarter_power` | `tests/lifecycle.tcyr` `kleiber_three_quarter_power` |
+| `src/lifecycle.rs` `larger_animal_higher_bmr` | `tests/lifecycle.tcyr` `larger_animal_higher_bmr` |
+| `src/lifecycle.rs` `larger_animal_lives_longer` | `tests/lifecycle.tcyr` `larger_animal_lives_longer` |
+| `src/lifecycle.rs` `serde_roundtrip_life_stage` | `tests/lifecycle.tcyr` `serde_roundtrip_life_stage` |
+| `src/lifecycle.rs` `smaller_animal_faster_heart` | `tests/lifecycle.tcyr` `smaller_animal_faster_heart` |
+| `src/lifecycle.rs` `zero_mass_safe` | `tests/lifecycle.tcyr` `zero_mass_safe` |
 | `src/logging.rs` `doc try_init` | `tests/logging.tcyr` `doc_try_init` |
 | `src/logging.rs` `repeated_init_does_not_panic` | `tests/logging.tcyr` `repeated_init_does_not_panic` |
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |
@@ -323,6 +334,7 @@
 | `src/territory.rs` `serde_roundtrip_territory_mark` | `tests/territory.tcyr` `serde_roundtrip_territory_mark` |
 | `src/territory.rs` `stronger_territory_more_aggressive` | `tests/territory.tcyr` `stronger_territory_more_aggressive` |
 | `src/territory.rs` `weak_mark_inactive` | `tests/territory.tcyr` `weak_mark_inactive` |
+| `tests/integration.rs` `allometric_scaling_consistency` | `tests/integration.tcyr` `allometric_scaling_consistency` |
 | `tests/integration.rs` `alpha_predator_hunts_successfully` | `tests/integration.tcyr` `alpha_predator_hunts_successfully` |
 | `tests/integration.rs` `fearful_fast_creature_flees` | `tests/integration.tcyr` `fearful_fast_creature_flees` |
 | `tests/integration.rs` `social_dynamics` | `tests/integration.tcyr` `social_dynamics` |
