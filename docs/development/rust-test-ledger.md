@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 70 ported; 19 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 89 ported; 93 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -28,7 +28,7 @@
 | `src/logging.rs` | 1 | 1 | 2 | 0 | 0 | — |
 | `src/math.rs` | 3 | 0 | 3 | 0 | 0 | — |
 | `src/mating.rs` | 12 | 6 | 0 | 0 | 0 | 18 (M4) |
-| `src/memory.rs` | 14 | 5 | 0 | 0 | 0 | 19 (M2) |
+| `src/memory.rs` | 14 | 5 | 19 | 0 | 0 | — |
 | `src/migration.rs` | 15 | 6 | 0 | 0 | 0 | 21 (M5) |
 | `src/pack.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
 | `src/signals.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M3) |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
 | `tests/integration.rs` | 6 | 0 | 1 | 0 | 0 | 4 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **70** | **0** | **0** | |
+| **Total** | **258** | **105** | **89** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -88,6 +88,25 @@
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |
 | `src/math.rs` `matches_reference_values` | `tests/math.tcyr` `matches_reference_values` |
 | `src/math.rs` `std_and_libm_paths_agree` | `tests/math.tcyr` `std_and_libm_paths_agree` |
+| `src/memory.rs` `doc MemoryTrace` | `tests/memory.tcyr` `doc_memory_trace` |
+| `src/memory.rs` `doc MemoryType` | `tests/memory.tcyr` `doc_memory_type` |
+| `src/memory.rs` `doc neophobia_modifier` | `tests/memory.tcyr` `doc_neophobia_modifier` |
+| `src/memory.rs` `doc social_recognition` | `tests/memory.tcyr` `doc_social_recognition` |
+| `src/memory.rs` `doc spatial_reliability` | `tests/memory.tcyr` `doc_spatial_reliability` |
+| `src/memory.rs` `forgetting_reduces_strength` | `tests/memory.tcyr` `forgetting_reduces_strength` |
+| `src/memory.rs` `inaccessible_when_forgotten` | `tests/memory.tcyr` `inaccessible_when_forgotten` |
+| `src/memory.rs` `neophobia_decreases_with_familiarity` | `tests/memory.tcyr` `neophobia_decreases_with_familiarity` |
+| `src/memory.rs` `new_memory_has_strength` | `tests/memory.tcyr` `new_memory_has_strength` |
+| `src/memory.rs` `reinforced_memories_decay_slower` | `tests/memory.tcyr` `reinforced_memories_decay_slower` |
+| `src/memory.rs` `reinforcement_diminishing_returns` | `tests/memory.tcyr` `reinforcement_diminishing_returns` |
+| `src/memory.rs` `reinforcement_increases_strength` | `tests/memory.tcyr` `reinforcement_increases_strength` |
+| `src/memory.rs` `serde_roundtrip_memory_trace` | `tests/memory.tcyr` `serde_roundtrip_memory_trace` |
+| `src/memory.rs` `serde_roundtrip_memory_type` | `tests/memory.tcyr` `serde_roundtrip_memory_type` |
+| `src/memory.rs` `social_recognition_builds_with_encounters` | `tests/memory.tcyr` `social_recognition_builds_with_encounters` |
+| `src/memory.rs` `social_recognition_decays_with_time` | `tests/memory.tcyr` `social_recognition_decays_with_time` |
+| `src/memory.rs` `social_recognition_zero_encounters` | `tests/memory.tcyr` `social_recognition_zero_encounters` |
+| `src/memory.rs` `spatial_reliability_depends_on_stability` | `tests/memory.tcyr` `spatial_reliability_depends_on_stability` |
+| `src/memory.rs` `valence_classification` | `tests/memory.tcyr` `valence_classification` |
 | `src/stress.rs` `behavioral_impact_bounded` | `tests/stress.tcyr` `behavioral_impact_bounded` |
 | `src/stress.rs` `chronic_stress_amplifies_anxiety_drives` | `tests/stress.tcyr` `chronic_stress_amplifies_anxiety_drives` |
 | `src/stress.rs` `chronic_stress_suppresses_immunity` | `tests/stress.tcyr` `chronic_stress_suppresses_immunity` |

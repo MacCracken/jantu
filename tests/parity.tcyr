@@ -39,6 +39,9 @@
 # - `habituation` rows (M2 part 4): src/habituation.cyr, the f32 tier: StimulusResponse's updates one step at a time
 #   and in sessions (class T, frame by frame from the row's state, under the row's parameters), the predicates, the
 #   two free functions, and both structs' serde codecs and Debug.
+# - `memory` rows (M2 part 5): src/memory.cyr, the f32 tier: MemoryTrace's constructor and updates one step at a time
+#   and in sessions (class T), the predicates, the three free functions, and the codecs and Debug of MemoryType and
+#   MemoryTrace (its reader clamping as `new` does, ADR 002 row 11).
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -63,6 +66,9 @@ include "src/survival.cyr"
 include "src/habituation_data.cyr"
 include "src/habituation_shared.cyr"
 include "src/habituation.cyr"
+include "src/memory_data.cyr"
+include "src/memory_shared.cyr"
+include "src/memory.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
 
@@ -1066,6 +1072,130 @@ fn _par_habituation(fp, fl): i64 {
     return 0;
 }
 
+# ── memory rows ─────────────────────────────────────────────────────────────────────
+
+# Fills *m from the inputs k (`e:`), k + 1 (`g:`), k + 2 (`i:`) and k + 3 (`g:`). Returns 0, or -1 when input k is no
+# MemoryType.
+fn _par_mt_in(m: *JntMemoryTrace, k): i64 {
+    var t = _par_variant_in(k, _JNT_MEMORY_TYPE_NAMES, JNT_MEMORY_TYPE_COUNT);
+    if (t < 0) { return 0 - 1; }
+    var s: f32 = _par_in(k + 1);
+    var v: f32 = _par_in(k + 3);
+    m.memory_type = t;
+    m.strength = s;
+    m.reinforcement_count = _par_in(k + 2);
+    m.valence = v;
+    return 0;
+}
+
+# Appends the trace's four fields. Returns 1, or -1 when its type is no variant.
+fn _par_got_mt(m: *JntMemoryTrace): i64 {
+    var name = _jnt_name_at(_JNT_MEMORY_TYPE_NAMES, JNT_MEMORY_TYPE_COUNT, m.memory_type);
+    if (name == 0) { return 0 - 1; }
+    _par_got_e(_par_variant_tok_of("MemoryType.", name));
+    var s: f32 = m.strength;
+    var v: f32 = m.valence;
+    _par_got_g(load32(&s));
+    _par_got_i(m.reinforcement_count);
+    _par_got_g(load32(&v));
+    return 1;
+}
+
+# One `memory` row (src/memory.cyr and src/memory_shared.cyr).
+fn _par_memory(fp, fl): i64 {
+    var m: JntMemoryTrace;
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "memory::MemoryTrace::new") == 1) {
+        var k = _par_variant_in(0, _JNT_MEMORY_TYPE_NAMES, JNT_MEMORY_TYPE_COUNT);
+        if (k < 0) { return 0 - 1; }
+        var s0: f32 = _par_in(1);
+        var v0: f32 = _par_in(2);
+        jnt_memory_trace_new(&m, k, s0, v0);
+        return _par_got_mt(&m);
+    }
+    if (_par_eq(fp, fl, "memory::neophobia_modifier") == 1) {
+        var f: f32 = _par_in(0);
+        _par_got_g(jnt_neophobia_modifier(f));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "memory::spatial_reliability") == 1) {
+        var a: f32 = _par_in(0);
+        var b: f32 = _par_in(1);
+        _par_got_g(jnt_spatial_reliability(a, b));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "memory::social_recognition") == 1) {
+        var t: f32 = _par_in(1);
+        _par_got_g(jnt_social_recognition(_par_in(0), t));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        jnt_memory_trace_new(&m, JNT_MEMORY_TYPE_FOOD_SOURCE, f32_from(0.5), f32_from(0.0));
+        var tr, vr = jnt_memory_trace_from_json(np, load64(&lw), &m);
+        if (is_err_result(tr) == 1) {
+            _par_got_err(vr);
+            return 1;
+        }
+        return _par_got_mt(&m);
+    }
+    var h = _par_unit_enum(fp, fl, "memory::MemoryType::", "MemoryType.", _JNT_MEMORY_TYPE_NAMES,
+      JNT_MEMORY_TYPE_COUNT, &jnt_memory_type_to_json, &jnt_memory_type_debug, &jnt_memory_type_from_json);
+    if (h != 0) { return h; }
+    if (_par_in_n < 4) { return 0; }
+    if (_par_mt_in(&m, 0) != 0) { return 0 - 1; }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::reinforce") == 1) {
+        var x: f32 = _par_in(4);
+        jnt_memory_trace_reinforce(&m, x);
+        return _par_got_mt(&m);
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::forget") == 1) {
+        var dt: f32 = _par_in(4);
+        jnt_memory_trace_forget(&m, dt);
+        return _par_got_mt(&m);
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::session") == 1) {
+        var at = 4;
+        while (at + 1 < _par_in_n) {
+            var y: f32 = _par_in(at + 1);
+            if (_par_in(at) == 0) {
+                jnt_memory_trace_reinforce(&m, y);
+            } else {
+                jnt_memory_trace_forget(&m, y);
+            }
+            at = at + 2;
+        }
+        return _par_got_mt(&m);
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::is_accessible") == 1) {
+        _par_got_i(jnt_memory_trace_is_accessible(&m));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::is_aversive") == 1) {
+        _par_got_i(jnt_memory_trace_is_aversive(&m));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::is_appetitive") == 1) {
+        _par_got_i(jnt_memory_trace_is_appetitive(&m));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::to_json") == 1) {
+        return _par_text(sb, jnt_memory_trace_to_json(sb, &m));
+    }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::debug") == 1) {
+        if (_par_text(sb, jnt_memory_trace_debug(sb, &m, 0, 0)) != 1) { return 0 - 1; }
+        var hdr2[24];
+        var buf2[_PAR_TEXT_CAP];
+        var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
+        return _par_text(sb2, jnt_memory_trace_debug(sb2, &m, 1, 0));
+    }
+    return 0;
+}
+
 # ── the hooks tests/parity_core.cyr calls ───────────────────────────────────────────
 
 # Fills the got list for one row: 1 handled, 0 pending, -1 unusable.
@@ -1082,6 +1212,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "instinct") == 1) { return _par_instinct(fp, fl); }
     if (_par_eq(mp, ml, "survival") == 1) { return _par_survival(fp, fl); }
     if (_par_eq(mp, ml, "habituation") == 1) { return _par_habituation(fp, fl); }
+    if (_par_eq(mp, ml, "memory") == 1) { return _par_memory(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }
@@ -1163,6 +1294,8 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "f32::powf") == 1 || _par_eq(fp, fl, "f64::powf") == 1) { return 0; }
     if (_par_eq(fp, fl, "stress::StressState::recover") == 1) { return 0; }
     if (_par_eq(fp, fl, "habituation::StimulusResponse::decay") == 1) { return 0; }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::forget") == 1) { return 0; }
+    if (_par_eq(fp, fl, "memory::social_recognition") == 1) { return 0; }
     return 0 - 1;
 }
 

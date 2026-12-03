@@ -87,6 +87,14 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Where `expose`'s clamp by `habituation_max` makes 1.2.0 panic (a ceiling below 0 or NaN), the port runs the clamp's
   comparisons instead (ADR 002 row 18). `tests/habituation.tcyr` holds habituation.rs's 11 tests and 4 doc tests (49
   assertions), and its f64 twin passes.
+- **memory** (M2 part 5, `src/memory.cyr` with `src/memory_shared.cyr` and the generated `src/memory_data.cyr`;
+  port-parity.md §12): MemoryTrace (`new`, `reinforce`, `forget`, `is_accessible`, `is_aversive`, `is_appetitive`),
+  MemoryType, `neophobia_modifier`, `spatial_reliability` and `social_recognition`, with the serde codecs and Debug of
+  both types. `reinforce` and `forget` are transcribed in memory.rs's order, `forget` and `social_recognition` on the
+  correctly rounded `expf`. Its 8,881 rows pass at 0 ulp, 572 of them session frames (class T). The D11 change: the
+  MemoryTrace reader clamps strength and valence as `new` does, where 1.2.0 kept any value (ADR 002 row 11). Counts
+  are i64s saturated into u32's range. `tests/memory.tcyr` holds memory.rs's 14 tests and 5 doc tests (71
+  assertions), with binary32's stall at a count of 27,958 checked in the f32 tier and its absence in the f64 tier.
 - **Generated constructor literals**: `gen.py` writes each module's `Default` and `new` literals as
   `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand;
   habituation's, with the first integer literal as a shared `const`).
@@ -99,7 +107,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732; `instinct`, 1,319;
-  `survival`, 4,781; `habituation`, 9,568. The corpus is 103,639 rows, all ok on four targets.
+  `survival`, 4,781; `habituation`, 9,568; `memory`, 8,881. The corpus is 112,520 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

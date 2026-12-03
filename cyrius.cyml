@@ -53,4 +53,7 @@ modules = [
     "src/habituation_data.cyr",
     "src/habituation_shared.cyr",
     "src/habituation.cyr",
+    "src/memory_data.cyr",
+    "src/memory_shared.cyr",
+    "src/memory.cyr",
 ]

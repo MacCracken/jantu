@@ -669,3 +669,47 @@ read back exactly. The fuzz harness reads every input as a StimulusResponse and 
 round-trips bit for bit, a count read is in u32's range, a refused document leaves the response as it was, and
 `expose` and `decay` run under any parameters read, the input's first four bytes as the intensity's and the step's
 bits.
+
+## 12. memory (M2 part 5, 2026-12-02)
+
+`src/memory.cyr`, the f32 tier, with `src/memory_shared.cyr` (MemoryType, its codec and Debug, the field names) and
+the generated `src/memory_data.cyr` (`new`'s reinforcement count, 1). Its f64 twin and suite are generated, and the
+suite passes. The struct puts its two 8-byte fields first, since Cyrius packs with no padding; its codecs and Debug
+keep Rust's field order.
+
+**`reinforce` and `forget`, transcribed exactly.** `reinforce` clamps the amount, counts, and adds half the amount of
+the room to 1, clamped. `forget` converts the count to a float once (`as f32`, `_jnt_of_int`), takes the protection
+`1 / (1 + 0.2·count)` and the rate `0.01·protection`, multiplies the strength by the correctly rounded `expf(−rate·dt)`
+and drops it to 0 below 1e-6. `social_recognition` is `(1 − exp(−0.3·n)) · exp(−0.01·max(t, 0))`, two correctly
+rounded `expf` calls, with Rust's NaN-dropping max on the time.
+
+| Rows (`tests/golden/memory.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `MemoryTrace::new`: every type, 19 strengths (NaN, ±inf, ±0, −1, 2, the smallest subnormal, 1e-7, 0.5, 0.8, 1 and the value below it, 1e-6 and 0.1 with their neighbours) and 5 of 15 valences each (−0.3 and 0.3 with their neighbours among them) | A | 665 |
+| `reinforce`: 209 states (the 19 strengths, each with 11 counts: 0, 1, 2, 10, 27,957, 27,958, u32's maximum and the value below it, −1, 2³², 2⁴⁰) at 10 amounts, and drawn states | B | 2,210 |
+| `forget`: the 209 states at 16 steps (±0, 1/60 to 600, −1, 10³⁰, +inf, NaN), and drawn states | C | 3,464 |
+| `is_accessible`, `is_aversive`, `is_appetitive` (their thresholds ±1 ulp among the states) | A | 329 each |
+| `neophobia_modifier`, `spatial_reliability` | B | 25, 325 |
+| `social_recognition`: 24 counts (0, 2²⁴ and 2²⁴ + 1, u32's maximum, negative and past the range among them) at 19 times (NaN, ±inf, ±0 and −1 among them) | C | 456 |
+| 65 sessions in frames of 20 steps: 56 seeded (200 steps at `dt` from 1/60 to 600, a third of them reinforcements), the 1.2.0 tests' runs, runs from counts 27,957, 27,958 and u32's maximum less one at `dt` 1/60, and short runs through NaN, ±inf and negative inputs | T | 572 |
+| the codecs and Debug of MemoryType and MemoryTrace | A | 7 + 24 + 7; 48 + 43 + 48 |
+
+Every row passes at 0 ulp on the four targets.
+
+**The D11 change: the reader clamps** (ADR 002 row 11, as built). 1.2.0's `new` already clamped strength to [0, 1] and
+valence to [−1, 1], and the port keeps those clamps as they are, NaN passing through. Its derived reader took any value.
+The port's reader applies the same two clamps after reading every field, so `{"strength":1.5,…,"valence":-3}` reads
+as 1 and −1, `-0.5` as 0, and `1e39`, infinite in binary32, as the bound. The count is read as written, a JSON integer
+in u32's range (row 7), and saturates into it wherever the port uses it.
+
+**What binary32 does at a count of 27,958.** `forget`'s step factor at `dt` 1/60 rounds to 1 from that count on, so
+such a memory stops fading step by step (ADR 005's table). The port keeps that in the f32 tier, as 1.2.0 has it; the
+f64 tier keeps the memory fading, which is why it exists. Sessions from 27,957 and 27,958 pin both sides, and the
+suite checks each tier's behaviour, telling the tiers apart by the trace's size.
+
+**Tests.** `tests/memory.tcyr` has 71 assertions: memory.rs's fourteen tests and five doc tests as written, the
+reader's clamps, the counts' saturation (a negative encounter count recognizes no one), the 27,958 boundary, and the
+surface (the document and Debug, a short buffer, a type that is no variant, refused documents leaving the trace
+untouched). Both serde round trips read back exactly. The fuzz harness reads every input as a MemoryType and a
+MemoryTrace: a trace read is within its ranges and round-trips bit for bit. It also runs `social_recognition` on the
+input's first 12 bytes, which stays in [0, 1].

@@ -336,6 +336,7 @@ MODULE_DATA = {
     "stress": [("StressState", "new")],
     "instinct": [("PriorityWeights", "default"), ("Instinct", "new")],
     "habituation": [("HabituationParams", "default"), ("StimulusResponse", "new")],
+    "memory": [("MemoryTrace", "new")],
 }
 FLOAT_LIT = re.compile(r"-?\d[\d_]*\.\d[\d_]*")
 
@@ -2264,9 +2265,274 @@ def habituation_rows():
         m.row("habituation::HabituationParams::from_json", "A", [g.sb(doc)], outs)
     return m
 
+
+# ── memory (M2 part 5) ──
+#
+# memory.rs read as text and transcribed in its operation order at a tier's precision, as stress's and habituation's
+# models are: `forget` and `social_recognition` take exp correctly rounded (MPFR), a count converts to a float once
+# (`as f32`), Rust's clamp passes NaN through and its max drops a NaN. Counts are u32s held in an i64, saturated into
+# u32's range (ADR 002 row 7). One D11 change (ADR 002 row 11, ADR 004): MemoryTrace's reader clamps strength and
+# valence as `new` does, where 1.2.0's derived reader took any value.
+
+MT_FIELDS = ["memory_type", "strength", "reinforcement_count", "valence"]
+
+
+class MemoryModel:
+    """memory.rs at one precision tier. A trace is (memory_type index, strength, reinforcement_count, valence)."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def new(self, k, s, v):
+        ints = dict(ctor_ints("memory", "MemoryTrace", "new"))
+        return (k, rclamp(s, 0.0, 1.0), int(ints["reinforcement_count"]), rclamp(v, self.L("-1.0"), 1.0))
+
+    def of_int(self, n):
+        return self.R(float(n))  # `n as f32`: exact in binary64 below 2^53, then one rounding
+
+    def reinforce(self, st, a_in):
+        R, L = self.R, self.L
+        k, s, n, v = st
+        a = rclamp(a_in, 0.0, 1.0)
+        n = min(sat_u32(n) + 1, U32_MAX)
+        room = R(L("1.0") - s)
+        s = R(s + R(R(room * a) * L("0.5")))
+        s = rclamp(s, 0.0, 1.0)
+        return (k, s, n, v)
+
+    def forget(self, st, dt):
+        R, L = self.R, self.L
+        k, s, n, v = st
+        prot = R(L("1.0") / R(L("1.0") + R(self.of_int(sat_u32(n)) * L("0.2"))))
+        rate = R(L("0.01") * prot)
+        s = R(s * self.t.exp(R(-rate * dt)))
+        if s < L("1e-6"):
+            s = 0.0
+        return (k, s, n, v)
+
+    def accessible(self, st):
+        return 1 if st[1] > self.L("0.1") else 0
+
+    def aversive(self, st):
+        return 1 if st[3] < self.L("-0.3") else 0
+
+    def appetitive(self, st):
+        return 1 if st[3] > self.L("0.3") else 0
+
+    def neophobia(self, f_in):
+        R, L = self.R, self.L
+        f = rclamp(f_in, 0.0, 1.0)
+        return R(L("1.0") - R(f * L("0.7")))
+
+    def spatial(self, m_in, e_in):
+        R, L = self.R, self.L
+        m = rclamp(m_in, 0.0, 1.0)
+        e = rclamp(e_in, 0.0, 1.0)
+        return R(m * R(L("0.3") + R(e * L("0.7"))))
+
+    def social(self, enc, t):
+        R, L = self.R, self.L
+        enc = sat_u32(enc)
+        if enc == 0:
+            return 0.0
+        buildup = R(L("1.0") - self.t.exp(R(L("-0.3") * self.of_int(enc))))
+        decay = self.t.exp(R(L("-0.01") * rmax(t, 0.0)))
+        return R(buildup * decay)
+
+
+def memory_sessions(rng, mm, kinds):
+    """[(start, ops)] of class T: op (0, amount) is reinforce, (1, dt) is forget. 56 seeded sessions of 200 steps at dt
+    from 1/60 to 600, a third of the steps reinforcements, each from a new trace; the 1.2.0 tests' runs; sessions from
+    a count either side of 27,958, where binary32's per-step factor at dt 1/60 rounds to 1 (ADR 005); and short
+    sessions through NaN, ±inf and negative inputs."""
+    dts = [1.0 / 60.0, 1.0 / 30.0, 0.1, 1.0, 10.0, 100.0, 600.0]
+    picks = [None, None, 1.0, 0.0, 0.3, 0.6, 1e-7, 2.0, -0.5]
+    R = mm.R
+    out = []
+    for k in range(56):
+        dt = dts[k % len(dts)]
+        start = mm.new(k % len(kinds), R(rng.unit()), R(rng.uniform(-1.0, 1.0)))
+        ops = []
+        for _ in range(200):
+            if rng.unit() < 1.0 / 3.0:
+                x = picks[rng.int(0, len(picks) - 1)]
+                ops.append((0, rng.unit() if x is None else x))
+            else:
+                ops.append((1, dt))
+        out.append((start, ops))
+    L = mm.L
+    out.append((mm.new(0, L("0.8"), L("0.5")), [(1, 50.0)]))
+    out.append((mm.new(1, L("0.5"), L("0.3")), [(1, 200.0)]))
+    out.append((mm.new(0, L("0.8"), L("0.5")), [(0, 0.3)] * 10 + [(1, 20.0)]))
+    out.append((mm.new(2, L("0.9"), L("0.5")), [(0, 0.5)]))
+    for n in (27957, 27958, U32_MAX - 1):
+        out.append(((3, L("0.8"), n, L("-0.5")), [(1, 1.0 / 60.0)] * 20 + [(0, 0.5), (1, 1.0 / 60.0)] * 10))
+    out.append((mm.new(4, NAN, NAN), [(0, 0.5), (1, 1.0), (0, NAN), (1, NAN)]))
+    out.append((mm.new(5, L("0.5"), L("0.5")), [(1, INF), (0, 0.5), (1, -1.0), (1, -INF), (0, INF), (0, -INF)]))
+    return out
+
+
+def memory_rows():
+    """memory.rs (M2 part 5), the f32 tier: MemoryTrace's new over its inputs' edges (A); reinforce (B) and forget (C,
+    exp) one step at a time over each field's edges (NaN, ±inf, ±0, the 1e-6 floor, the count at 0, 27,958 and u32's
+    maximum and past them) and seeded draws; the three predicates at their thresholds (A); neophobia_modifier and
+    spatial_reliability (B); social_recognition (C) over its counts and times; 68 sessions (T) in frames of 20 steps;
+    the serde codecs and Debug of MemoryType and MemoryTrace, the reader clamping as `new` does (A, ADR 002 row 11)."""
+    m = g.Module("memory")
+    rng = Rng(0x6D656D6F)  # "memo"
+    mm = MemoryModel(T32)
+    tok, R, L = T32.tok, mm.R, mm.L
+    kinds = enum_variants("memory", "MemoryType")
+    if kinds != ["FoodSource", "WaterSource", "Shelter", "Threat", "Individual", "Territory", "Waypoint"]:
+        raise SystemExit(f"gen: MemoryType's variants changed: {kinds}")
+    if rs.struct_names(rs.module_src("memory"), "MemoryTrace") != MT_FIELDS:
+        raise SystemExit("gen: MemoryTrace's fields changed")
+
+    def ek(k):
+        return g.e("MemoryType", kinds[k])
+
+    def st_toks(st):
+        return [ek(st[0]), tok(st[1]), g.i(st[2]), tok(st[3])]
+
+    def nb(x):
+        return [T32.next_down(x), x, T32.next_up(x)]
+
+    strengths = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 0.5, 0.8, 1.0, 2.0, INF)]
+    strengths += nb(L("1e-6")) + nb(L("0.1")) + [T32.next_down(1.0)]
+    valences = [R(x) for x in (NAN, -INF, -2.0, -1.0, -0.0, 0.0, 1.0, 2.0, INF)] + nb(L("-0.3")) + nb(L("0.3"))
+    for k in range(len(kinds)):
+        for s in strengths:
+            for v in valences[k % 3::3]:
+                m.row("memory::MemoryTrace::new", "A", [ek(k), tok(s), tok(v)], st_toks(mm.new(k, s, v)))
+    counts = [0, 1, 2, 10, 27957, 27958, U32_MAX - 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    states = [(i % len(kinds), s, counts[(i + j) % len(counts)], valences[(i * 3 + j) % len(valences)])
+              for i, s in enumerate(strengths) for j in range(len(counts))]
+    states += [(rng.int(0, len(kinds) - 1), R(rng.uniform(-0.2, 1.2)), rng.int(0, 60), R(rng.uniform(-1.2, 1.2)))
+               for _ in range(120)]
+    amounts = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 0.3, 0.4, 0.5, 0.6, 1.0, 2.0, INF)]
+    amounts += [R(rng.unit()) for _ in range(6)]
+    core = states[:len(strengths) * len(counts)]
+    for st in core:
+        for a in amounts[::2]:
+            m.row("memory::MemoryTrace::reinforce", "B", st_toks(st) + [tok(a)], st_toks(mm.reinforce(st, a)))
+    for st in states[len(core):]:
+        a = amounts[rng.int(0, len(amounts) - 1)]
+        m.row("memory::MemoryTrace::reinforce", "B", st_toks(st) + [tok(a)], st_toks(mm.reinforce(st, a)))
+    dts = [R(x) for x in (0.0, -0.0, 1.0 / 60.0, 1.0 / 30.0, 0.1, 1.0, 10.0, 20.0, 50.0, 100.0, 200.0, 600.0, -1.0,
+                          1e30, INF, NAN)]
+    for st in core:
+        for dt in dts:
+            m.row("memory::MemoryTrace::forget", "C", st_toks(st) + [tok(dt)], st_toks(mm.forget(st, dt)))
+    for st in states[len(core):]:
+        dt = R(rng.uniform(0.0, 600.0))
+        m.row("memory::MemoryTrace::forget", "C", st_toks(st) + [tok(dt)], st_toks(mm.forget(st, dt)))
+    for st in states:
+        m.row("memory::MemoryTrace::is_accessible", "A", st_toks(st), [g.i(mm.accessible(st))])
+        m.row("memory::MemoryTrace::is_aversive", "A", st_toks(st), [g.i(mm.aversive(st))])
+        m.row("memory::MemoryTrace::is_appetitive", "A", st_toks(st), [g.i(mm.appetitive(st))])
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.5, 0.8, 0.9, 1.0, 2.0, INF)]
+    unit += [R(rng.unit()) for _ in range(12)]
+    for f in unit:
+        m.row("memory::neophobia_modifier", "B", [tok(f)], [tok(mm.neophobia(f))])
+    for a in unit:
+        for b in unit[::2]:
+            m.row("memory::spatial_reliability", "B", [tok(a), tok(b)], [tok(mm.spatial(a, b))])
+    encs = [0, 1, 2, 5, 8, 10, 100, 27958, 1 << 24, (1 << 24) + 1, U32_MAX, -1, -5, U32_MAX + 1, 1 << 40, 1 << 62]
+    encs += [rng.int(1, 200) for _ in range(8)]
+    times = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, 1e-7, 1.0, 10.0, 50.0, 100.0, 1000.0, 1e6, INF)]
+    times += [R(rng.uniform(0.0, 500.0)) for _ in range(6)]
+    for n in encs:
+        for t in times:
+            m.row("memory::social_recognition", "C", [g.i(n), tok(t)], [tok(mm.social(n, t))])
+    for start, ops in memory_sessions(rng, mm, kinds):
+        st = tuple(R(x) if isinstance(x, float) else x for x in start)
+        for at in range(0, len(ops), 20):
+            frame = ops[at:at + 20]
+            ins = st_toks(st)
+            for kind, a in frame:
+                a32 = R(a)
+                ins += [g.i(kind), tok(a32)]
+                st = mm.reinforce(st, a32) if kind == 0 else mm.forget(st, a32)
+            m.row("memory::MemoryTrace::session", "T", ins, st_toks(st))
+
+    # serde and Debug.
+    for n in kinds:
+        m.row("memory::MemoryType::to_json", "A", [g.e("MemoryType", n)], [g.s(f'"{n}"')])
+        m.row("memory::MemoryType::debug", "A", [g.e("MemoryType", n)], [g.s(n)])
+    vdocs = [f'"{n}"'.encode() for n in kinds] + [f'{{"{n}":null}}'.encode() for n in kinds]
+    vdocs += [b'"foodSource"', b'"Food Source"', b"3", b'{"Threat":0}', b'{"Threat":null,"Shelter":null}', b"null",
+              b'["Waypoint"]', b' "Territory" ', b'"Fear"', b'""']
+    for doc in vdocs:
+        try:
+            k = serde_unit(json_value(doc), kinds)
+        except JsonRefused:
+            k = None
+        m.row("memory::MemoryType::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else g.e("MemoryType", kinds[k])])
+
+    def mt_doc(st):
+        return (f'{{"memory_type":"{kinds[st[0]]}","strength":' + rs.json_float(st[1], 32)
+                + f',"reinforcement_count":{sat_u32(st[2])},"valence":' + rs.json_float(st[3], 32) + "}")
+
+    def mt_value(st):
+        fields = [("memory_type", ("unit", kinds[st[0]])), ("strength", ("f32", st[1])),
+                  ("reinforcement_count", ("int", sat_u32(st[2]))), ("valence", ("f32", st[3]))]
+        return ("struct", "MemoryTrace", fields)
+
+    seen = states[:40] + states[-6:]
+    seen += [mm.new(3, L("0.7"), L("-0.5")), mm.reinforce(mm.new(0, L("0.8"), L("0.5")), L("0.4"))]
+    docs = []
+    for st in seen:
+        doc = mt_doc(st)
+        m.row("memory::MemoryTrace::to_json", "A", st_toks(st), [g.s(doc)])
+        v = mt_value(st)
+        m.row("memory::MemoryTrace::debug", "A", st_toks(st),
+              [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in (st[1], st[3])):
+            docs.append(doc.encode())
+    docs += [b'{"valence":-0.5,"reinforcement_count":1,"strength":0.7,"memory_type":"Threat"}',
+             b'["Shelter",0.5,3,0.2]', b'["Shelter",0.5,3]',
+             b'{"memory_type":{"Waypoint":null},"strength":0.25,"reinforcement_count":0,"valence":0,"x":[1]}',
+             b'{"memory_type":"Threat","strength":1.5,"reinforcement_count":1,"valence":-3}',
+             b'{"memory_type":"Threat","strength":-0.5,"reinforcement_count":1,"valence":2.5}',
+             b'{"memory_type":"Threat","strength":-0,"reinforcement_count":1,"valence":-0.0}',
+             b'{"memory_type":"Threat","strength":1e39,"reinforcement_count":1,"valence":-1e39}',
+             b'{"memory_type":"Threat","strength":1e400,"reinforcement_count":1,"valence":0}',
+             b'{"memory_type":"Threat","strength":1.0000000596046448,"reinforcement_count":1,'
+             b'"valence":-1.0000000596046448}',
+             b'{"memory_type":"Threat","strength":0.5,"reinforcement_count":4294967295,"valence":0}',
+             b'{"memory_type":"Threat","strength":0.5,"reinforcement_count":4294967296,"valence":0}',
+             b'{"memory_type":"Threat","strength":0.5,"reinforcement_count":1.0,"valence":0}',
+             b'{"memory_type":"Threat","strength":0.5,"reinforcement_count":-1,"valence":0}',
+             b'{"memory_type":"threat","strength":0.5,"reinforcement_count":1,"valence":0}',
+             b'{"memory_type":"Threat","strength":null,"reinforcement_count":1,"valence":0}',
+             b'{"memory_type":"Threat","strength":0.5,"reinforcement_count":1}', b"{}", b"null", b'"Threat"',
+             b' { "memory_type" : "Individual" , "strength" : 0.3 , "reinforcement_count" : 2 , "valence" : 0.9 } ']
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), MT_FIELDS)
+        except JsonRefused:
+            nodes = None
+        out = None
+        if nodes is not None:
+            k = serde_unit(nodes[0], kinds)
+            s = json_node_float(nodes[1], 32)
+            n = json_node_uint(nodes[2], 32)
+            v = json_node_float(nodes[3], 32)
+            if None not in (k, s, n, v):
+                out = [ek(k), tok(rclamp(s, 0.0, 1.0)), g.i(n), tok(rclamp(v, L("-1.0"), 1.0))]
+        m.row("memory::MemoryTrace::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
+    return m
+
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
-           ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows)]
+           ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
+           ("memory", memory_rows)]
 
 
 def outputs():

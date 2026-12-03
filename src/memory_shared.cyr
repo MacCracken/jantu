@@ -1,0 +1,42 @@
+# memory_shared.cyr — memory.rs's precision-free part, shared by both tiers (ADR 005, as built): MemoryType, with its
+# JSON codec and Debug, and MemoryTrace's field names. src/memory.cyr (the f32 tier) and its generated f64 twin both
+# use them; scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]` defines them once.
+
+# The category of a remembered thing. Rust: `MemoryType`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntMemoryType {
+    JNT_MEMORY_TYPE_FOOD_SOURCE = 0;
+    JNT_MEMORY_TYPE_WATER_SOURCE = 1;
+    JNT_MEMORY_TYPE_SHELTER = 2;
+    JNT_MEMORY_TYPE_THREAT = 3;
+    JNT_MEMORY_TYPE_INDIVIDUAL = 4;
+    JNT_MEMORY_TYPE_TERRITORY = 5;
+    JNT_MEMORY_TYPE_WAYPOINT = 6;
+}
+
+# The number of MemoryType variants: every value is in 0 .. JNT_MEMORY_TYPE_COUNT - 1.
+const JNT_MEMORY_TYPE_COUNT = 7;
+
+# MemoryType's variants in declaration order, as serde and Debug name them.
+var _JNT_MEMORY_TYPE_NAMES = "FoodSource\0WaterSource\0Shelter\0Threat\0Individual\0Territory\0Waypoint\0";
+
+# MemoryTrace's fields in declaration order, as serde and Debug name them.
+var _JNT_MEMORY_TRACE_FIELDS = "memory_type\0strength\0reinforcement_count\0valence\0";
+
+# Appends the memory type k as serde_json writes it: its name in quotes (`"FoodSource"`). Returns its length; -1,
+# writing nothing, for a value that is no variant. Rust: `serde_json::to_string(&t)`.
+fn jnt_memory_type_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_MEMORY_TYPE_NAMES, JNT_MEMORY_TYPE_COUNT, k);
+}
+
+# Reads a MemoryType document, the n bytes at text (`"Threat"`, or serde's map form `{"Threat":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<MemoryType>(text)`.
+fn jnt_memory_type_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_MEMORY_TYPE_NAMES, JNT_MEMORY_TYPE_COUNT);
+}
+
+# Appends the memory type k as Rust's derived Debug writes it: its name (`Threat`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_memory_type_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_MEMORY_TYPE_NAMES, JNT_MEMORY_TYPE_COUNT, k);
+}

@@ -163,18 +163,32 @@ operation (port-parity §4.8); Rust inlines it to a handful of instructions.
 ## M2 part 4: habituation (2026-12-02)
 
 1.2.0's criterion group `habituation`, the same bodies under the default parameters, a million calls each in batches
-of 1,000. Three rounds, pinned to core 5, at a load average of 21 from other jobs on the box. Under that load stress's
-rows in the same rounds ran at twice their recorded times, so they are shown beside habituation's as the yardstick;
-a quieter run replaces these at the M2 exit.
+of 1,000. Three rounds, pinned to core 5, re-run at M2 part 5 at a load average of 9, where stress's rows came within
+15% of their record. The first rounds, at a load of 21, ran at about twice these times, stress's rows too.
 
-| Row | Rust | Cyrius (load 21) | stress in the same rounds |
-|---|---|---|---|
-| `habituation/expose` (0.5) | 5 ns | 53–56 ns | `apply_stressor` 56–59 ns (28 recorded) |
-| `habituation/decay` (1.0), two `expf` | 5 ns | 117–120 ns | `recover` 155–159 ns (92 recorded) |
-| `habituation/response_multiplier` | 0 ns | 12 ns | `stress_drive_modifier` 24–25 ns |
+| Row | Rust | Cyrius |
+|---|---|---|
+| `habituation/expose` (0.5) | 5 ns | 29–32 ns |
+| `habituation/decay` (1.0), two `expf` | 5 ns | 74–88 ns |
+| `habituation/response_multiplier` | 0 ns | 6 ns |
 
-**Findings.** `expose` costs what `apply_stressor` does: about ten float operations and four calls the compiler won't
-inline (two `_jnt_clamp`, two `_jnt_sat_u32`). `decay` is two correctly rounded `expf` calls and four operations, so it
-runs at three quarters of `recover`, which has more around its two calls. Scaled by stress's recorded times, that puts
-`expose` near 27 ns and `decay` near 70 ns on a quiet box. `response_multiplier` is three operations and the call; Rust
-inlines all three bodies.
+**Findings.** `expose` costs what `apply_stressor` does (31–32 ns in the same rounds): about ten float operations and
+four calls the compiler won't inline (two `_jnt_clamp`, two `_jnt_sat_u32`). `decay` is two correctly rounded `expf`
+calls and four operations, below `recover` (107–108 ns in the same rounds), which has more around its two calls.
+`response_multiplier` is three operations and the call; Rust inlines all three bodies.
+
+## M2 part 5: memory (2026-12-02)
+
+1.2.0's criterion group `memory`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 9 (stress's rows within 15% of their record in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `memory/reinforce` (0.4) | 5 ns | 24–25 ns |
+| `memory/forget` (1.0), one `expf` | 3 ns | 58 ns |
+| `memory/social_recognition` (8, 50.0), two `expf` | 5 ns | 86–87 ns |
+
+**Findings.** `reinforce` is about eight float operations and three calls (`_jnt_clamp` twice, `_jnt_sat_u32`
+twice). `forget` adds to one correctly rounded `expf` (about 26 ns, port-parity §4.8) a count's conversion, a
+division and the floor test. `social_recognition` is two `expf` calls, one conversion and Rust's max. As in stress and
+habituation, the gap to Rust is the correctly rounded exponential and calls Rust inlines.
