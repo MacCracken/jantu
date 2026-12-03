@@ -62,6 +62,7 @@ PAT='json_xcheck|DIFFERS|NO MODEL|Traceback' TAILN=8 run python3 -I -B scripts/o
 PAT='debug_xcheck|rustc|Traceback' run python3 -I -B scripts/oracle/debug_xcheck.py .
 PAT='ok|line|refused|Traceback' run python3 -I -B scripts/gen_f64.py . --self-test
 PAT='ok|stale|breaks|Traceback' TAILN=8 run python3 -I -B scripts/gen_f64.py . --check
+PAT='compiles|cleanly|  |Traceback' TAILN=8 run python3 -I -B scripts/gen_f64.py . --build
 if [ -f scripts/oracle/cr_verify.py ]; then
     PAT='MISMATCH|DIFFER|cr_verify:|special values|args' TAILN=10 run python3 -I -B scripts/oracle/cr_verify.py --quick --targets elf,aarch64,pe
 else

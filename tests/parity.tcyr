@@ -30,7 +30,9 @@
 # - `json` rows (M1 part 3): src/json.cyr's writers (serde_json's text of f32, f64, String, u64 and bool) and readers
 #   (each document's value, or Err(Deserialize)), and in `error`, JantuError's codec both ways, class A;
 # - `debug` rows (M1 part 4): src/debug.cyr's `{:?}` of an f32 and an f64, and the derived layout of jantu's shapes,
-#   built here from the helpers as a type's writer builds it, in both forms (`{:?}` then `{:#?}`), class A.
+#   built here from the helpers as a type's writer builds it, in both forms (`{:?}` then `{:#?}`), class A;
+# - `stress` rows (M2 part 1): src/stress.cyr, the f32 tier: every method one step at a time, its sessions (class T)
+#   replayed frame by frame from the row's state, and the serde codecs and Debug of StressState and StressorType.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -44,6 +46,8 @@ include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"
+include "src/stress_shared.cyr"
+include "src/stress.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
 
@@ -468,6 +472,168 @@ fn _par_debug(fp, fl): i64 {
     return _par_text(sb2, _par_dbg_shape(fp, fl, sb2, 1));
 }
 
+# ── stress rows ─────────────────────────────────────────────────────────────────────
+
+# Fills *s from the inputs k, k + 1 and k + 2 (`g:`). Returns 0.
+fn _par_stress_in(s: *JntStressState, k): i64 {
+    var a: f32 = _par_in(k);
+    var c: f32 = _par_in(k + 1);
+    var r: f32 = _par_in(k + 2);
+    s.acute = a;
+    s.chronic = c;
+    s.resilience = r;
+    return 0;
+}
+
+# Appends the state's three fields. Returns 1.
+fn _par_got_stress(s: *JntStressState): i64 {
+    var a: f32 = s.acute;
+    var c: f32 = s.chronic;
+    var r: f32 = s.resilience;
+    _par_got_g(load32(&a));
+    _par_got_g(load32(&c));
+    _par_got_g(load32(&r));
+    return 1;
+}
+
+# The index, among the n NUL-separated names, of `e:` input k (`<Enum>.<Variant>`, the text after the dot), or -1.
+#must_use
+fn _par_variant_in(k, names, n): i64 {
+    if (k >= _par_in_n || load64(_par_in_k + k * 8) != 101) { return 0 - 1; }
+    var p = _par_in(k);
+    var len = load64(_par_in_l + k * 8);
+    var dot = 0;
+    while (dot < len && load8(p + dot) != 46) { dot = dot + 1; }
+    var j = 0;
+    while (j < n) {
+        if (_par_eq(p + dot + 1, len - dot - 1, _jnt_name_at(names, n, j)) == 1) { return j; }
+        j = j + 1;
+    }
+    return 0 - 1;
+}
+
+# The `e:` token text `<prefix><name>` of a variant, in fresh memory.
+fn _par_variant_tok_of(prefix, name): i64 {
+    var a = strlen(prefix);
+    var b = strlen(name);
+    var out = alloc(a + b + 1);
+    memcpy(out, prefix, a);
+    memcpy(out + a, name, b);
+    store8(out + a + b, 0);
+    return out;
+}
+
+# One `stress` row (src/stress.cyr and src/stress_shared.cyr).
+fn _par_stress(fp, fl): i64 {
+    var s: JntStressState;
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "stress::StressState::new") == 1) {
+        jnt_stress_state_new(&s);
+        return _par_got_stress(&s);
+    }
+    if (_par_eq(fp, fl, "stress::StressState::default") == 1) {
+        jnt_stress_state_default(&s);
+        return _par_got_stress(&s);
+    }
+    if (_par_eq(fp, fl, "stress::stress_drive_modifier") == 1) {
+        var c: f32 = _par_in(0);
+        _par_got_g(jnt_stress_drive_modifier(c, _par_in(1)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "stress::immune_function") == 1) {
+        var ci: f32 = _par_in(0);
+        var ri: f32 = _par_in(1);
+        _par_got_g(jnt_immune_function(ci, ri));
+        return 1;
+    }
+    var lw[8];
+    var np = 0;
+    if (_par_eq(fp, fl, "stress::StressState::from_json") == 1) {
+        np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        jnt_stress_state_new(&s);
+        var t, v = jnt_stress_state_from_json(np, load64(&lw), &s);
+        if (is_err_result(t) == 1) {
+            _par_got_err(v);
+            return 1;
+        }
+        return _par_got_stress(&s);
+    }
+    if (_par_eq(fp, fl, "stress::StressorType::from_json") == 1) {
+        np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var tt, vv = jnt_stressor_type_from_json(np, load64(&lw));
+        if (is_err_result(tt) == 1) {
+            _par_got_err(vv);
+            return 1;
+        }
+        var name = _jnt_name_at(_JNT_STRESSOR_TYPE_NAMES, JNT_STRESSOR_TYPE_COUNT, vv);
+        if (name == 0) { return 0 - 1; }
+        _par_got_e(_par_variant_tok_of("StressorType.", name));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "stress::StressorType::to_json") == 1 || _par_eq(fp, fl, "stress::StressorType::debug") == 1) {
+        var k = _par_variant_in(0, _JNT_STRESSOR_TYPE_NAMES, JNT_STRESSOR_TYPE_COUNT);
+        if (k < 0) { return 0 - 1; }
+        if (_par_eq(fp, fl, "stress::StressorType::debug") == 1) {
+            return _par_text(sb, jnt_stressor_type_debug(sb, k));
+        }
+        return _par_text(sb, jnt_stressor_type_to_json(sb, k));
+    }
+    if (_par_in_n < 3) { return 0; }
+    _par_stress_in(&s, 0);
+    if (_par_eq(fp, fl, "stress::StressState::apply_stressor") == 1) {
+        var x: f32 = _par_in(3);
+        jnt_stress_state_apply_stressor(&s, x);
+        return _par_got_stress(&s);
+    }
+    if (_par_eq(fp, fl, "stress::StressState::recover") == 1) {
+        var dt: f32 = _par_in(3);
+        var sf: f32 = _par_in(4);
+        jnt_stress_state_recover(&s, dt, sf);
+        return _par_got_stress(&s);
+    }
+    if (_par_eq(fp, fl, "stress::StressState::session") == 1) {
+        var at = 3;
+        while (at + 2 < _par_in_n) {
+            var a: f32 = _par_in(at + 1);
+            var b: f32 = _par_in(at + 2);
+            if (_par_in(at) == 0) {
+                jnt_stress_state_apply_stressor(&s, a);
+            } else {
+                jnt_stress_state_recover(&s, a, b);
+            }
+            at = at + 3;
+        }
+        return _par_got_stress(&s);
+    }
+    if (_par_eq(fp, fl, "stress::StressState::is_distressed") == 1) {
+        _par_got_i(jnt_stress_state_is_distressed(&s));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "stress::StressState::is_chronically_stressed") == 1) {
+        _par_got_i(jnt_stress_state_is_chronically_stressed(&s));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "stress::StressState::behavioral_impact") == 1) {
+        _par_got_g(jnt_stress_state_behavioral_impact(&s));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "stress::StressState::to_json") == 1) {
+        return _par_text(sb, jnt_stress_state_to_json(sb, &s));
+    }
+    if (_par_eq(fp, fl, "stress::StressState::debug") == 1) {
+        if (_par_text(sb, jnt_stress_state_debug(sb, &s, 0, 0)) != 1) { return 0 - 1; }
+        var hdr2[24];
+        var buf2[_PAR_TEXT_CAP];
+        var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
+        return _par_text(sb2, jnt_stress_state_debug(sb2, &s, 1, 0));
+    }
+    return 0;
+}
+
 # ── the hooks tests/parity_core.cyr calls ───────────────────────────────────────────
 
 # Fills the got list for one row: 1 handled, 0 pending, -1 unusable.
@@ -480,6 +646,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "logging") == 1) { return _par_logging(fp, fl); }
     if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
     if (_par_eq(mp, ml, "debug") == 1) { return _par_debug(fp, fl); }
+    if (_par_eq(mp, ml, "stress") == 1) { return _par_stress(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }
@@ -559,6 +726,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "f32::sin") == 1 || _par_eq(fp, fl, "f64::sin") == 1) { return 0; }
     if (_par_eq(fp, fl, "f32::cos") == 1 || _par_eq(fp, fl, "f64::cos") == 1) { return 0; }
     if (_par_eq(fp, fl, "f32::powf") == 1 || _par_eq(fp, fl, "f64::powf") == 1) { return 0; }
+    if (_par_eq(fp, fl, "stress::StressState::recover") == 1) { return 0; }
     return 0 - 1;
 }
 

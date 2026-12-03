@@ -179,7 +179,10 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
     both tiers names no precision (P11);
   - a shared file's helper (`src/json.cyr`, `src/mathx.cyr`, `src/error.cyr`) keeps one name in both tiers unless it
     depends on the precision: then it is a `_jnt_` / `_jnt64_` pair with the same base (`_jnt_jw_num` /
-    `_jnt64_jw_num`), and `gen_f64.py` renames a call to the twin.
+    `_jnt64_jw_num`), and `gen_f64.py` renames a call to the twin;
+  - a module's precision-free items (unit enums, their codecs and Debug, field-name lists) go in
+    `src/<module>_shared.cyr`, ahead of the module in `[lib]`: both tiers use them, and `[lib.dual]` must define them
+    once. `gen_f64.py` writes `src/f64/<module>.cyr` and `tests/f64/<module>.tcyr` from the module and its suite.
 - **f32 hygiene.** An f32 left operand reads its right operand's low 32 bits: `x * 0.5` is 0 and only warns. Write
   `x * f32_from(0.5)` or use a typed f32. Never `const K: f32` (refused); use a typed global `var`.
 

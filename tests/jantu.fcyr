@@ -5,8 +5,8 @@
 # insertions, deletions, truncations, case flips). M1 part 2: JANTU_LOG, which comes from the environment, and the
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
-# a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. The
-# soorat builders' float inputs join at M6.
+# a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2:
+# each module's readers (stress), with a round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -19,6 +19,8 @@ include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"
+include "src/stress_shared.cyr"
+include "src/stress.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -273,6 +275,42 @@ fn fuzz_debug(data, len) {
     return 0;
 }
 
+var _fz_mod_read = 0;
+
+# The module readers on one input (M2: StressState, StressorType): a document a reader takes writes back to one that
+# reads to the same value (bit for bit), and a refused one leaves the caller's state as it was.
+fn fuzz_modules(data, len) {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var t, v = jnt_stress_state_from_json(data, len, &s);
+    if (is_err_result(t) == 1) {
+        var r: f32 = s.resilience;
+        if (v != JNT_ERR_DESERIALIZE || r != f32_from(1.0)) { _fz_bad = _fz_bad + 1; }
+    } else {
+        _fz_mod_read = _fz_mod_read + 1;
+        var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w = jnt_stress_state_to_json(sb, &s);
+        var s2: JntStressState;
+        var t2, v2 = jnt_stress_state_from_json(_fz_json_out, w, &s2);
+        if (is_err_result(t2) == 1 || memeq(&s, &s2, 12) == 0) {
+            # ±inf write as null, which no f32 field reads: a document holding one can't round-trip.
+            var a: f32 = s.acute;
+            var c: f32 = s.chronic;
+            var rr: f32 = s.resilience;
+            if (_jnt_is_finite(a) == 1 && _jnt_is_finite(c) == 1 && _jnt_is_finite(rr) == 1) { _fz_bad = _fz_bad + 1; }
+        }
+        var sbd = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var wd = jnt_stress_state_debug(sbd, &s, fz_below(2), fz_below(3));
+        if (wd != load64(sbd + 8)) { _fz_bad = _fz_bad + 1; }
+    }
+    var tk, vk = jnt_stressor_type_from_json(data, len);
+    if (is_err_result(tk) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vk < 0 || vk >= JNT_STRESSOR_TYPE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -281,7 +319,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 32;
+    var nseeds = 36;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -315,6 +353,10 @@ fn main() {
     store64(seeds + 232, "\"\\ud800\"");
     store64(seeds + 240, "{\"x\":1,\"x\":2}");
     store64(seeds + 248, "16777217.000000000000000000000000001");
+    store64(seeds + 256, "{\"acute\":0.4,\"chronic\":0.025,\"resilience\":0.99}");
+    store64(seeds + 264, "[0.25,0.5,1.0]");
+    store64(seeds + 272, "{\"resilience\":1,\"acute\":-0.0,\"chronic\":1e39,\"extra\":[{}]}");
+    store64(seeds + 280, "\"ResourceScarcity\"");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -333,6 +375,7 @@ fn main() {
         fuzz_json(buf, n);
         fuzz_error_json(buf, n);
         fuzz_debug(buf, n);
+        fuzz_modules(buf, n);
         i = i + 1;
     }
     if (_fz_bad != 0) {
@@ -348,6 +391,8 @@ fn main() {
     fmt_int(_fz_json_num);
     print(", JantuErrors read: ", 20);
     fmt_int(_fz_json_read);
+    print(", module values read: ", 22);
+    fmt_int(_fz_mod_read);
     println(")");
     return 0;
 }

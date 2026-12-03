@@ -1356,8 +1356,220 @@ def debug_rows():
     return m
 
 
+# ── stress (M2 part 1) ──
+#
+# stress.rs read as text and transcribed in its operation order, at a tier's precision: every operation rounded (R),
+# every literal the tier's nearest value of its text (L), exp correctly rounded (MPFR), Rust's clamp passing NaN
+# through. Probe P11's model (scripts/probes/p11_stress.py), now the module's.
+
+STRESS_FIELDS = ["acute", "chronic", "resilience"]
+
+
+class StressModel:
+    """stress.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def new(self):
+        return (0.0, 0.0, 1.0)
+
+    def apply(self, st, i_in):
+        R, L = self.R, self.L
+        a, c, r = st
+        i = rclamp(i_in, 0.0, 1.0)
+        a = rclamp(R(a + R(i * L("0.5"))), 0.0, 1.0)
+        gain = R(R(i * L("0.05")) * R(L("2.0") - r))
+        c = rclamp(R(c + gain), 0.0, 1.0)
+        r = rclamp(R(r - R(i * L("0.02"))), 0.0, 1.0)
+        return (a, c, r)
+
+    def recover(self, st, dt, s_in):
+        R, L = self.R, self.L
+        a, c, r = st
+        s = rclamp(s_in, 0.0, 1.0)
+        acute_rate = R(L("0.1") * R(L("0.5") + R(s * L("0.5"))))
+        a = R(a * self.t.exp(R(-acute_rate * dt)))
+        if a < L("0.000001"):
+            a = 0.0
+        chronic_rate = R(R(L("0.005") * s) * r)
+        c = R(c * self.t.exp(R(-chronic_rate * dt)))
+        if c < L("0.000001"):
+            c = 0.0
+        gain = R(R(R(L("0.01") * dt) * s) * R(L("1.0") - a))
+        r = rclamp(R(r + gain), 0.0, 1.0)
+        return (a, c, r)
+
+    def distressed(self, st):
+        return 1 if st[0] > self.L("0.7") else 0
+
+    def chronically(self, st):
+        return 1 if st[1] > self.L("0.6") else 0
+
+    def impact(self, st):
+        R, L = self.R, self.L
+        return rclamp(R(R(st[0] * L("0.6")) + R(st[1] * L("0.4"))), 0.0, 1.0)
+
+    def drive_modifier(self, c_in, anxiety):
+        R, L = self.R, self.L
+        c = rclamp(c_in, 0.0, 1.0)
+        return R(L("1.0") + R(c * L("0.5"))) if anxiety else R(L("1.0") - R(c * L("0.6")))
+
+    def immune(self, c_in, r_in):
+        R, L = self.R, self.L
+        c = rclamp(c_in, 0.0, 1.0)
+        r = rclamp(r_in, 0.0, 1.0)
+        return R(R(L("1.0") - R(c * L("0.5"))) * R(L("0.5") + R(r * L("0.5"))))
+
+
+def stress_sessions(rng):
+    """[(ops)] of class T: op (0, intensity, 0) is apply_stressor, (1, dt, safety) is recover. 60 seeded sessions of 200
+    steps, a quarter of them stressors, at dt from 1/60 to 600, with NaN, ±inf, negative and tiny inputs among them;
+    then four short sessions through non-finite and negative inputs."""
+    dts = [1.0 / 60.0, 1.0 / 30.0, 0.1, 1.0, 10.0, 100.0, 600.0]
+    picks_i = [None, 1.0, 0.0, 0.7, 1e-7, 2.0, -0.5]
+    picks_s = [None, 1.0, 0.0, 0.001, 0.0002]
+    out = []
+    for k in range(60):
+        dt = dts[k % len(dts)]
+        ops = []
+        for _ in range(200):
+            if rng.unit() < 0.25:
+                x = picks_i[rng.int(0, len(picks_i) - 1)]
+                ops.append((0, rng.unit() if x is None else x, 0.0))
+            else:
+                s = picks_s[rng.int(0, len(picks_s) - 1)]
+                ops.append((1, dt, rng.unit() if s is None else s))
+        out.append(ops)
+    out.append([(0, NAN, 0.0), (1, 1.0, 0.5)])
+    out.append([(0, 0.5, 0.0), (1, INF, 0.5), (1, 1.0, 0.5)])
+    out.append([(0, 0.9, 0.0), (1, -1.0, 0.5), (1, 1.0, NAN), (1, 1.0, -INF)])
+    out.append([(0, INF, 0.0), (0, -INF, 0.0), (1, NAN, 1.0)])
+    return out
+
+
+def stress_rows():
+    """stress.rs (M2 part 1), the f32 tier (the f64 tier's rows come at M8): StressState::new and default (A);
+    apply_stressor (B) and recover (C, exp) one step at a time over the state's and inputs' edges (NaN, ±inf, ±0, the
+    1e-6 floors, the 0.7 and 0.6 thresholds) and seeded draws; the predicates (A), behavioral_impact,
+    stress_drive_modifier and immune_function (B); 64 sessions (T) in frames of 20 steps, each frame from the state the
+    last one reached; StressState's and StressorType's serde codecs and Debug (A)."""
+    m = g.Module("stress")
+    rng = Rng(0x73747273)  # "strs"
+    sm = StressModel(T32)
+    tok = T32.tok
+    R, L = sm.R, sm.L
+
+    def st_toks(st):
+        return [tok(x) for x in st]
+
+    m.row("stress::StressState::new", "A", [], st_toks(sm.new()))
+    m.row("stress::StressState::default", "A", [], st_toks(sm.new()))
+    edges = [NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 0.000001, 0.5, 0.6, 0.7, 1.0, 2.0, INF]
+    edges32 = [R(x) for x in edges]
+    states = [(R(a), R(c), R(r)) for a, c, r in [
+        (0.7, 0.6, 1.0), (0.0, 0.0, 1.0), (1.0, 1.0, 0.0), (0.5, 0.5, 0.5), (NAN, 0.5, 0.5), (0.5, NAN, 0.5),
+        (0.5, 0.5, NAN), (INF, 0.0, 1.0), (-0.0, -0.0, 0.0), (-0.5, 1.5, 2.0)]]
+    one_up = from_bits32(bits32(L("0.7")) + 1)
+    states += [(L("0.7"), L("0.6"), 1.0), (one_up, from_bits32(bits32(L("0.6")) + 1), 0.5)]
+    floor = L("0.000001")
+    states += [(floor, floor, 1.0), (from_bits32(bits32(floor) - 1), from_bits32(bits32(floor) - 1), 1.0),
+               (from_bits32(bits32(floor) + 1), floor, 0.25)]
+    states += [(R(rng.uniform(-0.5, 1.5)), R(rng.uniform(-0.5, 1.5)), R(rng.unit())) for _ in range(120)]
+    intensities = edges32 + [R(rng.unit()) for _ in range(20)]
+    for st in states[:40]:
+        for x in intensities:
+            m.row("stress::StressState::apply_stressor", "B", st_toks(st) + [tok(x)], st_toks(sm.apply(st, x)))
+    for st in states[40:]:
+        x = intensities[rng.int(0, len(intensities) - 1)]
+        m.row("stress::StressState::apply_stressor", "B", st_toks(st) + [tok(x)], st_toks(sm.apply(st, x)))
+    dts = [R(x) for x in (0.0, -0.0, 1.0 / 60.0, 1.0 / 30.0, 0.1, 1.0, 10.0, 100.0, 600.0, -1.0, 1e30, INF, NAN)]
+    safeties = edges32 + [R(rng.unit()) for _ in range(6)]
+    for st in states[:30]:
+        for dt in dts:
+            for s in safeties[::3]:
+                m.row("stress::StressState::recover", "C", st_toks(st) + [tok(dt), tok(s)],
+                      st_toks(sm.recover(st, dt, s)))
+    for st in states[30:]:
+        dt = dts[rng.int(0, len(dts) - 1)]
+        s = safeties[rng.int(0, len(safeties) - 1)]
+        m.row("stress::StressState::recover", "C", st_toks(st) + [tok(dt), tok(s)], st_toks(sm.recover(st, dt, s)))
+    for st in states:
+        m.row("stress::StressState::is_distressed", "A", st_toks(st), [g.i(sm.distressed(st))])
+        m.row("stress::StressState::is_chronically_stressed", "A", st_toks(st), [g.i(sm.chronically(st))])
+        m.row("stress::StressState::behavioral_impact", "B", st_toks(st), [tok(sm.impact(st))])
+    for c in edges32 + [R(rng.uniform(-0.5, 1.5)) for _ in range(60)]:
+        for anx in (1, 0):
+            m.row("stress::stress_drive_modifier", "B", [tok(c), g.i(anx)], [tok(sm.drive_modifier(c, anx))])
+    pairs = [(c, r) for c in edges32 for r in edges32[::2]]
+    pairs += [(R(rng.uniform(-0.5, 1.5)), R(rng.uniform(-0.5, 1.5))) for _ in range(60)]
+    for c, r in pairs:
+        m.row("stress::immune_function", "B", [tok(c), tok(r)], [tok(sm.immune(c, r))])
+    for ops in stress_sessions(rng):
+        st = sm.new()
+        for at in range(0, len(ops), 20):
+            frame = ops[at:at + 20]
+            ins = st_toks(st)
+            for kind, a, b in frame:
+                a32, b32 = R(a), R(b)
+                ins += [g.i(kind), tok(a32), tok(b32)]
+                st = sm.apply(st, a32) if kind == 0 else sm.recover(st, a32, b32)
+            m.row("stress::StressState::session", "T", ins, st_toks(st))
+
+    # serde and Debug.
+    variants = enum_variants("stress", "StressorType")
+    if variants != ["Predation", "ResourceScarcity", "SocialConflict", "Environmental", "Crowding", "Isolation"]:
+        raise SystemExit(f"gen: StressorType's variants changed: {variants}")
+    if rs.struct_names(rs.module_src("stress"), "StressState") != STRESS_FIELDS:
+        raise SystemExit("gen: StressState's fields changed")
+    shown = states[:24] + [sm.apply(sm.new(), L("0.5")), sm.recover(sm.apply(sm.new(), L("0.8")), L("10.0"), L("0.9"))]
+    docs = []
+    for st in shown:
+        doc = "{" + ",".join(f'"{k}":{rs.json_float(x, 32)}' for k, x in zip(STRESS_FIELDS, st)) + "}"
+        m.row("stress::StressState::to_json", "A", st_toks(st), [g.s(doc)])
+        v = ("struct", "StressState", [(k, ("f32", x)) for k, x in zip(STRESS_FIELDS, st)])
+        m.row("stress::StressState::debug", "A", st_toks(st), [g.s(rs.debug_render(v, False)),
+                                                                 g.s(rs.debug_render(v, True))])
+        if all(x == x and not math.isinf(x) for x in st):
+            docs.append(doc.encode())
+    docs += [b'{"resilience":1.0,"acute":0.25,"chronic":0.5}', b'[0.25,0.5,1.0]', b'[0.25,0.5]',
+             b'{"acute":0.25,"chronic":0.5}', b'{"acute":0.25,"chronic":0.5,"resilience":1,"mood":"calm"}',
+             b'{"acute":"0.25","chronic":0.5,"resilience":1.0}', b'{"acute":null,"chronic":0.5,"resilience":1.0}',
+             b'{"acute":1e39,"chronic":-1e-46,"resilience":1.0000000596046448}',
+             b'{"acute":1e400,"chronic":0.5,"resilience":1.0}', b'{"acute":0.25,"acute":0.5,"chronic":0,"resilience":1}',
+             b'{"acute":-0,"chronic":2,"resilience":-0.5}', b"{}", b"null", b'"StressState"', b"",
+             b' { "acute" : 0.1 , "chronic" : 0.2 , "resilience" : 0.3 } ']
+    for doc in docs:
+        try:
+            nodes = serde_struct(json_value(doc), STRESS_FIELDS)
+        except JsonRefused:
+            nodes = None
+        vals = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        outs = [g.err("Deserialize")] if vals is None or None in vals else [tok(x) for x in vals]
+        m.row("stress::StressState::from_json", "A", [g.sb(doc)], outs)
+    for name in variants:
+        m.row("stress::StressorType::to_json", "A", [g.e("StressorType", name)], [g.s(f'"{name}"')])
+        m.row("stress::StressorType::debug", "A", [g.e("StressorType", name)], [g.s(name)])
+    vdocs = [f'"{n}"'.encode() for n in variants] + [f'{{"{n}":null}}'.encode() for n in variants]
+    vdocs += [b'"predation"', b'"Predation "', b"0", b'{"Predation":1}', b'{"Predation":null,"Crowding":null}',
+              b'"Fear"', b"null", b'["Predation"]', b' "Isolation" ', b'"Resource\\u0053carcity"', b'""']
+    for doc in vdocs:
+        try:
+            k = serde_unit(json_value(doc), variants)
+        except JsonRefused:
+            k = None
+        outs = [g.err("Deserialize")] if k is None else [g.e("StressorType", variants[k])]
+        m.row("stress::StressorType::from_json", "A", [g.sb(doc)], outs)
+    return m
+
+
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
-           ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows)]
+           ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows)]
 
 
 def outputs():

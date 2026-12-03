@@ -242,3 +242,48 @@ fn _jnt64_dbg_newtype(sb, alt, depth, name, x: f64): i64 {
     w = w + _jnt_dbg_next(sb, alt);
     return w + _jnt_dbg_tuple_end(sb, alt, depth, 1);
 }
+
+# Appends unit variant k of an enum whose n variants are the NUL-separated names, as Debug writes it: its name, in
+# both forms. Returns its length; -1, writing nothing, for a value that is no variant.
+fn _jnt_dbg_variant(sb, names, n, k): i64 {
+    var name = _jnt_name_at(names, n, k);
+    if (name == 0) { return 0 - 1; }
+    return _jnt_sb_cstr(sb, name);
+}
+
+# Appends a struct named `name` of n f32 fields, consecutive at p (the struct itself), named by the NUL-separated
+# names, at depth, as the derive writes it: `StressState { acute: 0.5, … }`. Returns its length.
+fn _jnt_dbg_fields(sb, alt, depth, name, p, n, names): i64 {
+    var w = _jnt_sb_cstr(sb, name);
+    var fname = names;
+    var k = 0;
+    while (k < n) {
+        var first = 0;
+        if (k == 0) { first = 1; }
+        w = w + _jnt_dbg_field(sb, alt, depth, fname, first);
+        var x: f32 = load32(p + 4 * k);
+        w = w + _jnt_dbg_num(sb, x);
+        w = w + _jnt_dbg_next(sb, alt);
+        fname = fname + strlen(fname) + 1;
+        k = k + 1;
+    }
+    return w + _jnt_dbg_struct_end(sb, alt, depth, n);
+}
+
+# The f64 twin of _jnt_dbg_fields: n f64 fields at p. Returns its length.
+fn _jnt64_dbg_fields(sb, alt, depth, name, p, n, names): i64 {
+    var w = _jnt_sb_cstr(sb, name);
+    var fname = names;
+    var k = 0;
+    while (k < n) {
+        var first = 0;
+        if (k == 0) { first = 1; }
+        w = w + _jnt_dbg_field(sb, alt, depth, fname, first);
+        var x: f64 = load64(p + 8 * k);
+        w = w + _jnt64_dbg_num(sb, x);
+        w = w + _jnt_dbg_next(sb, alt);
+        fname = fname + strlen(fname) + 1;
+        k = k + 1;
+    }
+    return w + _jnt_dbg_struct_end(sb, alt, depth, n);
+}

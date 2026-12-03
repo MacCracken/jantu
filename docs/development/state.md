@@ -22,8 +22,29 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M1 part 2: logging, `JANTU_LOG`, fuzz | done 2026-12-02 |
 | M1 part 3: `src/json.cyr`, `JantuError`'s codec, `src/fmtf.cyr` into `[lib]` | done 2026-12-02 |
 | M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | done 2026-12-02: **M1 complete** |
-| M2: instinct, survival, stress, habituation, memory | next |
+| M2 part 1: stress (the first f32-tier module, its shared part, its f64 twin and suite) | done 2026-12-02 |
+| M2 part 2 onward: instinct, survival, habituation, memory | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M2 part 1, 2026-12-02** (port-parity.md §8, ADR 005 as built):
+- **`src/stress.cyr`**, the first f32-tier module: StressState with `new`, `default`, the two stateful updates
+  (`apply_stressor`, `recover`, transcribed in stress.rs's operation order), the predicates and the impact;
+  `stress_drive_modifier` and `immune_function`; StressState's serde codec and Debug.
+- **`src/stress_shared.cyr`**: StressorType, its codec and Debug, and the field names. They are precision-free, so
+  both tiers share one copy (ADR 005 as built; a new CLAUDE.md rule).
+- **The f64 tier:** `gen_f64.py` writes `src/f64/stress.cyr` and `tests/f64/stress.tcyr`; the suite passes on the
+  twin, and the gates compile the f64 tier (`gen_f64.py --build`), as the plan asks from M1.
+- **Helpers** for every all-float struct and unit enum to come: `_jnt_jw_fields` / `_jnt_jr_fields` /
+  `_jnt_fields_from_json` (with `_jnt64_` twins), `_jnt_jw_variant`, `_jnt_variant_from_json`, `_jnt_dbg_fields`,
+  `_jnt_dbg_variant`.
+- **Rows:** `stress` has 5,732, all at 0 ulp: `recover` (class C, 2,835), 604 session frames (class T), the codecs and
+  Debug. The corpus is 87,971 rows.
+- **Tests:** `tests/stress.tcyr`, 50 assertions: stress.rs's twelve tests and four doc tests, and the Cyrius surface.
+  The f64 suite runs the same 50. The fuzz harness reads every input as a StressState and a StressorType.
+- **Bookkeeping:** stress has 23 of 23 public items; the ledger has 25 of 363 tests ported; coverage 94%.
+- **Benches** against 1.2.0's: `apply_stressor` 28 ns (Rust 3), `recover` 148 ns (Rust 20), `stress_drive_modifier`
+  11 ns (Rust 2). The cost is two correctly rounded `expf` calls and clamp calls the compiler won't inline (the
+  benchmark record).
 
 **M1 part 4, 2026-12-02** (port-parity.md §7, ADR 004 as built):
 - **`src/debug.cyr`** (shared by both tiers), the primitives every `jnt_<type>_debug(sb, p, alt, depth)` writer is
@@ -219,24 +240,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 - **Cyrius port:**
   - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
   - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr`, `src/json.cyr` and `src/debug.cyr`;
+  - the f32 tier: `src/stress.cyr` with `src/stress_shared.cyr`; the generated f64 tier: `src/f64/stress.cyr`;
   - the vendored float printer, `src/fmtf.cyr`;
   - the smoke stubs.
 
-  There is no f32-tier module yet.
+  One f32-tier module so far (M2 part 1).
 
 ## Tests
 
-The parity corpus: 82,239 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
-debug 25,342), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
+The parity corpus: 87,971 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
+debug 25,342, stress 5,732), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
 - **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/logging.tcyr` 75,
-  `tests/debug.tcyr` 34, `tests/math.tcyr` 17 and the smoke suite 2.
+  `tests/stress.tcyr` 50 (and its f64 twin, `tests/f64/stress.tcyr`, 50), `tests/debug.tcyr` 34, `tests/math.tcyr` 17
+  and the smoke suite 2.
 - **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers, `JantuError`'s codec, the float Debug
   writers).
 - **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
   recorded) and `debug_xcheck.py` (rustc's Debug of 9,436 floats and 49 structs; 12,030 Display values).
 - **Probes:** gated in `scripts/gates.sh`.
-- **Rust test ledger** (`rust-test-ledger.md`): 9 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
-  later part of M1. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
+- **Rust test ledger** (`rust-test-ledger.md`): 25 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
+  later part. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
 
 ## Dependencies
 
@@ -251,7 +274,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M2, drives and state: `instinct`, `survival`, `stress`, `habituation` and `memory`, the first f32-tier modules
-(port plan §9). Each carries its JSON codecs and Debug writers on the M1 helpers, its golden rows (the four stateful
-updates transcribed exactly, sessions at several `dt` as class T), its Rust tests and doc tests, and its criterion
-benches against the Rust record. `stress` goes first (P11 already ran its transform); bhava consumes all five.
+M2 part 2: `instinct`, which bhava's `instinct` feature uses most. `DriveLevel` (a clamped newtype whose reader
+clamps, D11), `InstinctType` (9 variants), `PriorityWeights`, `Instinct` and `dominant_instinct` (D11: a NaN priority
+loses rather than depending on input order; `max_by`'s last-of-equals transcribed exactly), with their codecs and Debug
+on the M1 helpers and stress's shared-file pattern. Then survival, habituation and memory.

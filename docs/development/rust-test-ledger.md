@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 9 ported; 80 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 25 ported; 64 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -33,12 +33,12 @@
 | `src/pack.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
 | `src/signals.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M3) |
 | `src/social.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
-| `src/stress.rs` | 12 | 4 | 0 | 0 | 0 | 16 (M2) |
+| `src/stress.rs` | 12 | 4 | 16 | 0 | 0 | — |
 | `src/survival.rs` | 6 | 3 | 0 | 0 | 0 | 9 (M2) |
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
 | `tests/integration.rs` | 6 | 0 | 0 | 0 | 0 | 1 (M2), 4 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **9** | **0** | **0** | |
+| **Total** | **258** | **105** | **25** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -53,3 +53,19 @@
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |
 | `src/math.rs` `matches_reference_values` | `tests/math.tcyr` `matches_reference_values` |
 | `src/math.rs` `std_and_libm_paths_agree` | `tests/math.tcyr` `std_and_libm_paths_agree` |
+| `src/stress.rs` `behavioral_impact_bounded` | `tests/stress.tcyr` `behavioral_impact_bounded` |
+| `src/stress.rs` `chronic_stress_amplifies_anxiety_drives` | `tests/stress.tcyr` `chronic_stress_amplifies_anxiety_drives` |
+| `src/stress.rs` `chronic_stress_suppresses_immunity` | `tests/stress.tcyr` `chronic_stress_suppresses_immunity` |
+| `src/stress.rs` `doc StressState` | `tests/stress.tcyr` `doc_stress_state` |
+| `src/stress.rs` `doc StressorType` | `tests/stress.tcyr` `doc_stressor_type` |
+| `src/stress.rs` `doc immune_function` | `tests/stress.tcyr` `doc_immune_function` |
+| `src/stress.rs` `doc stress_drive_modifier` | `tests/stress.tcyr` `doc_stress_drive_modifier` |
+| `src/stress.rs` `fresh_state_no_stress` | `tests/stress.tcyr` `fresh_state_no_stress` |
+| `src/stress.rs` `no_stress_no_modifier` | `tests/stress.tcyr` `no_stress_no_modifier` |
+| `src/stress.rs` `recovery_reduces_acute` | `tests/stress.tcyr` `recovery_reduces_acute` |
+| `src/stress.rs` `repeated_stress_builds_chronic` | `tests/stress.tcyr` `repeated_stress_builds_chronic` |
+| `src/stress.rs` `resilience_erodes` | `tests/stress.tcyr` `resilience_erodes` |
+| `src/stress.rs` `safe_environment_aids_recovery` | `tests/stress.tcyr` `safe_environment_aids_recovery` |
+| `src/stress.rs` `serde_roundtrip_stress_state` | `tests/stress.tcyr` `serde_roundtrip_stress_state` |
+| `src/stress.rs` `serde_roundtrip_stressor_type` | `tests/stress.tcyr` `serde_roundtrip_stressor_type` |
+| `src/stress.rs` `stressor_raises_acute` | `tests/stress.tcyr` `stressor_raises_acute` |

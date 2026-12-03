@@ -196,6 +196,63 @@ fn _jnt_jw_key(sb, name, first): i64 {
     return w + _jnt_sb_byte(sb, 58);
 }
 
+# The k-th of the n NUL-separated names at names (a unit enum's variants, a struct's fields), or 0 when k is no index
+# in 0 .. n - 1.
+#must_use
+fn _jnt_name_at(names, n, k): i64 {
+    if (k < 0 || k >= n) { return 0; }
+    var name = names;
+    var j = 0;
+    while (j < k) {
+        name = name + strlen(name) + 1;
+        j = j + 1;
+    }
+    return name;
+}
+
+# Appends unit variant k of an enum whose n variants are the NUL-separated names, as serde_json writes it: its name in
+# quotes. Returns its length; -1, writing nothing, for a value that is no variant.
+fn _jnt_jw_variant(sb, names, n, k): i64 {
+    var name = _jnt_name_at(names, n, k);
+    if (name == 0) { return 0 - 1; }
+    return _jnt_jw_unit(sb, name);
+}
+
+# Appends a struct of n f32 fields, consecutive at p (the struct itself, packed), named by the NUL-separated names in
+# declaration order, as serde_json writes it: `{"acute":0.5,"chronic":0.0}`. Returns its length.
+fn _jnt_jw_fields(sb, p, n, names): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    var name = names;
+    var k = 0;
+    while (k < n) {
+        var first = 0;
+        if (k == 0) { first = 1; }
+        w = w + _jnt_jw_key(sb, name, first);
+        var x: f32 = load32(p + 4 * k);
+        w = w + _jnt_jw_num(sb, x);
+        name = name + strlen(name) + 1;
+        k = k + 1;
+    }
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# The f64 twin of _jnt_jw_fields: n f64 fields at p. Returns its length.
+fn _jnt64_jw_fields(sb, p, n, names): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    var name = names;
+    var k = 0;
+    while (k < n) {
+        var first = 0;
+        if (k == 0) { first = 1; }
+        w = w + _jnt_jw_key(sb, name, first);
+        var x: f64 = load64(p + 8 * k);
+        w = w + _jnt64_jw_num(sb, x);
+        name = name + strlen(name) + 1;
+        k = k + 1;
+    }
+    return w + _jnt_sb_byte(sb, 125);
+}
+
 # ── 2. the pre-pass (UPSTREAM(L7), pramana's `_pmn_json_lift`) ─────────────────────────────────────
 
 # 1 when the n digits at p (no leading zero) are at most the decimal `bound`'s.
@@ -1108,6 +1165,80 @@ fn _jnt64_jr_nums(doc, v, p, n): i64 {
         k = k + 1;
     }
     return 1;
+}
+
+# The most fields a struct reader takes (_jnt_jr_fields reads them all before it stores any).
+const _JNT_JR_FIELDS_MAX = 64;
+
+# A struct of n f32 fields named by the NUL-separated names, by serde derive's rules (_jnt_jr_struct), each an f32
+# (_jnt_jr_num): 1 with the n values stored consecutively at p (the struct itself), or 0 with p untouched. Every field
+# is read before any is stored.
+#must_use
+fn _jnt_jr_fields(doc, v, p, n, names): i64 {
+    if (n > _JNT_JR_FIELDS_MAX) { return 0; }
+    var slots[512];
+    var vals[256];
+    if (_jnt_jr_struct(v, names, n, &slots) == 0) { return 0; }
+    var k = 0;
+    while (k < n) {
+        if (_jnt_jr_num(doc, load64(&slots + 8 * k), &vals + 4 * k) == 0) { return 0; }
+        k = k + 1;
+    }
+    memcpy(p, &vals, 4 * n);
+    return 1;
+}
+
+# The f64 twin of _jnt_jr_fields: n f64 fields into the struct at p. 1, or 0 with p untouched.
+#must_use
+fn _jnt64_jr_fields(doc, v, p, n, names): i64 {
+    if (n > _JNT_JR_FIELDS_MAX) { return 0; }
+    var slots[512];
+    var vals[512];
+    if (_jnt_jr_struct(v, names, n, &slots) == 0) { return 0; }
+    var k = 0;
+    while (k < n) {
+        if (_jnt64_jr_num(doc, load64(&slots + 8 * k), &vals + 8 * k) == 0) { return 0; }
+        k = k + 1;
+    }
+    memcpy(p, &vals, 8 * n);
+    return 1;
+}
+
+# Reads a document holding a struct of n f32 fields (the names) into the struct at p: Ok(0);
+# Err(JNT_ERR_DESERIALIZE) for a document serde refuses, Err(JNT_ERR_OUT_OF_MEMORY) when the tree can't be had; p is
+# then untouched. The body of an all-f32 type's `jnt_<type>_from_json`.
+fn _jnt_fields_from_json(text, len, p, n, names): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, len);
+    if (e == JNT_ERR_NONE && _jnt_jr_fields(&doc, _jnt_json_root(&doc), p, n, names) == 0) { e = JNT_ERR_DESERIALIZE; }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# The f64 twin of _jnt_fields_from_json: n f64 fields into the struct at p.
+fn _jnt64_fields_from_json(text, len, p, n, names): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, len);
+    if (e == JNT_ERR_NONE && _jnt64_jr_fields(&doc, _jnt_json_root(&doc), p, n, names) == 0) {
+        e = JNT_ERR_DESERIALIZE;
+    }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Reads a document holding a unit variant of an enum whose n variants are the NUL-separated names (`"Name"` or
+# `{"Name":null}`): Ok(its index); Err(JNT_ERR_DESERIALIZE) for anything else, Err(JNT_ERR_OUT_OF_MEMORY) when the
+# tree can't be had. The body of a unit enum's `jnt_<enum>_from_json`.
+fn _jnt_variant_from_json(text, len, names, n): Result {
+    var doc[_JNT_JSON_DOC];
+    var k[8];
+    var e = _jnt_json_open(&doc, text, len);
+    if (e == JNT_ERR_NONE && _jnt_jr_unit(_jnt_json_root(&doc), names, n, &k) == 0) { e = JNT_ERR_DESERIALIZE; }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(load64(&k));
 }
 
 # ── 5. JantuError's codec (ADR 002 row 2) ─────────────────────────────────────────────────────────

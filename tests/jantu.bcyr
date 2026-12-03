@@ -20,6 +20,8 @@ include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"
+include "src/stress_shared.cyr"
+include "src/stress.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -72,6 +74,64 @@ fn bench_debug_instinct(sb, alt, d: f32, p: f32): i64 {
     w = w + _jnt_dbg_num(sb, p);
     w = w + _jnt_dbg_next(sb, alt);
     return w + _jnt_dbg_struct_end(sb, alt, 0, 3);
+}
+
+# 1.2.0's criterion group `stress` (rust-old/benches/benchmarks.rs `bench_stress`), the same bodies: apply_stressor(0.5)
+# on one state; recover(1.0, 0.8) on a state stressed once at 0.7; stress_drive_modifier(0.6, true). A million calls
+# each, in batches of 1,000. Returns 0.
+fn bench_stress(): i64 {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var x: f32 = f32_from(0.5);
+    var b = bench_new("stress/apply_stressor");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            jnt_stress_state_apply_stressor(&s, x);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var t: JntStressState;
+    jnt_stress_state_new(&t);
+    jnt_stress_state_apply_stressor(&t, f32_from(0.7));
+    var dt: f32 = f32_from(1.0);
+    var safety: f32 = f32_from(0.8);
+    var c = bench_new("stress/recover");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(c);
+        var j = 0;
+        while (j < 1000) {
+            jnt_stress_state_recover(&t, dt, safety);
+            j = j + 1;
+        }
+        bench_batch_stop(c, 1000);
+        k = k + 1;
+    }
+    bench_report(c);
+    var cs: f32 = f32_from(0.6);
+    var acc: f32 = f32_from(0.0);
+    var d = bench_new("stress/stress_drive_modifier");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(d);
+        var m = 0;
+        while (m < 1000) {
+            var r: f32 = jnt_stress_drive_modifier(cs, 1);
+            acc = acc + r;
+            m = m + 1;
+        }
+        bench_batch_stop(d, 1000);
+        k = k + 1;
+    }
+    bench_report(d);
+    if (acc < f32_from(0.0)) { println("bench: stress_drive_modifier went negative"); }
+    return 0;
 }
 
 # Runs the benches.
@@ -257,6 +317,7 @@ fn main(): i64 {
     }
     bench_batch_stop(b, n);
     bench_report(b);
+    bench_stress();
     return 0;
 }
 

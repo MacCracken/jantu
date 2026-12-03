@@ -65,6 +65,21 @@ The maintainer's direction (2026-12-02): "support both but lean into matching ru
   - Probe P6 (M0 part 3) measured every stateful update in both tiers. Its tables are appended below, with the
     processes it found that the context table missed.
 
+## As built (M2 part 1, 2026-12-02)
+
+The first module, `stress`, settled three points the decision left open:
+- **A module's precision-free part is a shared file.** Unit enums, their JSON codecs and Debug, and a struct's field-name
+  lists depend on no precision. In a tier module, the transform would copy them, and `[lib.dual]` would define them
+  twice. They go in `src/<module>_shared.cyr`, which both bundles take once, ahead of the tier module.
+  `gen_f64.py` never transforms such a file, and keeps its names (`JntStressorType`, `jnt_stressor_type_to_json`) in
+  tier code, as it keeps the shared files' helpers that have no `_jnt64_` twin.
+- **Each module's suite is transformed with it.** `tests/<module>.tcyr` becomes `tests/f64/<module>.tcyr`, with its
+  includes of tier modules pointed at their `src/f64/` twins. `cyrius test` runs both suites, so the f64 tier's code is
+  executed and covered from the start; its golden rows still wait for M8.
+- **The f64 tier compiles in every gate run** (`gen_f64.py --build`): `[lib]`'s list with each tier module replaced by
+  its twin, compiled with no warning allowed. A float fault in a function nothing calls still warns, so the check
+  covers all the code.
+
 ## Alternatives considered
 
 - **f64 only** (mastishk's D1). Rejected for now: it changes every type, doubles the soorat grid's memory and breaks

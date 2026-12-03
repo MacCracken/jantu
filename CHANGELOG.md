@@ -60,12 +60,22 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   `scripts/oracle/debug_xcheck.py`, which checks the models against rustc's recorded text: pravash's 9,436 floats and
   49 structs in both forms, and selah's Display of 12,030 floats, with 0 differences. `tests/debug.tcyr` has 34
   assertions.
+- **stress** (M2 part 1, `src/stress.cyr`, the first f32-tier module, with `src/stress_shared.cyr`; port-parity.md §8):
+  StressState (`new`, `default`, `apply_stressor`, `recover`, `is_distressed`, `is_chronically_stressed`,
+  `behavioral_impact`), `stress_drive_modifier`, `immune_function`, StressorType, and both types' serde codecs and
+  Debug. Its 5,732 rows pass at 0 ulp, among them `recover` against MPFR's `expf` and 604 frames of 64 sessions
+  (class T). `tests/stress.tcyr` holds stress.rs's 12 tests and 4 doc tests, plus 34 more assertions on the Cyrius
+  surface. `scripts/gen_f64.py` writes its f64 twin, `src/f64/stress.cyr`, and the f64 suite
+  `tests/f64/stress.tcyr`, which passes.
+- **Codec helpers** for an all-float struct and a unit enum (`_jnt_jw_fields`, `_jnt_jr_fields`,
+  `_jnt_fields_from_json` with `_jnt64_` twins, `_jnt_jw_variant`, `_jnt_variant_from_json`, `_jnt_dbg_fields`,
+  `_jnt_dbg_variant`): each type's codec and Debug is a line. A refused document leaves the caller's struct untouched.
 - **Fuzz**: `tests/jantu.fcyr` runs 50,000 seeded inputs through `JANTU_LOG`, the text writers, the JSON readers,
-  `JantuError`'s codec and the float Debug writers, under `--poison --bounds`. Every number read writes back to text
-  that reads to the same bits.
+  `JantuError`'s codec, the float Debug writers and the stress readers, under `--poison --bounds`. Every number read
+  writes back to text that reads to the same bits, and every StressState read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
-  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342. The corpus is 82,239 rows, all ok on
-  four targets.
+  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732. The corpus is 87,971
+  rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.
@@ -134,7 +144,11 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   P7 at a load average of 16, and three runs by hand were whole. A real difference still repeats, and the whole output
   is still compared.
 - **`scripts/gen_f64.py`**: a shared file's helper with no `_jnt64_` twin (`_jnt_jw_key`, `jnt_sb_on`) keeps its name
-  in the f64 tier, and one with a twin (`_jnt_jw_num`) is renamed to it.
+  in the f64 tier, and one with a twin (`_jnt_jw_num`) is renamed to it. At M2 part 1 it also treats a module's
+  `src/<module>_shared.cyr` as shared, transforms each module's suite into `tests/f64/`, and compiles the f64 tier in
+  the gates (`--build`; ADR 005 as built).
+- **`scripts/oracle/mpfr_ref.py --check`** counts a module's class C and T rows, which `gen.py --check` re-derives,
+  and still checks every primitive row against MPFR.
 - **`scripts/surface_parity.py` and `scripts/rust_test_ledger.py`** drop their M1 part 3 LATER entries: error has all
   11 items, and 9 of 363 Rust tests are ported.
 

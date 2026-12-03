@@ -69,7 +69,8 @@ One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`.
 | `tests/golden/logging.tsv` | 140 | `logging.rs` (M1 part 2), class A: the level `try_init` gives the host's events for the variable unset and 139 `JANTU_LOG` forms |
 | `tests/golden/json.tsv` | 42,177 | `src/json.cyr`'s helpers (M1 part 3), class A: serde_json's text of 10,212 binary32 and 15,046 binary64 values; the value each float reader gives for 9,071 and 7,453 documents (the nearest at the tier's precision, binary32 midpoints included, or refused); u32, u64, bool and String both ways (port-parity §6) |
 | `tests/golden/debug.tsv` | 25,342 | Debug's primitives (M1 part 4), class A: `{:?}` of 10,212 binary32 and 15,046 binary64 values, and the derived layout, `{:?}` and `{:#?}`, of 1.2.0's Instinct, the `DriveLevel` newtype, arrays, Vecs nested three deep and a struct of soorat's field kinds (port-parity §7) |
-| `tests/golden/modules.txt` | 7 | The module list the harness reads |
+| `tests/golden/stress.tsv` | 5,732 | stress.rs (M2 part 1), the f32 tier: `new` and `default` (A); `apply_stressor` (B) and `recover` (C, against MPFR's `expf`) one step at a time over the edges; the predicates (A), `behavioral_impact`, `stress_drive_modifier` and `immune_function` (B); 64 sessions in 604 frames of 20 steps (T); the serde codecs and Debug of StressState and StressorType (A) |
+| `tests/golden/modules.txt` | 8 | The module list the harness reads |
 | `src/ucd.cyr` | 49 ranges | Unicode 17.0.0's Grapheme_Extend ranges outside Mn and Me, from `ucd/GraphemeExtend-17.0.0.txt` (`UPSTREAM(L8)`), which Rust's str Debug needs |
 | `src/constants.cyr` | 9 items | Every scalar const: a float one as a typed f32 global `JNT_<MODULE>_<SCOPE>_<NAME>` and an f64 global `JNT64_…`, an integer one as a shared `const JNT_…`, under its Rust doc comment |
 | `tests/parity_const.cyr` | — | The harness's `const` / `const64` dispatcher, one comparison per constant |

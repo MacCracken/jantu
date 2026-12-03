@@ -493,3 +493,40 @@ The harness builds each shape from the helpers, as a type's writer will, and com
 **Tests and fuzz.** `tests/debug.tcyr` (34 assertions) holds what rows can't: the f64 form at the bit patterns either
 side of its two bounds, empty structs, tuples and lists in both forms, three levels of nesting, and every helper on a
 buffer too small. The fuzz harness writes each input's first bytes as an f32 and an f64 into a buffer of random room.
+
+## 8. stress (M2 part 1, 2026-12-02)
+
+`src/stress.cyr` is the first f32-tier module: probe P11's transcription of stress.rs's numeric surface, plus
+`StressorType` and the serde codecs and Debug of both types. The precision-free part (the enum, its codec and Debug,
+the field names) is `src/stress_shared.cyr`, which both tiers share (ADR 005, as built). `gen_f64.py` writes
+`src/f64/stress.cyr` and `tests/f64/stress.tcyr` from them. The f64 suite passes, and the f64 tier compiles in every
+gate run.
+
+| Rows (`tests/golden/stress.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `StressState::new`, `default` | A | 1, 1 |
+| `apply_stressor`: 40 states × 34 intensities (NaN, ±inf, ±0, the smallest subnormal, 1e-7, 1e-6, 0.5, 0.6, 0.7, 1, 2, seeded draws), then a draw each for the rest | B | 1,455 |
+| `recover`: 30 states × 13 time steps (±0, 1/60 to 600, −1, 1e30, inf, NaN) × 12 safeties, then a draw each | C (0 ulp) | 2,835 |
+| `is_distressed`, `is_chronically_stressed` (0.7 and 0.6 and their binary32 successors), `behavioral_impact` | A, A, B | 135 each |
+| `stress_drive_modifier`, `immune_function` | B | 148, 158 |
+| sessions: 60 seeded runs of 200 steps (a quarter stressors) at dt 1/60 to 600, and 4 through non-finite inputs, in frames of 20 steps from the state the last frame reached | T | 604 |
+| StressState's codec and Debug; StressorType's codec and Debug | A | 26, 38, 26; 6, 23, 6 |
+
+The states cover the 1e-6 floors exactly (the binary32 nearest 1e-6, and the one below it, at dt 0, where exp is 1),
+NaN in each field, and seeded states in [−0.5, 1.5]. Every row passes at 0 ulp on the four targets.
+
+**What the module adds to M1's helpers.** jantu has 24 unit enums and many all-f32 structs, so their codecs and Debug
+are a line each on new helpers:
+- `src/json.cyr`: `_jnt_jw_fields`, `_jnt_jr_fields` and `_jnt_fields_from_json`, a struct of n float fields named by
+  a NUL-separated list, with `_jnt64_` twins; and `_jnt_jw_variant` / `_jnt_variant_from_json` for a unit enum. The
+  readers read every field before storing any, so a refused document leaves the caller's struct as it was.
+- `src/debug.cyr`: `_jnt_dbg_fields` and `_jnt_dbg_variant`.
+
+**Tests.** `tests/stress.tcyr` (50 assertions) holds stress.rs's twelve tests and four doc tests as written, and the
+Cyrius surface: default, the documents, a short buffer, values that are no variant, and a refused document. Both
+serde round trips read back exactly, not just within EPSILON. The fuzz harness reads every input as a StressState and
+a StressorType: 1,220 values of 50,000 inputs, each round-tripped bit for bit, unless an infinite field writes as
+`null`, which no f32 field reads.
+
+**mpfr_ref --check** re-evaluates every primitive row against MPFR. It now counts a module's class C and T rows (a
+method calling those primitives), which `gen.py --check` re-derives (mastishk's rule): 3,439 of them.

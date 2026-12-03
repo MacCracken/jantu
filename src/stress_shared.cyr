@@ -1,0 +1,41 @@
+# stress_shared.cyr — stress.rs's precision-free part, shared by both tiers (ADR 005, as built): StressorType, with its
+# JSON codec and Debug, and StressState's field names. src/stress.cyr (the f32 tier) and its generated f64 twin both
+# use them; scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]` defines them once.
+
+# A stressor's category. Rust: `StressorType`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntStressorType {
+    JNT_STRESSOR_TYPE_PREDATION = 0;
+    JNT_STRESSOR_TYPE_RESOURCE_SCARCITY = 1;
+    JNT_STRESSOR_TYPE_SOCIAL_CONFLICT = 2;
+    JNT_STRESSOR_TYPE_ENVIRONMENTAL = 3;
+    JNT_STRESSOR_TYPE_CROWDING = 4;
+    JNT_STRESSOR_TYPE_ISOLATION = 5;
+}
+
+# The number of StressorType variants: every value is in 0 .. JNT_STRESSOR_TYPE_COUNT - 1.
+const JNT_STRESSOR_TYPE_COUNT = 6;
+
+# StressorType's variants in declaration order, as serde and Debug name them.
+var _JNT_STRESSOR_TYPE_NAMES = "Predation\0ResourceScarcity\0SocialConflict\0Environmental\0Crowding\0Isolation\0";
+
+# StressState's fields in declaration order, as serde and Debug name them.
+var _JNT_STRESS_STATE_FIELDS = "acute\0chronic\0resilience\0";
+
+# Appends the stressor type k as serde_json writes it: its name in quotes (`"Predation"`). Returns its length; -1,
+# writing nothing, for a value that is no variant. Rust: `serde_json::to_string(&t)`.
+fn jnt_stressor_type_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_STRESSOR_TYPE_NAMES, JNT_STRESSOR_TYPE_COUNT, k);
+}
+
+# Reads a StressorType document, the n bytes at text (`"Predation"`, or serde's map form `{"Predation":null}`):
+# Ok(the variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be
+# had. Rust: `serde_json::from_slice::<StressorType>(text)`.
+fn jnt_stressor_type_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_STRESSOR_TYPE_NAMES, JNT_STRESSOR_TYPE_COUNT);
+}
+
+# Appends the stressor type k as Rust's derived Debug writes it: its name (`Predation`, in both forms). Returns its
+# length; -1, writing nothing, for a value that is no variant.
+fn jnt_stressor_type_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_STRESSOR_TYPE_NAMES, JNT_STRESSOR_TYPE_COUNT, k);
+}

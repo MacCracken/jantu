@@ -96,3 +96,23 @@ buffer.
 - **An Instinct's `{:#?}` is two floats and 84 bytes**: about 0.6 µs of digits and 0.9 µs of text at about 10 ns a
   byte. That is the ASCII writers' rate from part 1: a call per byte into the builder, which never grows.
 - Part 3's rows, rerun here at a lower load: `json/f32 write (0.12345679)` 1.33 µs, `error/display` 302–304 ns.
+
+## M2 part 1: stress (2026-12-02)
+
+1.2.0's criterion group `stress`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 4.7.
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `stress/apply_stressor` (0.5) | 3 ns | 28 ns |
+| `stress/recover` (1.0, 0.8) | 20 ns | 147–149 ns |
+| `stress/stress_drive_modifier` (0.6, true) | 2 ns | 11 ns |
+
+**Findings.** As P9 measured at M0 (`recover` 147 ns, `apply_stressor` 28 ns), the cost is the accuracy layer's, not
+the module's:
+- **`recover` is two correctly rounded `expf` calls** at about 65 ns each (P9). Rust's 20 ns is glibc's `expf`, which
+  isn't correctly rounded everywhere. A faster correctly rounded `expf` would serve stress, habituation, memory and
+  every other module that decays: a binary64 polynomial with a rounding test, exhaustively checked over every binary32
+  argument as P3 scanned them. It is a math-layer task, not stress's.
+- **`apply_stressor` is four calls to `_jnt_clamp`**, the NaN-semantic clamp, at 3–8 ns each. The compiler refuses to
+  inline them (the open cyrius issue, ledger addendum at M0); Rust inlines them to two instructions.
