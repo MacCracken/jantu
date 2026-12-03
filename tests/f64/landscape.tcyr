@@ -21,6 +21,8 @@ include "src/json.cyr"
 include "src/debug.cyr"
 include "src/landscape_shared.cyr"
 include "src/f64/landscape.cyr"
+include "src/foraging_shared.cyr"
+include "src/f64/foraging.cyr"
 
 var _t_hdr[24];
 var _t_buf[512];
@@ -257,6 +259,69 @@ fn habitat_type_surface() {
     return 0;
 }
 
+# The giving-up density at a place: perceived_risk at a predator density of 1, then giving_up_density at that risk, a
+# metabolic cost of 0.1 and a patch quality of 10 (the M4 exit's landscape-of-fear script). Returns the bits.
+fn gud_at(cover: f64, dist: f64): f64 {
+    var risk: f64 = jnt64_perceived_risk(1.0, cover, dist);
+    var g: f64 = jnt64_giving_up_density(risk, 0.1, 10.0);
+    return g;
+}
+
+# The M4 exit's reference scenario, giving-up densities on the landscape of fear (Brown 1988; Laundré, Hernández &
+# Altendorf 2001), in both tiers. A forager leaves more food behind the farther it is from refuge (at every cover)
+# and the less cover there is (at every distance): the giving-up densities map the landscape of fear. A hungry forager
+# keeps foraging where a sated one holds back.
+fn fear_scenario() {
+    test_group("landscape: the landscape of fear scenario");
+    var dists: f64[5];
+    dists[0] = 0.0;
+    dists[1] = 1.0;
+    dists[2] = 5.0;
+    dists[3] = 20.0;
+    dists[4] = 100.0;
+    var covers: f64[3];
+    covers[0] = 0.0;
+    covers[1] = 0.5;
+    covers[2] = 1.0;
+    var farther = 1;
+    var covered = 1;
+    var i = 0;
+    while (i < 3) {
+        var j = 1;
+        while (j < 5) {
+            var c: f64 = covers[i];
+            var d0: f64 = dists[j - 1];
+            var d1: f64 = dists[j];
+            var g0: f64 = gud_at(c, d0);
+            var g1: f64 = gud_at(c, d1);
+            if (g1 <= g0) { farther = 0; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    var j2 = 0;
+    while (j2 < 5) {
+        var k = 1;
+        while (k < 3) {
+            var dd: f64 = dists[j2];
+            var c0: f64 = covers[k - 1];
+            var c1: f64 = covers[k];
+            var h0: f64 = gud_at(c0, dd);
+            var h1: f64 = gud_at(c1, dd);
+            if (h1 >= h0) { covered = 0; }
+            k = k + 1;
+        }
+        j2 = j2 + 1;
+    }
+    assert_eq(farther, 1, "the farther from refuge, the more food left");
+    assert_eq(covered, 1, "the more cover, the less");
+    var risk: f64 = jnt64_perceived_risk(1.0, 0.5, 20.0);
+    var hungry: f64 = jnt64_fear_foraging_efficiency(risk, 1.0);
+    var sated: f64 = jnt64_fear_foraging_efficiency(risk, 0.0);
+    assert(hungry > sated, "a hungry forager keeps foraging where a sated one holds back");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -277,6 +342,7 @@ fn main() {
     risk_surface();
     efficiency_dilution_value();
     habitat_type_surface();
+    fear_scenario();
     return assert_summary();
 }
 

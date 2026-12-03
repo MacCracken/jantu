@@ -309,6 +309,216 @@ fn prey_item_surface() {
     return 0;
 }
 
+# Ranks the n prey types (energies es, handling times hs, each n values) by profitability, highest first and equal
+# ones in their order, into order. Returns 0.
+fn rank_prey(es, hs, n, order) {
+    var prof: f32[8];
+    var it: JntPreyItem;
+    var i = 0;
+    while (i < n) {
+        var e: f32 = _jnt_at(es, i);
+        var h: f32 = _jnt_at(hs, i);
+        it.energy = e;
+        it.handling_time = h;
+        var pr: f32 = jnt_prey_item_profitability(&it);
+        prof[i] = pr;
+        var j = i;
+        while (j > 0) {
+            var pj: f32 = prof[load64(order + 8 * (j - 1))];
+            if (pj < pr) {
+                store64(order + 8 * j, load64(order + 8 * (j - 1)));
+                j = j - 1;
+            } else {
+                break;
+            }
+        }
+        store64(order + 8 * j, i);
+        i = i + 1;
+    }
+    return 0;
+}
+
+# The long-term rate Σλe / (1 + Σλh) of the diet of the j best of the n types (encounter rates ls). Returns the bits.
+fn prefix_rate(es, hs, ls, n, j): i64 {  # f32
+    var order: i64[8];
+    rank_prey(es, hs, n, &order);
+    var num: f32 = f32_from(0.0);
+    var den: f32 = f32_from(1.0);
+    var k = 0;
+    while (k < j) {
+        var t = order[k];
+        var e: f32 = _jnt_at(es, t);
+        var h: f32 = _jnt_at(hs, t);
+        var l: f32 = _jnt_at(ls, t);
+        var le: f32 = l * e;
+        num = num + le;
+        var lh: f32 = l * h;
+        den = den + lh;
+        k = k + 1;
+    }
+    var r: f32 = num / den;
+    return r;
+}
+
+# The size of the optimal diet over the n types (the M4 exit's script, gen.py's diet_scenario): each type, best first,
+# joins while should_pursue finds it more profitable than the diet's rate so far.
+fn diet_size(es, hs, ls, n): i64 {
+    var order: i64[8];
+    rank_prey(es, hs, n, &order);
+    var it: JntPreyItem;
+    var rate: f32 = f32_from(0.0);
+    var k = 0;
+    while (k < n) {
+        var t = order[k];
+        var e: f32 = _jnt_at(es, t);
+        var h: f32 = _jnt_at(hs, t);
+        it.energy = e;
+        it.handling_time = h;
+        if (jnt_should_pursue(&it, rate) == 0) { return k; }
+        rate = prefix_rate(es, hs, ls, n, k + 1);
+        k = k + 1;
+    }
+    return n;
+}
+
+# The tick at which a forager leaves a patch whose intake starts at r0 and falls by d a tick, travel time tau (the M4
+# exit's marginal value theorem script): the first at which should_leave_patch finds the marginal rate no better than
+# the average G/(tau + t); -1 within 100000 ticks.
+fn leave_tick(r0: f32, d: f32, tau: f32): i64 {
+    var keep: f32 = f32_from(1.0) - d;
+    var r: f32 = r0;
+    var gsum: f32 = f32_from(0.0);
+    var t = 1;
+    while (t <= 100000) {
+        gsum = gsum + r;
+        r = r * keep;
+        var tf: f32 = _jnt_of_int(t);
+        var span: f32 = tau + tf;
+        var avg: f32 = gsum / span;
+        if (jnt_should_leave_patch(r, avg) == 1) { return t; }
+        t = t + 1;
+    }
+    return 0 - 1;
+}
+
+# The M4 exit's reference scenario, optimal diet (MacArthur & Pianka 1966; Charnov 1976), in both tiers. Three prey,
+# profitabilities 10, 6 and 2 (the best's encounter rate varied, the others 0.1 and 0.5): the diet narrows from all
+# three to the best alone as the best grows common (3, 3, 3, 2, 2, 1, 1 at 0.01 … 5). The zero-one rule: an excluded
+# type stays out however common it is (0.01 to 100). The diet chosen has the best long-term rate of any ranked prefix.
+fn diet_scenario() {
+    test_group("foraging: the optimal diet scenario");
+    var es: f32[3];
+    var hs: f32[3];
+    var ls: f32[3];
+    es[0] = f32_from(2.0);
+    es[1] = f32_from(10.0);
+    es[2] = f32_from(6.0);
+    var one: f32 = f32_from(1.0);
+    hs[0] = one;
+    hs[1] = one;
+    hs[2] = one;
+    ls[0] = f32_from(0.5);
+    ls[2] = f32_from(0.1);
+    var want: i64[7];
+    want[0] = 3;
+    want[1] = 3;
+    want[2] = 3;
+    want[3] = 2;
+    want[4] = 2;
+    want[5] = 1;
+    want[6] = 1;
+    var lam: f32[7];
+    lam[0] = f32_from(0.01);
+    lam[1] = f32_from(0.05);
+    lam[2] = f32_from(0.1);
+    lam[3] = f32_from(0.5);
+    lam[4] = one;
+    lam[5] = f32_from(2.0);
+    lam[6] = f32_from(5.0);
+    var k = 0;
+    var best = 1;
+    while (k < 7) {
+        ls[1] = lam[k];
+        var n = diet_size(&es, &hs, &ls, 3);
+        assert_eq(n, want[k], "the diet narrows as the best prey grows common");
+        var chosen: f32 = prefix_rate(&es, &hs, &ls, 3, n);
+        var j = 1;
+        while (j <= 3) {
+            var other: f32 = prefix_rate(&es, &hs, &ls, 3, j);
+            if (other > chosen) { best = 0; }
+            j = j + 1;
+        }
+        k = k + 1;
+    }
+    assert_eq(best, 1, "the diet chosen has the best rate of any ranked prefix");
+    ls[1] = one;
+    ls[0] = f32_from(0.01);
+    var a = diet_size(&es, &hs, &ls, 3);
+    ls[0] = f32_from(100.0);
+    var b = diet_size(&es, &hs, &ls, 3);
+    assert(a == 2 && b == 2, "the zero-one rule: an excluded prey stays out however common");
+    return 0;
+}
+
+# The M4 exit's reference scenario, the marginal value theorem (Charnov 1976), in both tiers. A patch's intake falls
+# by d a tick; the forager leaves when the marginal rate drops to the average including travel. A longer journey keeps
+# it longer (at d = 0.1: 4, 6, 8, 11, 15, 20 and 25 ticks for travel times 1 to 100); faster depletion sends it sooner
+# (17, 11 and 7 ticks at d = 0.05, 0.1 and 0.2, travel 10); the patch's richness alone changes nothing; and the tick it
+# leaves is the one that maximises the long-term rate.
+fn mvt_scenario() {
+    test_group("foraging: the marginal value theorem scenario");
+    var ten: f32 = f32_from(10.0);
+    var d: f32 = f32_from(0.1);
+    var taus: f32[7];
+    taus[0] = f32_from(1.0);
+    taus[1] = f32_from(2.0);
+    taus[2] = f32_from(5.0);
+    taus[3] = ten;
+    taus[4] = f32_from(20.0);
+    taus[5] = f32_from(50.0);
+    taus[6] = f32_from(100.0);
+    var want: i64[7];
+    want[0] = 4;
+    want[1] = 6;
+    want[2] = 8;
+    want[3] = 11;
+    want[4] = 15;
+    want[5] = 20;
+    want[6] = 25;
+    var k = 0;
+    while (k < 7) {
+        var tau: f32 = taus[k];
+        assert_eq(leave_tick(ten, d, tau), want[k], "a longer journey, a longer stay");
+        k = k + 1;
+    }
+    var a = leave_tick(ten, f32_from(0.05), ten);
+    var c = leave_tick(ten, f32_from(0.2), ten);
+    assert(a == 17 && c == 7, "faster depletion, a shorter stay");
+    var p1 = leave_tick(f32_from(1.0), d, ten);
+    var p100 = leave_tick(f32_from(100.0), d, ten);
+    assert(p1 == 11 && p100 == 11, "the patch's richness alone changes nothing");
+    var keep: f32 = f32_from(1.0) - d;
+    var r: f32 = ten;
+    var gsum: f32 = f32_from(0.0);
+    var bestv: f32 = f32_from(0.0);
+    var bestt = 0;
+    var t = 1;
+    while (t <= 200) {
+        gsum = gsum + r;
+        r = r * keep;
+        var tf: f32 = _jnt_of_int(t);
+        var span: f32 = ten + tf;
+        var avg: f32 = gsum / span;
+        if (avg > bestv) {
+            bestv = avg;
+            bestt = t;
+        }
+        t = t + 1;
+    }
+    assert_eq(bestt, 11, "it leaves at the tick that maximises the long-term rate");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -330,6 +540,8 @@ fn main() {
     choice_surface();
     density_and_vigilance();
     prey_item_surface();
+    diet_scenario();
+    mvt_scenario();
     return assert_summary();
 }
 

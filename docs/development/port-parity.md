@@ -1555,3 +1555,68 @@ display rises with condition too: the display is an honest signal of quality.
 Every row passed on the first run on the four targets. The suites gain `hawk_dove_scenario` and `contest_scenarios`
 (gametheory, 82 assertions), `kleiber_scenario` (lifecycle, 46) and `handicap_scenario` (mating, 77), each passing in
 both tiers.
+
+## 30. The M4 exit, part 2: the foraging scenarios (2026-12-03)
+
+Port plan §6.2's scenarios for foraging, landscape and coevolution, built as part 1's (§29). Every earlier row of the
+three files is unchanged (checked). Each property was checked on both tiers' models before the suites assert it.
+
+**Optimal diet** (MacArthur & Pianka 1966; Charnov 1976's prey model). `foraging::scenario::diet`: prey types ranked
+by `PreyItem::profitability`, highest first, equal ones in their order. Each is added while `should_pursue` finds it
+more profitable than the diet's long-term rate so far, Σλe / (1 + Σλh). The rows hold the diet's size and rate (36
+rows): a ladder of the best prey's abundance, an excluded prey's abundance varied, and 25 drawn sets of 2 to 5 types.
+The suite's `diet_scenario` uses three prey of profitability 10, 6 and 2:
+- **Specialisation:** the diet narrows from all three to the best alone as the best grows common (3, 3, 3, 2, 2, 1, 1
+  at encounter rates 0.01 … 5).
+- **The zero-one rule:** an excluded prey stays out whether it is met 0.01 or 100 times a unit of search.
+- **Optimality:** the diet chosen has the best long-term rate of any ranked prefix.
+
+At an encounter rate of 0.2 the third prey's profitability equals the rate exactly (2 = 2.6/1.3): Charnov's
+indifference point. There rounding decides, binary32 taking it in and binary64 not. The row pins binary32's choice,
+and the suite asserts only off the tie.
+
+**The marginal value theorem** (Charnov 1976). `foraging::scenario::mvt`: a patch's intake starts at r0 and falls by d
+a tick. The forager leaves at the first tick at which `should_leave_patch` finds the marginal rate no better than the
+average including travel, G/(τ + t). There are 100 rows (r0 × d × τ, and 20 drawn), every one leaving by tick 75. The
+suite's `mvt_scenario`:
+- **Travel:** a longer journey keeps the forager longer: at d = 0.1, 4, 6, 8, 11, 15, 20 and 25 ticks for travel
+  times 1, 2, 5, 10, 20, 50 and 100.
+- **Depletion:** faster depletion sends it sooner, 17, 11 and 7 ticks at d = 0.05, 0.1 and 0.2.
+- **Richness:** the patch's richness alone changes nothing; both rates scale with r0.
+- **Optimality:** it leaves at the tick that maximises the long-term rate, 11 over the first 200.
+
+**Giving-up densities on the landscape of fear** (Brown 1988; Laundré, Hernández & Altendorf 2001).
+`landscape::scenario::fear`: at each place, `perceived_risk` (class C, its `ln_1p`), then `giving_up_density` at that
+risk (a metabolic cost of 0.1, a patch quality of 10) and `fear_foraging_efficiency` at a hunger. There are 240 rows:
+three predator densities × five covers × eight distances × two hungers. The suite's `fear_scenario`:
+- **Distance:** at every cover the forager leaves more food behind the farther it is from refuge; at cover 0, 3.75 at
+  the refuge and 4.46 at 100.
+- **Cover:** at every distance it leaves less the more cover there is. The giving-up densities map the landscape of
+  fear.
+- **Hunger:** at the same risk a hungry forager keeps foraging (0.64) where a sated one holds back (0.52).
+
+**Holling's type II** (Holling 1959). `coevolution::scenario::holling`: `functional_response_type2` at the
+half-saturation density n½ = 1/(a·h), at a thousand times it and at a thousandth of it (30 rows: five attack rates ×
+four handling times, and ten drawn). The suite's `holling_scenario`, for four (a, h):
+- **Half-saturation:** the predator takes exactly half its ceiling 1/h at n½, in both tiers.
+- **Saturation:** at 1000·n½ it takes 1000/1001 of the ceiling.
+- **Low density:** at n½/1000 it takes 1000/1001 of the linear a·n. Both within 10⁻⁶.
+
+| Rows (appended) | Class | Count |
+|---|---|---|
+| `foraging::scenario::diet`, `foraging::scenario::mvt` | B | 36, 100 |
+| `landscape::scenario::fear` | C | 240 |
+| `coevolution::scenario::holling` | B | 30 |
+
+Every row passed on the first run on the four targets. The suites gain `diet_scenario` and `mvt_scenario` (foraging,
+64 assertions), `fear_scenario` (landscape, 46; the suite now includes the foraging module) and `holling_scenario`
+(coevolution, 101), each passing in both tiers.
+
+**M4 is complete.** Its parts:
+- **Modules:** seven (foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle), with all 113 of
+  their Rust tests and the sixth and last integration test ported, and 20 of 20 benches twinned.
+- **bhava:** its landscape and genome shapes (210 rows).
+- **Fast paths:** the binary32 log1p's and pow's, proven by probes P13 and P14.
+- **Scenarios:** 910 rows over the two parts of the exit.
+
+The corpus is 163,915 rows.

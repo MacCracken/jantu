@@ -434,6 +434,50 @@ fn codec_surface() {
     return 0;
 }
 
+# The M4 exit's reference scenario, Holling's type II (Holling 1959), in both tiers. At the half-saturation density
+# 1/(a·h) a predator takes exactly half its ceiling 1/h; at a thousand times it, 1000/1001 of the ceiling; at a
+# thousandth of it, 1000/1001 of the linear a·n (each within 10^-6), for four attack rates and handling times.
+fn holling_scenario() {
+    test_group("coevolution: the Holling type II scenario");
+    var as: f64[4];
+    var hs: f64[4];
+    as[0] = 0.5;
+    hs[0] = 0.2;
+    as[1] = 1.0;
+    hs[1] = 1.0;
+    as[2] = 2.0;
+    hs[2] = 0.05;
+    as[3] = 0.1;
+    hs[3] = 3.0;
+    var near: f64 = 0.999000999000999;
+    var tol: f64 = 0.000001;
+    var k = 0;
+    while (k < 4) {
+        var a: f64 = as[k];
+        var h: f64 = hs[k];
+        var ah: f64 = a * h;
+        var nh: f64 = 1.0 / ah;
+        var f1: f64 = jnt64_functional_response_type2(nh, a, h);
+        var half: f64 = f1 * h;
+        assert(half == 0.5, "half the ceiling at 1/(a·h), exactly");
+        var big: f64 = nh * 1000.0;
+        var f2: f64 = jnt64_functional_response_type2(big, a, h);
+        var sat: f64 = f2 * h;
+        var ds: f64 = sat - near;
+        var ads: f64 = _jnt64_abs(ds);
+        assert(ads < tol, "1000/1001 of the ceiling at a thousand times it");
+        var lo: f64 = nh / 1000.0;
+        var f3: f64 = jnt64_functional_response_type2(lo, a, h);
+        var alo: f64 = a * lo;
+        var lin: f64 = f3 / alo;
+        var dl: f64 = lin - near;
+        var adl: f64 = _jnt64_abs(dl);
+        assert(adl < tol, "1000/1001 of the linear a·n at a thousandth");
+        k = k + 1;
+    }
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -461,6 +505,7 @@ fn main() {
     pressure_and_balance();
     encounter_and_response();
     codec_surface();
+    holling_scenario();
     return assert_summary();
 }
 

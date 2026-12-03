@@ -432,6 +432,50 @@ fn codec_surface() {
     return 0;
 }
 
+# The M4 exit's reference scenario, Holling's type II (Holling 1959), in both tiers. At the half-saturation density
+# 1/(a·h) a predator takes exactly half its ceiling 1/h; at a thousand times it, 1000/1001 of the ceiling; at a
+# thousandth of it, 1000/1001 of the linear a·n (each within 10^-6), for four attack rates and handling times.
+fn holling_scenario() {
+    test_group("coevolution: the Holling type II scenario");
+    var as: f32[4];
+    var hs: f32[4];
+    as[0] = f32_from(0.5);
+    hs[0] = f32_from(0.2);
+    as[1] = f32_from(1.0);
+    hs[1] = f32_from(1.0);
+    as[2] = f32_from(2.0);
+    hs[2] = f32_from(0.05);
+    as[3] = f32_from(0.1);
+    hs[3] = f32_from(3.0);
+    var near: f32 = f32_from(0.999000999000999);
+    var tol: f32 = f32_from(0.000001);
+    var k = 0;
+    while (k < 4) {
+        var a: f32 = as[k];
+        var h: f32 = hs[k];
+        var ah: f32 = a * h;
+        var nh: f32 = f32_from(1.0) / ah;
+        var f1: f32 = jnt_functional_response_type2(nh, a, h);
+        var half: f32 = f1 * h;
+        assert(half == f32_from(0.5), "half the ceiling at 1/(a·h), exactly");
+        var big: f32 = nh * f32_from(1000.0);
+        var f2: f32 = jnt_functional_response_type2(big, a, h);
+        var sat: f32 = f2 * h;
+        var ds: f32 = sat - near;
+        var ads: f32 = _jnt_abs(ds);
+        assert(ads < tol, "1000/1001 of the ceiling at a thousand times it");
+        var lo: f32 = nh / f32_from(1000.0);
+        var f3: f32 = jnt_functional_response_type2(lo, a, h);
+        var alo: f32 = a * lo;
+        var lin: f32 = f3 / alo;
+        var dl: f32 = lin - near;
+        var adl: f32 = _jnt_abs(dl);
+        assert(adl < tol, "1000/1001 of the linear a·n at a thousandth");
+        k = k + 1;
+    }
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -459,6 +503,7 @@ fn main() {
     pressure_and_balance();
     encounter_and_response();
     codec_surface();
+    holling_scenario();
     return assert_summary();
 }
 

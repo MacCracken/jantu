@@ -2009,8 +2009,88 @@ fn _par_signals(fp, fl): i64 {
 
 # ── foraging rows ───────────────────────────────────────────────────────────────────
 
+# The optimal diet over the n prey types whose energy, handling time and encounter rate are the inputs 3i … 3i + 2
+# (the M4 exit's script, gen.py's diet_scenario): the types ranked by profitability (stable), each added while
+# should_pursue finds it more profitable than the diet's rate so far. Appends the diet's size and rate. Returns 1.
+fn _par_diet(n): i64 {
+    var prof: f32[8];
+    var order: i64[8];
+    var it: JntPreyItem;
+    var i = 0;
+    while (i < n) {
+        var e: f32 = _par_in(3 * i);
+        var h: f32 = _par_in(3 * i + 1);
+        it.energy = e;
+        it.handling_time = h;
+        var pr: f32 = jnt_prey_item_profitability(&it);
+        prof[i] = pr;
+        var j = i;
+        while (j > 0) {
+            var pj: f32 = prof[order[j - 1]];
+            if (pj < pr) {
+                order[j] = order[j - 1];
+                j = j - 1;
+            } else {
+                break;
+            }
+        }
+        order[j] = i;
+        i = i + 1;
+    }
+    var num: f32 = f32_from(0.0);
+    var den: f32 = f32_from(1.0);
+    var rate: f32 = f32_from(0.0);
+    var k = 0;
+    while (k < n) {
+        var t = order[k];
+        var te: f32 = _par_in(3 * t);
+        var th: f32 = _par_in(3 * t + 1);
+        var tl: f32 = _par_in(3 * t + 2);
+        it.energy = te;
+        it.handling_time = th;
+        if (jnt_should_pursue(&it, rate) == 0) { break; }
+        var le: f32 = tl * te;
+        num = num + le;
+        var lh: f32 = tl * th;
+        den = den + lh;
+        rate = num / den;
+        k = k + 1;
+    }
+    _par_got_i(k);
+    _par_got_g(load32(&rate));
+    return 1;
+}
+
 # One `foraging` row (src/foraging.cyr and src/foraging_shared.cyr).
 fn _par_foraging(fp, fl): i64 {
+    if (_par_eq(fp, fl, "foraging::scenario::diet") == 1) {
+        var nd = _par_in_n / 3;
+        if (nd < 1 || nd > 8 || nd * 3 != _par_in_n) { return 0 - 1; }
+        return _par_diet(nd);
+    }
+    if (_par_eq(fp, fl, "foraging::scenario::mvt") == 1) {
+        var r: f32 = _par_in(0);
+        var d: f32 = _par_in(1);
+        var tau: f32 = _par_in(2);
+        var keep: f32 = f32_from(1.0) - d;
+        var gsum: f32 = f32_from(0.0);
+        var avg: f32 = f32_from(0.0);
+        var left = 0 - 1;
+        var t = 1;
+        while (t <= 100000 && left < 0) {
+            gsum = gsum + r;
+            r = r * keep;
+            var tf: f32 = _jnt_of_int(t);
+            var span: f32 = tau + tf;
+            avg = gsum / span;
+            if (jnt_should_leave_patch(r, avg) == 1) { left = t; }
+            t = t + 1;
+        }
+        if (left < 0) { avg = f32_from(0.0); }
+        _par_got_i(left);
+        _par_got_g(load32(&avg));
+        return 1;
+    }
     var hdr[24];
     var buf[_PAR_TEXT_CAP];
     var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
@@ -2062,6 +2142,19 @@ fn _par_foraging(fp, fl): i64 {
 
 # One `landscape` row (src/landscape.cyr and src/landscape_shared.cyr).
 fn _par_landscape(fp, fl): i64 {
+    if (_par_eq(fp, fl, "landscape::scenario::fear") == 1) {
+        var fpd: f32 = _par_in(0);
+        var fcv: f32 = _par_in(1);
+        var fdist: f32 = _par_in(2);
+        var fh: f32 = _par_in(3);
+        var risk: f32 = jnt_perceived_risk(fpd, fcv, fdist);
+        var gud: f32 = jnt_giving_up_density(risk, f32_from(0.1), f32_from(10.0));
+        var eff: f32 = jnt_fear_foraging_efficiency(risk, fh);
+        _par_got_g(load32(&risk));
+        _par_got_g(load32(&gud));
+        _par_got_g(load32(&eff));
+        return 1;
+    }
     if (_par_eq(fp, fl, "landscape::perceived_risk") == 1) {
         var pd: f32 = _par_in(0);
         var cv: f32 = _par_in(1);
@@ -2271,6 +2364,26 @@ fn _par_got_tm(p: *JntTraitMatchup): i64 {
 
 # One `coevolution` row (src/coevolution.cyr and src/coevolution_shared.cyr).
 fn _par_coevolution(fp, fl): i64 {
+    if (_par_eq(fp, fl, "coevolution::scenario::holling") == 1) {
+        var ha: f32 = _par_in(0);
+        var hh: f32 = _par_in(1);
+        var ah: f32 = ha * hh;
+        var nh: f32 = f32_from(1.0) / ah;
+        var f1: f32 = jnt_functional_response_type2(nh, ha, hh);
+        var half: f32 = f1 * hh;
+        var big: f32 = nh * f32_from(1000.0);
+        var f2: f32 = jnt_functional_response_type2(big, ha, hh);
+        var sat: f32 = f2 * hh;
+        var lo: f32 = nh / f32_from(1000.0);
+        var f3: f32 = jnt_functional_response_type2(lo, ha, hh);
+        var alo: f32 = ha * lo;
+        var lin: f32 = f3 / alo;
+        _par_got_g(load32(&nh));
+        _par_got_g(load32(&half));
+        _par_got_g(load32(&sat));
+        _par_got_g(load32(&lin));
+        return 1;
+    }
     var hdr[24];
     var buf[_PAR_TEXT_CAP];
     var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
@@ -2981,6 +3094,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "pack::hunt_success_probability") == 1) { return 0; }
     if (_par_eq(fp, fl, "signals::detection_probability") == 1) { return 0; }
     if (_par_eq(fp, fl, "landscape::perceived_risk") == 1) { return 0; }
+    if (_par_eq(fp, fl, "landscape::scenario::fear") == 1) { return 0; }
     if (_par_eq(fp, fl, "mating::mate_acceptance") == 1) { return 0; }
     if (_par_eq(fp, fl, "mating::selection_pressure") == 1) { return 0; }
     if (_par_eq(fp, fl, "lifecycle::allometric_scale") == 1) { return 0; }

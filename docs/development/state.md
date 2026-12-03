@@ -46,8 +46,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 part 7: lifecycle (LifeStage, Kleiber scaling on the correctly rounded `powf`), the last integration test | done 2026-12-03 |
 | The binary32 pow's fast path (probe P14: every x at jantu's exponents, 2³⁰ pairs) | done 2026-12-03 |
 | M4 exit part 1: the contest scenarios (hawk–dove, bourgeois, attrition, producer–scrounger), Kleiber, Zahavi | done 2026-12-03 |
-| M4 exit part 2: the foraging scenarios (optimal diet, the marginal value theorem, giving-up densities and the landscape of fear, Holling) | next |
+| M4 exit part 2: the foraging scenarios (optimal diet, the marginal value theorem, giving-up densities and the landscape of fear, Holling) | done 2026-12-03: **M4 complete** |
+| M5 part 1: circadian (ActivityPattern, CircadianClock, the activity curve on the correctly rounded `cos`, the zeitgeber's exact wrap) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 exit part 2, 2026-12-03** (port-parity.md §30): port plan §6.2's foraging scenarios, as part 1's.
+- **foraging** (136 rows): optimal diet (MacArthur & Pianka; Charnov's prey model). The diet narrows from three prey
+  to one as the best grows common, an excluded prey stays out however common (the zero-one rule), and the diet has the
+  best rate of any ranked prefix; at Charnov's indifference point rounding decides, and the suite asserts off it. The
+  marginal value theorem (Charnov): longer journeys mean longer stays (4 … 25 ticks), faster depletion shorter, the
+  patch's richness alone nothing, and the leaving tick maximises the long-term rate.
+- **landscape** (240 rows, class C): giving-up densities on the landscape of fear (Brown; Laundré et al.), rising with
+  distance from refuge and falling with cover; hunger keeps a forager at it.
+- **coevolution** (30 rows): Holling's type II, exactly half the ceiling at 1/(a·h), 1000/1001 of it and of the linear
+  response a thousandfold either side.
+- **Rows and tests:** 406 rows, all ok on the first run; the corpus is 163,915 rows on four targets. The suites gain
+  the scenario tests (foraging 64 assertions, landscape 46, coevolution 101), each passing in both tiers.
+- **M4 totals:** seven modules, all 113 of their Rust tests and the last integration test ported, 20 of 20 benches,
+  bhava's landscape and genome shapes (210 rows), the binary32 log1p's and pow's fast paths (P13, P14), and 910
+  scenario rows. The ledger has 296 of 363 tests ported.
+- **Gates:** `scripts/gates.sh` exits 0 in 484 s; coverage 388 of 391 functions (99%).
 
 **M4 exit part 1, 2026-12-03** (port-parity.md §29): port plan §6.2's scenarios for gametheory, lifecycle and
 mating, as the M3 exit's: scripts over the port's functions, rows appended to each module's file (the earlier rows
@@ -712,7 +730,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-The M4 exit part 2: port plan §6.2's foraging scenarios, scripted over the port's functions as rows and suite tests
-in both tiers: optimal diet (MacArthur & Pianka 1966; Charnov's prey model and its zero-one rule); the marginal value
-theorem (Charnov 1976); giving-up densities (Brown 1988) with the landscape of fear (Laundré et al. 2001); Holling's
-type II (1959), its half-saturation and ceiling. Then M4 is complete.
+M5 part 1: `circadian` (ActivityPattern, CircadianClock with `activity_level` on the correctly rounded `cos` and
+`drive_modifier`, and `zeitgeber_correction`, whose fast path and full wrap use the exact `_jnt_fmod` for Rust's
+`rem_euclid`). Then migration and bridge, and the M5 exit.

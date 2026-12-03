@@ -3943,6 +3943,29 @@ def foraging_rows():
         xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
         m.row("foraging::PreyItem::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs])
+
+    # The M4 exit's scenarios: optimal diet (B; inputs each type's energy, handling time and encounter rate; outputs
+    # the diet's size and rate) and the marginal value theorem (B; inputs the patch's first rate, its depletion and the
+    # travel time; outputs the leaving tick and the average rate then).
+    base = [(2.0, 1.0, "0.5"), (10.0, 1.0, None), (6.0, 1.0, "0.1")]
+    diets = []
+    for l1 in ("0.01", "0.05", "0.1", "0.2", "0.5", "1.0", "2.0", "5.0"):
+        diets.append([(R(e), R(h), L(l1) if lam is None else L(lam)) for e, h, lam in base])
+    for l3 in ("0.01", "1.0", "100.0"):
+        diets.append([(R(2.0), R(1.0), L(l3)), (R(10.0), R(1.0), L("1.0")), (R(6.0), R(1.0), L("0.1"))])
+    for _ in range(25):
+        diets.append([(R(rng.uniform(1.0, 20.0)), R(rng.uniform(0.2, 5.0)), R(rng.uniform(0.01, 2.0)))
+                      for _ in range(rng.int(2, 5))])
+    for types in diets:
+        k, rate = diet_scenario(fm, types)
+        m.row("foraging::scenario::diet", "B", [tok(x) for t in types for x in t], [g.i(k), tok(rate)])
+    patches = [(r0, d, tau) for r0 in (1.0, 10.0) for d in ("0.02", "0.05", "0.1", "0.2", "0.5")
+               for tau in (0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0)]
+    patches = [(R(r0), L(d), R(tau)) for r0, d, tau in patches]
+    patches += [(R(rng.uniform(0.5, 50.0)), R(rng.uniform(0.01, 0.6)), R(rng.uniform(0.1, 100.0))) for _ in range(20)]
+    for r0, d, tau in patches:
+        t, avg = mvt_scenario(fm, r0, d, tau)
+        m.row("foraging::scenario::mvt", "B", [tok(r0), tok(d), tok(tau)], [g.i(t), tok(avg)])
     return m
 
 
@@ -4050,6 +4073,18 @@ def landscape_rows():
             k = None
         m.row("landscape::HabitatType::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize") if k is None else g.e("HabitatType", kinds[k])])
+
+    # The M4 exit's scenario: giving-up densities on the landscape of fear (C, perceived_risk's ln_1p; inputs the
+    # predator density, the cover, the distance to refuge and the hunger; outputs the risk, the giving-up density and
+    # the foraging efficiency).
+    fm4 = ForagingModel(T32)
+    for pd in (0.2, 1.0, 3.0):
+        for cv in ("0.0", "0.25", "0.5", "0.75", "1.0"):
+            for dist in (0.0, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0):
+                for hunger in (0.0, 1.0):
+                    ins = [R(pd), L(cv), R(dist), R(hunger)]
+                    m.row("landscape::scenario::fear", "C", [tok(x) for x in ins],
+                          [tok(x) for x in fear_scenario(fm4, lm, *ins)])
     return m
 
 
@@ -4386,6 +4421,13 @@ def coevolution_rows():
             if None not in (pred, prey, k):
                 out = mt_toks((rclamp(pred, 0.0, 1.0), rclamp(prey, 0.0, 1.0), k))
         m.row("coevolution::TraitMatchup::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
+
+    # The M4 exit's scenario: Holling's type II at half-saturation, saturation and low density (B; inputs the attack
+    # rate and handling time; outputs n½ = 1/(a·h), f(n½)·h, f(1000·n½)·h and f(n½/1000)/(a·n½/1000)).
+    hol = [(R(a), R(h)) for a in (0.1, 0.5, 1.0, 2.0, 10.0) for h in (0.05, 0.2, 1.0, 3.0)]
+    hol += [(R(rng.uniform(0.05, 5.0)), R(rng.uniform(0.01, 5.0))) for _ in range(10)]
+    for a, h in hol:
+        m.row("coevolution::scenario::holling", "B", [tok(a), tok(h)], [tok(x) for x in holling_scenario(cm, a, h)])
     return m
 
 
@@ -5054,6 +5096,16 @@ def quorum_time(sw, total, start, a, b, th, limit=1000):
 #   mass-specific rate and heart_rate_bpm × estimated_lifespan_years across body sizes.
 # - Zahavi's handicap (Zahavi 1975; Grafen 1990): a male of condition c shows the display k/100 that maximises w ×
 #   attractiveness − display_cost; costlier for a male in poor condition, the display rises with condition.
+# Part 2, the foraging group:
+# - Optimal diet (MacArthur & Pianka 1966; Charnov 1976's prey model): prey types ranked by profitability (stable),
+#   each added while should_pursue finds it more profitable than the diet's rate so far, Σλe / (1 + Σλh).
+# - The marginal value theorem (Charnov 1976): a patch whose intake decays by d a tick; the forager leaves at the first
+#   tick at which should_leave_patch finds the marginal rate no better than the average including travel, G/(τ + t).
+# - Giving-up densities (Brown 1988) on the landscape of fear (Laundré, Hernández & Altendorf 2001): at each place,
+#   perceived_risk, then giving_up_density at that risk (a metabolic cost of 0.1, a quality of 10) and
+#   fear_foraging_efficiency at a hunger.
+# - Holling's type II (1959): functional_response_type2 at the half-saturation density 1/(a·h), a thousand times it
+#   and a thousandth of it, against the ceiling 1/h and the linear a·n.
 
 
 def hd_tick(gm, p, v, c, dt):
@@ -5119,6 +5171,58 @@ def handicap_scenario(mm, c, w):
         if best is None or net > best:
             best, bk = net, k
     return bk, best
+
+
+def diet_scenario(fm, types):
+    """(the number of prey types in the optimal diet, its rate) for types [(e, h, λ)]."""
+    R, L = fm.R, fm.L
+    prof = [fm.profitability(e, h) for e, h, _ in types]
+    order = []
+    for i in range(len(types)):
+        j = len(order)
+        while j > 0 and prof[order[j - 1]] < prof[i]:
+            j -= 1
+        order.insert(j, i)
+    num, den, rate, k = 0.0, L("1.0"), 0.0, 0
+    for i in order:
+        e, h, lam = types[i]
+        if not fm.pursue(e, h, rate):
+            break
+        num = R(num + R(lam * e))
+        den = R(den + R(lam * h))
+        rate = R(num / den)
+        k += 1
+    return k, rate
+
+
+def mvt_scenario(fm, r0, d, tau, limit=100000):
+    """(the tick the forager leaves the patch, the average rate then), or (-1, 0)."""
+    R, L = fm.R, fm.L
+    keep = R(L("1.0") - d)
+    r, g = r0, 0.0
+    for t in range(1, limit + 1):
+        g = R(g + r)
+        r = R(r * keep)
+        avg = R(g / R(tau + R(float(t))))
+        if fm.leave(r, avg):
+            return t, avg
+    return -1, 0.0
+
+
+def fear_scenario(fm, lm, pd, cover, dist, hunger):
+    """[the perceived risk, the giving-up density there, the foraging efficiency]."""
+    L = fm.L
+    risk = lm.risk(pd, cover, dist)
+    return [risk, fm.gud(risk, L("0.1"), L("10.0")), lm.efficiency(risk, hunger)]
+
+
+def holling_scenario(cm, a, h):
+    """[n½ = 1/(a·h), f(n½)·h, f(1000·n½)·h, f(n½/1000) / (a·n½/1000)]."""
+    R, L = cm.R, cm.L
+    nh = R(L("1.0") / R(a * h))
+    lo = R(nh / L("1000.0"))
+    return [nh, R(cm.holling(nh, a, h) * h), R(cm.holling(R(nh * L("1000.0")), a, h) * h),
+            R(cm.holling(lo, a, h) / R(a * lo))]
 
 
 # ── bhava's call shapes (the M2 exit) ──
