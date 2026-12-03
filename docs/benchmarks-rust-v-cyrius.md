@@ -240,3 +240,19 @@ the box's load; the other rows held.
 clamps, three multiplications, the saturation and the conversion of the group size, each a call Rust inlines, and the
 call to the rule. Marking the rule `#inline` left both rows where they were (6–7 and 26–27 ns over three rounds), so it
 stays a call.
+
+## M3 part 4: pack (2026-12-03)
+
+1.2.0's criterion group `pack`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 6 (`math/expf` at 27–28 ns and memory's `reinforce` at 22–24 ns in the same rounds, at
+their record).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `pack/hunt_success_probability` (8, 1.5) | 5 ns | 52–57 ns |
+| `pack/food_share` (0.8, 10) | 1 ns | 15–17 ns |
+| `pack/food_share_10000` (0.8, 10,000) | 1 ns | 15–16 ns |
+
+**Findings.** `hunt_success_probability` is one correctly rounded `expf` (27–28 ns) and the clamp, max, saturation
+and conversion calls Rust inlines. `food_share` is constant time in the port as in 1.2.0: 10 and 10,000 members cost
+the same, five operations and the saturation and conversion behind a call.

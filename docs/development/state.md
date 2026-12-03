@@ -31,8 +31,27 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 part 1: social (HierarchyPosition, the contests and cohesion), bhava's `dominance_from_rank` | done 2026-12-03 |
 | M3 part 2: contagion (EmotionalState, Susceptibility, `aggregate_pressure`), bhava's contagion and cohesion shapes | done 2026-12-03 |
 | M3 part 3: kin (Relatedness, Hamilton's rule, inclusive fitness, alarm calls) | done 2026-12-03 |
-| M3 part 4: pack (HuntPhase, hunt success, `food_share`) | next |
+| M3 part 4: pack (HuntPhase, hunt success, `food_share`) | done 2026-12-03 |
+| M3 part 5: swarm (SwarmBehavior, Pheromone, path selection, quorum) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M3 part 4, 2026-12-03** (port-parity.md §17):
+- **`src/pack.cyr`** (the f32 tier) and **`src/pack_shared.cyr`** (HuntPhase, its codec and Debug):
+  `hunt_success_probability` (`1 − expf(−0.3·n)` over the difficulty floored by Rust's max plus 0.01, capped at
+  0.95) and `food_share` (1.2.0's closed form), in pack.rs's order. Both pack sizes are i64s saturated into u32's
+  range (ADR 002 row 7). No D11 change.
+- **Rows:** `pack` has 2,600, all at 0 ulp: `hunt_success_probability` 596 (C, against MPFR's `expf`), `food_share`
+  1,970 (B: every pack of 1 to 500 at the test's three ranks, sizes to u32's maximum and past it), HuntPhase's codec
+  and Debug. The corpus is 131,489 rows on four targets.
+- **Tests:** `tests/pack.tcyr`, 44 assertions: pack.rs's eight tests and three doc tests (the closed form within 1e-4
+  of the series, summed from −0.0, for every pack of 1 to 500), the hunt's edges (no pack, the exact cap, a NaN or
+  infinite difficulty, saturated sizes), a whole pack's shares summing to 1, and the codec; its f64 twin passes.
+  `tests/integration.tcyr` gains `alpha_predator_hunts_successfully`. The fuzz harness reads every input as a
+  HuntPhase and runs both functions on its bits.
+- **Bookkeeping:** pack has 12 of 12 items; the ledger has 141 of 363 tests ported.
+- **Bench** (load 6): `hunt_success_probability` 52–57 ns (Rust 5), `food_share` 15–17 ns and `food_share_10000`
+  15–16 ns (Rust 1 and 1: constant time in both).
+- **Gates:** `scripts/gates.sh` exits 0 in 401 s; coverage 211 of 214 functions (98%).
 
 **M3 part 3, 2026-12-03** (port-parity.md §16):
 - **`src/kin.cyr`** (the f32 tier) and **`src/kin_shared.cyr`**: `hamiltons_rule`, `inclusive_fitness` and
@@ -430,6 +449,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M3 part 4: `pack` (HuntPhase, `hunt_success_probability` with its `expf` sigmoid, the closed-form `food_share`).
-Then swarm, territory and signals, each with bhava's shapes over its types where bhava has one (territory, signals),
+M3 part 5: `swarm` (SwarmBehavior, Pheromone with `evaporate` and `is_detectable`, PheromoneType,
+`path_selection_probability` over a `&[f32]` with its sum, `quorum_reached` over two u32s). Then territory and signals, each with bhava's shapes over its types where bhava has one (territory, signals),
 and the M3 exit: the reference scenarios (Hamilton's rule, emotional contagion after Hatfield, quorum sensing).

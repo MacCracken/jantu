@@ -902,3 +902,32 @@ clamp at 2, −1 and NaN, a negative indirect part, the alarm call with no group
 maximum, no risk and clamped inputs, and the unit struct's codec (`null`, a short buffer, whitespace, refusals). The
 fuzz harness reads every input as a Relatedness and runs the rule and the alarm call on its first 24 bytes (each 0 or
 1 for any bits and any group size).
+
+## 17. pack (M3 part 4, 2026-12-03)
+
+`src/pack.cyr`, the f32 tier, with `src/pack_shared.cyr` (HuntPhase, its codec and Debug). pack.rs has no `Default`
+or `new` literal, so no generated data file. Its f64 twin and suite are generated, and the suite passes.
+
+**Transcribed in pack.rs's order.** `hunt_success_probability` converts the pack size once (`as f32`), takes the size
+factor `1 − exp(−0.3 · n)` on the correctly rounded `expf` (1.2.0's `−0.3` is the negated literal 0.3), divides it by
+the difficulty floored at 0 with Rust's max (which drops a NaN, so a NaN difficulty reads as 0) plus 0.01, and clamps
+to [0, 0.95]. `food_share` is 0 for an empty pack, else `(rank + 0.1) / ((n − 1)·0.5 + 0.1·n)`, 1.2.0's closed form of
+the series `Σ (i/n + 0.1)`. Both pack sizes, u32s in 1.2.0, are i64s saturated into u32's range (ADR 002 row 7): −1
+is an empty pack and 2⁴⁰ counts as 4,294,967,295.
+
+| Rows (`tests/golden/pack.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `hunt_success_probability`: 18 pack sizes (0 to 10,000, 2²⁴ and 2²⁴ + 1, u32's maximum, −1, 2³², 2⁴⁰) × 16 difficulties (NaN, ±inf, −1, −0.01, ±0, the smallest subnormal, 0.01 to 10³⁰), 300 drawn, the tests' | C | 596 |
+| `food_share`: 15 ranks (NaN, ±inf, −1, −0.1, ±0, the smallest subnormal, 0.1 to 2) × the 18 sizes; every pack of 1 to 500 at ranks 0, 0.3 and 1 (the Rust test's grid); 200 drawn sizes to 100,000 | B | 1,970 |
+| HuntPhase's codec and Debug | A | 6 + 22 + 6 |
+
+Every row passes at 0 ulp on the four targets, the exponential's against MPFR. No D11 change.
+
+**Tests.** `tests/pack.tcyr` has 44 assertions: pack.rs's eight tests and three doc tests as written. The series test
+sums `i/n + 0.1` from −0.0 as Rust's `Sum` does and finds the closed form within 1e-4 relative for every pack of 1 to
+500 at the three ranks, in both tiers. Beside them: no pack and a negative one have no chance, the cap is exactly
+0.95, a NaN difficulty reads as 0 and an infinite one gives 0, 2⁴⁰ counts as u32's maximum, one hunter's chance is
+`(1 − e^−0.3) / (2 + 0.01)` to the bit, the ten shares of a pack ranked 0 to 0.9 sum to 1 within 10⁻⁶, a lone hunter
+gets 10, and a NaN rank passes through. `tests/integration.tcyr` gains `alpha_predator_hunts_successfully`. The fuzz
+harness reads every input as a HuntPhase and runs both functions on its first 12 bytes: the chance stays in [0, 0.95]
+for any bits, and a share is 0 for an empty pack and NaN only from a NaN rank.

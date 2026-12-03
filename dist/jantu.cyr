@@ -8707,3 +8707,92 @@ fn jnt_should_alarm_call(relatedness: f32, group_size, survival_reduction: f32, 
     var total_benefit: f32 = benefit_per_member * members;
     return jnt_hamiltons_rule(relatedness, total_benefit, cost);
 }
+
+# --- pack_shared.cyr ---
+
+# pack_shared.cyr — pack.rs's precision-free part, shared by both tiers (ADR 005, as built): HuntPhase, with its JSON
+# codec and Debug. src/pack.cyr (the f32 tier) and its generated f64 twin both use it; scripts/gen_f64.py never
+# transforms this file and keeps its names, so `[lib.dual]` defines them once.
+
+# A pack hunt's coordination phase. Rust: `HuntPhase`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntHuntPhase {
+    JNT_HUNT_PHASE_SEARCHING = 0;
+    JNT_HUNT_PHASE_STALKING = 1;
+    JNT_HUNT_PHASE_CHASING = 2;
+    JNT_HUNT_PHASE_ENCIRCLING = 3;
+    JNT_HUNT_PHASE_ATTACK = 4;
+    JNT_HUNT_PHASE_FEEDING = 5;
+}
+
+# The number of HuntPhase variants: every value is in 0 .. JNT_HUNT_PHASE_COUNT - 1.
+const JNT_HUNT_PHASE_COUNT = 6;
+
+# HuntPhase's variants in declaration order, as serde and Debug name them.
+var _JNT_HUNT_PHASE_NAMES = "Searching\0Stalking\0Chasing\0Encircling\0Attack\0Feeding\0";
+
+# Appends the hunt phase k as serde_json writes it: its name in quotes (`"Stalking"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&p)`.
+fn jnt_hunt_phase_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_HUNT_PHASE_NAMES, JNT_HUNT_PHASE_COUNT, k);
+}
+
+# Reads a HuntPhase document, the n bytes at text (`"Attack"`, or serde's map form `{"Attack":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<HuntPhase>(text)`.
+fn jnt_hunt_phase_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_HUNT_PHASE_NAMES, JNT_HUNT_PHASE_COUNT);
+}
+
+# Appends the hunt phase k as Rust's derived Debug writes it: its name (`Stalking`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_hunt_phase_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_HUNT_PHASE_NAMES, JNT_HUNT_PHASE_COUNT, k);
+}
+
+# --- pack.cyr ---
+
+# pack.cyr — pack hunting and food sharing (Rust 1.2.0's `pack.rs`), the f32 tier. scripts/gen_f64.py writes its f64
+# twin, src/f64/pack.cyr; HuntPhase is shared (src/pack_shared.cyr).
+#
+# Both functions are transcribed in pack.rs's operation order. A pack size, a u32 in 1.2.0, is an i64 saturated into
+# u32's range (ADR 002 row 7) and converts once (`as f32`). hunt_success_probability takes the correctly rounded
+# `expf`; food_share is 1.2.0's closed form of the rank-weighted series, constant time at any pack size. No change from
+# 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/pack.tsv pins it.
+
+# A pack's chance of a successful hunt, 0 to 0.95: the size factor 1 − e^(−0.3·n), saturating with the pack size n,
+# over the prey's difficulty (floored at 0 by Rust's max, which drops a NaN) plus 0.01, clamped to [0, 0.95]. A
+# pack_size outside u32's range saturates into it. Returns the bits. Rust: `hunt_success_probability`.
+#must_use
+fn jnt_hunt_success_probability(pack_size, prey_difficulty: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var n: f32 = _jnt_of_int(_jnt_sat_u32(pack_size));
+    var rate: f32 = f32_from(0.3);
+    var neg_rate: f32 = -rate;
+    var k: f32 = neg_rate * n;
+    var e: f32 = _jnt_cr_expf(k);
+    var size_factor: f32 = f32_from(1.0) - e;
+    var d: f32 = _jnt_max(prey_difficulty, zero);
+    var den: f32 = d + f32_from(0.01);
+    var q: f32 = size_factor / den;
+    var r: f32 = _jnt_clamp(q, zero, f32_from(0.95));
+    return r;
+}
+
+# A pack member's share of a kill by rank: (rank + 0.1) over the pack's total weight (n − 1)·0.5 + 0.1·n, the closed
+# form of Σ (i/n + 0.1) over the n members; 0 for an empty pack. A pack_size outside u32's range saturates into it (a
+# negative one is empty). Returns the bits. Rust: `food_share`.
+#must_use
+fn jnt_food_share(rank: f32, pack_size): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var size = _jnt_sat_u32(pack_size);
+    if (size == 0) { return zero; }
+    var n: f32 = _jnt_of_int(size);
+    var below: f32 = n - f32_from(1.0);
+    var half_span: f32 = below * f32_from(0.5);
+    var tenth: f32 = f32_from(0.1);
+    var base: f32 = tenth * n;
+    var total_weight: f32 = half_span + base;
+    var weight: f32 = rank + tenth;
+    var r: f32 = weight / total_weight;
+    return r;
+}

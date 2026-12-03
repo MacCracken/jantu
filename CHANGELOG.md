@@ -129,6 +129,13 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   coefficients are M0's generated constants. The alarm call's group size is an i64 saturated into u32's range (ADR 002
   row 7). Its 3,713 rows pass at 0 ulp. `tests/kin.tcyr` holds kin.rs's 9 tests and 4 doc tests (44 assertions), and
   its f64 twin passes.
+- **pack** (M3 part 4, `src/pack.cyr` with `src/pack_shared.cyr`; port-parity.md §17): HuntPhase,
+  `hunt_success_probability` (its size factor on the correctly rounded `expf`, the difficulty floored by Rust's
+  NaN-dropping max, capped at 0.95) and `food_share` (1.2.0's closed form, constant time at any pack size), in
+  pack.rs's order. Both pack sizes are i64s saturated into u32's range (ADR 002 row 7). Its 2,600 rows pass at 0 ulp,
+  the exponential's among them. `tests/pack.tcyr` holds pack.rs's 8 tests and 3 doc tests (44 assertions: the closed
+  form against the series for every pack of 1 to 500), and its f64 twin passes. `tests/integration.tcyr` gains
+  `alpha_predator_hunts_successfully`.
 - **Slices**: `_jnt_at` / `_jnt64_at` read element i of a `&[f32]` / `&[f64]` and `_jnt_put` / `_jnt64_put` set one
   (`src/mathx.cyr`). A tier module reads a slice only through `_jnt_at`, which `gen_f64.py` renames, as no 32-bit load
   may appear in one; a caller builds the slice in a `var a: f32[N]`, which the transform makes `f64[N]`.
@@ -144,8 +151,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
-  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `kin`, 3,713; `bhava`,
-  1,569. The corpus is 128,889 rows, all ok on four targets.
+  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 4,804; `kin`, 3,713; `pack`,
+  2,600; `bhava`, 1,569. The corpus is 131,489 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

@@ -2,8 +2,9 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # Each test crosses modules. scripts/rust_test_ledger.py dates each one by the latest module it uses: M2 brings
-# `fearful_fast_creature_flees` (instinct and survival), M3 part 1 `social_dynamics` (social); the rest join at M3's
-# later parts and M4. (Comments here name no precision: the f64 transform rewrites the word in comments too.)
+# `fearful_fast_creature_flees` (instinct and survival), M3 part 1 `social_dynamics` (social), M3 part 4
+# `alpha_predator_hunts_successfully` (survival and pack); the rest join at M3's later parts and M4. (Comments here name
+# no precision: the f64 transform rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -22,6 +23,8 @@ include "src/survival_shared.cyr"
 include "src/survival.cyr"
 include "src/social_shared.cyr"
 include "src/social.cyr"
+include "src/pack_shared.cyr"
+include "src/pack.cyr"
 
 # A creature with a high fear drive selects fear as its dominant instinct, and flees when it has the speed.
 # rust tests/integration.rs: fearful_fast_creature_flees
@@ -78,10 +81,25 @@ fn social_dynamics() {
     return 0;
 }
 
+# An alpha predator fights a threat, its pack of 8 hunts well against moderate prey, and it eats most.
+# rust tests/integration.rs: alpha_predator_hunts_successfully
+fn alpha_predator_hunts_successfully() {
+    test_group("integration: alpha_predator_hunts_successfully");
+    var response = jnt_select_threat_response(f32_from(0.9), f32_from(0.5), f32_from(1.5), f32_from(0.9));
+    assert_eq(response, JNT_THREAT_RESPONSE_FIGHT, "the alpha fights threats");
+    var success: f32 = jnt_hunt_success_probability(8, f32_from(1.0));
+    assert(success > f32_from(0.5), "pack of 8 should have >50% success");
+    var alpha_share: f32 = jnt_food_share(f32_from(0.9), 8);
+    var omega_share: f32 = jnt_food_share(f32_from(0.1), 8);
+    assert(alpha_share > omega_share, "alpha_share > omega_share");
+    return 0;
+}
+
 # Runs every ported test; returns the number of failed assertions.
 fn main() {
     alloc_init();
     fearful_fast_creature_flees();
+    alpha_predator_hunts_successfully();
     social_dynamics();
     return assert_summary();
 }

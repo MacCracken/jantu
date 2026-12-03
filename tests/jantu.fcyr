@@ -6,8 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 and
-# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin), with a round
-# trip on what they take. The soorat builders' float inputs join at M6.
+# M3: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack), with a
+# round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -40,6 +40,8 @@ include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
 include "src/kin_shared.cyr"
 include "src/kin.cyr"
+include "src/pack_shared.cyr"
+include "src/pack.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -333,6 +335,7 @@ fn fuzz_modules(data, len) {
     fuzz_social(data, len);
     fuzz_contagion(data, len);
     fuzz_kin(data, len);
+    fuzz_pack(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -632,6 +635,28 @@ fn fuzz_kin(data, len) {
     return 0;
 }
 
+# The input as a HuntPhase; then the hunt on its first 12 bytes (a pack size and a difficulty: in [0, 0.95] for any
+# bits, NaN included) and food_share (0 for an empty pack, else a NaN only from a NaN rank).
+fn fuzz_pack(data, len) {
+    var tk, vk = jnt_hunt_phase_from_json(data, len);
+    if (is_err_result(tk) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vk < 0 || vk >= JNT_HUNT_PHASE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 12) {
+        var n = load64(data);
+        var d: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var p: f32 = jnt_hunt_success_probability(n, d);
+        var ok = 0;
+        if (p >= f32_from(0.0) && p <= f32_from(0.95)) { ok = 1; }
+        if (ok == 0) { _fz_bad = _fz_bad + 1; }
+        var s: f32 = jnt_food_share(d, n);
+        if (_jnt_sat_u32(n) == 0 && s != f32_from(0.0)) { _fz_bad = _fz_bad + 1; }
+        if (_jnt_is_nan(s) == 1 && _jnt_is_nan(d) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -640,7 +665,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 54;
+    var nseeds = 55;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -696,6 +721,7 @@ fn main() {
     store64(seeds + 408, "[1.5,-0.5,1e39]");
     store64(seeds + 416, "{\"Excitement\":null}");
     store64(seeds + 424, " null ");
+    store64(seeds + 432, "{\"Encircling\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

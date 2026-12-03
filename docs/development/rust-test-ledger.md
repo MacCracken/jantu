@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 129 ported; 53 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 141 ported; 41 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -30,15 +30,15 @@
 | `src/mating.rs` | 12 | 6 | 0 | 0 | 0 | 18 (M4) |
 | `src/memory.rs` | 14 | 5 | 19 | 0 | 0 | — |
 | `src/migration.rs` | 15 | 6 | 0 | 0 | 0 | 21 (M5) |
-| `src/pack.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
+| `src/pack.rs` | 8 | 3 | 11 | 0 | 0 | — |
 | `src/signals.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M3) |
 | `src/social.rs` | 8 | 3 | 11 | 0 | 0 | — |
 | `src/stress.rs` | 12 | 4 | 16 | 0 | 0 | — |
 | `src/survival.rs` | 6 | 3 | 9 | 0 | 0 | — |
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
-| `tests/integration.rs` | 6 | 0 | 2 | 0 | 0 | 3 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **129** | **0** | **0** | |
+| `tests/integration.rs` | 6 | 0 | 3 | 0 | 0 | 2 (M3), 1 (M4) |
+| **Total** | **258** | **105** | **141** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -135,6 +135,17 @@
 | `src/memory.rs` `social_recognition_zero_encounters` | `tests/memory.tcyr` `social_recognition_zero_encounters` |
 | `src/memory.rs` `spatial_reliability_depends_on_stability` | `tests/memory.tcyr` `spatial_reliability_depends_on_stability` |
 | `src/memory.rs` `valence_classification` | `tests/memory.tcyr` `valence_classification` |
+| `src/pack.rs` `alpha_gets_more_food` | `tests/pack.tcyr` `alpha_gets_more_food` |
+| `src/pack.rs` `doc HuntPhase` | `tests/pack.tcyr` `doc_hunt_phase` |
+| `src/pack.rs` `doc food_share` | `tests/pack.tcyr` `doc_food_share` |
+| `src/pack.rs` `doc hunt_success_probability` | `tests/pack.tcyr` `doc_hunt_success_probability` |
+| `src/pack.rs` `food_share_closed_form_matches_series` | `tests/pack.tcyr` `food_share_closed_form_matches_series` |
+| `src/pack.rs` `food_share_huge_pack_is_constant_time_and_finite` | `tests/pack.tcyr` `food_share_huge_pack_is_constant_time_and_finite` |
+| `src/pack.rs` `harder_prey_lower_success` | `tests/pack.tcyr` `harder_prey_lower_success` |
+| `src/pack.rs` `larger_pack_better_success` | `tests/pack.tcyr` `larger_pack_better_success` |
+| `src/pack.rs` `negative_difficulty_does_not_blow_up` | `tests/pack.tcyr` `negative_difficulty_does_not_blow_up` |
+| `src/pack.rs` `serde_roundtrip_hunt_phase` | `tests/pack.tcyr` `serde_roundtrip_hunt_phase` |
+| `src/pack.rs` `success_capped_at_95` | `tests/pack.tcyr` `success_capped_at_95` |
 | `src/social.rs` `aggression_can_overcome_rank` | `tests/social.tcyr` `aggression_can_overcome_rank` |
 | `src/social.rs` `alpha_is_dominant` | `tests/social.tcyr` `alpha_is_dominant` |
 | `src/social.rs` `contest_higher_wins` | `tests/social.tcyr` `contest_higher_wins` |
@@ -171,5 +182,6 @@
 | `src/survival.rs` `serde_roundtrip_threat_response` | `tests/survival.tcyr` `serde_roundtrip_threat_response` |
 | `src/survival.rs` `slow_small_freezes` | `tests/survival.tcyr` `slow_small_freezes` |
 | `src/survival.rs` `submissive_low_rank_fawns` | `tests/survival.tcyr` `submissive_low_rank_fawns` |
+| `tests/integration.rs` `alpha_predator_hunts_successfully` | `tests/integration.tcyr` `alpha_predator_hunts_successfully` |
 | `tests/integration.rs` `fearful_fast_creature_flees` | `tests/integration.tcyr` `fearful_fast_creature_flees` |
 | `tests/integration.rs` `social_dynamics` | `tests/integration.tcyr` `social_dynamics` |

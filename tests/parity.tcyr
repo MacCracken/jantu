@@ -50,6 +50,8 @@
 #   and the codecs and Debug of EmotionalState and Susceptibility (its reader clamping, ADR 002 row 11);
 # - `kin` rows (M3 part 3): src/kin.cyr, the f32 tier: Hamilton's rule, inclusive fitness and the alarm call (its group
 #   size an `i:` token, saturated into u32's range), and Relatedness's codec and Debug (src/kin_shared.cyr);
+# - `pack` rows (M3 part 4): src/pack.cyr, the f32 tier: hunt_success_probability (class C, its `expf` at 0 ulp) and
+#   food_share (the pack size an `i:` token, saturated into u32's range), and HuntPhase's codec and Debug;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -86,6 +88,8 @@ include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
 include "src/kin_shared.cyr"
 include "src/kin.cyr"
+include "src/pack_shared.cyr"
+include "src/pack.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -1476,6 +1480,24 @@ fn _par_kin(fp, fl): i64 {
     return 0;
 }
 
+# ── pack rows ───────────────────────────────────────────────────────────────────────
+
+# One `pack` row (src/pack.cyr and src/pack_shared.cyr).
+fn _par_pack(fp, fl): i64 {
+    if (_par_eq(fp, fl, "pack::hunt_success_probability") == 1) {
+        var d: f32 = _par_in(1);
+        _par_got_g(jnt_hunt_success_probability(_par_in(0), d));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "pack::food_share") == 1) {
+        var r: f32 = _par_in(0);
+        _par_got_g(jnt_food_share(r, _par_in(1)));
+        return 1;
+    }
+    return _par_unit_enum(fp, fl, "pack::HuntPhase::", "HuntPhase.", _JNT_HUNT_PHASE_NAMES, JNT_HUNT_PHASE_COUNT,
+      &jnt_hunt_phase_to_json, &jnt_hunt_phase_debug, &jnt_hunt_phase_from_json);
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -1676,6 +1698,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "social") == 1) { return _par_social(fp, fl); }
     if (_par_eq(mp, ml, "contagion") == 1) { return _par_contagion(fp, fl); }
     if (_par_eq(mp, ml, "kin") == 1) { return _par_kin(fp, fl); }
+    if (_par_eq(mp, ml, "pack") == 1) { return _par_pack(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -1760,6 +1783,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "habituation::StimulusResponse::decay") == 1) { return 0; }
     if (_par_eq(fp, fl, "memory::MemoryTrace::forget") == 1) { return 0; }
     if (_par_eq(fp, fl, "memory::social_recognition") == 1) { return 0; }
+    if (_par_eq(fp, fl, "pack::hunt_success_probability") == 1) { return 0; }
     return 0 - 1;
 }
 

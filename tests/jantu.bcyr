@@ -40,6 +40,8 @@ include "src/contagion_shared.cyr"
 include "src/contagion.cyr"
 include "src/kin_shared.cyr"
 include "src/kin.cyr"
+include "src/pack_shared.cyr"
+include "src/pack.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -546,6 +548,59 @@ fn bench_kin(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `pack` (rust-old/benches/benchmarks.rs `bench_pack`), the same bodies:
+# hunt_success_probability(8, 1.5); food_share(0.8, 10); food_share(0.8, 10,000). A million calls each, in batches of
+# 1,000. Returns 0.
+fn bench_pack(): i64 {
+    var d: f32 = f32_from(1.5);
+    var acc: f32 = f32_from(0.0);
+    var h = bench_new("pack/hunt_success_probability");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(h);
+        var i = 0;
+        while (i < 1000) {
+            var p: f32 = jnt_hunt_success_probability(8, d);
+            acc = acc + p;
+            i = i + 1;
+        }
+        bench_batch_stop(h, 1000);
+        k = k + 1;
+    }
+    bench_report(h);
+    var rank: f32 = f32_from(0.8);
+    var f = bench_new("pack/food_share");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(f);
+        var j = 0;
+        while (j < 1000) {
+            var s: f32 = jnt_food_share(rank, 10);
+            acc = acc + s;
+            j = j + 1;
+        }
+        bench_batch_stop(f, 1000);
+        k = k + 1;
+    }
+    bench_report(f);
+    var g = bench_new("pack/food_share_10000");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(g);
+        var m = 0;
+        while (m < 1000) {
+            var t: f32 = jnt_food_share(rank, 10000);
+            acc = acc + t;
+            m = m + 1;
+        }
+        bench_batch_stop(g, 1000);
+        k = k + 1;
+    }
+    bench_report(g);
+    if (acc < f32_from(0.0)) { println("bench: a pack answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -738,6 +793,7 @@ fn main(): i64 {
     bench_social();
     bench_contagion();
     bench_kin();
+    bench_pack();
     return 0;
 }
 

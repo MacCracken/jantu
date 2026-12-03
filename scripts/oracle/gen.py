@@ -3053,6 +3053,96 @@ def kin_rows():
     return m
 
 
+# ── pack (M3 part 4) ──
+#
+# pack.rs read as text: hunt_success_probability's size factor is `1 − exp(−0.3 · n)` (the literal −0.3 is a negated
+# 0.3; exp correctly rounded, MPFR), divided by the difficulty floored at 0 with Rust's NaN-dropping max plus 0.01, and
+# clamped to [0, 0.95]; food_share is 1.2.0's closed form `(rank + 0.1) / ((n − 1)·0.5 + 0.1·n)`, 0 for an empty
+# pack. Both pack sizes are u32s held in an i64, saturated into u32's range (ADR 002 row 7), and convert once (`as
+# f32`). No D11 change.
+
+HUNT_PHASES = ["Searching", "Stalking", "Chasing", "Encircling", "Attack", "Feeding"]
+
+
+class PackModel:
+    """pack.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def hunt(self, n, d):
+        R, L = self.R, self.L
+        nf = R(float(sat_u32(n)))
+        size_factor = R(L("1.0") - self.t.exp(R(-L("0.3") * nf)))
+        den = R(rmax(d, 0.0) + L("0.01"))
+        return rclamp(R(size_factor / den), 0.0, L("0.95"))
+
+    def share(self, rank, n):
+        R, L = self.R, self.L
+        n = sat_u32(n)
+        if n == 0:
+            return 0.0
+        nf = R(float(n))
+        total_weight = R(R(R(nf - L("1.0")) * L("0.5")) + R(L("0.1") * nf))
+        return R(R(rank + L("0.1")) / total_weight)
+
+
+def pack_rows():
+    """pack.rs (M3 part 4), the f32 tier: hunt_success_probability (C, exp) over pack sizes 0 to u32's maximum and past
+    it (saturated) and difficulties at their edges (NaN, ±inf, negative, ±0, the smallest subnormal), and draws;
+    food_share (B) over ranks at their edges and the same sizes, every size 1 to 500 at the test's three ranks, and
+    draws; HuntPhase's serde codec and Debug (A)."""
+    m = g.Module("pack")
+    rng = Rng(0x7061636B)  # "pack"
+    pm = PackModel(T32)
+    tok, R, L = T32.tok, pm.R, pm.L
+    phases = enum_variants("pack", "HuntPhase")
+    if phases != HUNT_PHASES:
+        raise SystemExit(f"gen: HuntPhase's variants changed: {phases}")
+
+    sizes = [0, 1, 2, 3, 5, 8, 10, 20, 50, 100, 1000, 10000, 1 << 24, (1 << 24) + 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    diffs = [R(x) for x in (NAN, -INF, -1.0, -0.01, -0.0, 0.0, F32_SUB, 0.01, 0.1, 0.5, 1.0, 1.5, 2.0, 10.0, 1e30, INF)]
+    for n in sizes:
+        for d in diffs:
+            m.row("pack::hunt_success_probability", "C", [g.i(n), tok(d)], [tok(pm.hunt(n, d))])
+    for _ in range(300):
+        n, d = rng.int(0, 40), R(rng.uniform(0.0, 3.0))
+        m.row("pack::hunt_success_probability", "C", [g.i(n), tok(d)], [tok(pm.hunt(n, d))])
+    for n, d in ((2, 1.0), (8, 1.0), (100, 0.1), (5, 0.5), (5, 2.0), (5, -0.01), (5, 0.0), (8, 1.5)):
+        m.row("pack::hunt_success_probability", "C", [g.i(n), tok(R(d))], [tok(pm.hunt(n, R(d)))])
+
+    ranks = [R(x) for x in (NAN, -INF, -1.0, -0.1, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.5, 0.8, 0.9, 1.0, 2.0, INF)]
+    for r in ranks:
+        for n in sizes:
+            m.row("pack::food_share", "B", [tok(r), g.i(n)], [tok(pm.share(r, n))])
+    for n in range(1, 501):
+        for r in (0.0, L("0.3"), 1.0):
+            m.row("pack::food_share", "B", [tok(r), g.i(n)], [tok(pm.share(r, n))])
+    for _ in range(200):
+        r, n = R(rng.unit()), rng.int(1, 100000)
+        m.row("pack::food_share", "B", [tok(r), g.i(n)], [tok(pm.share(r, n))])
+
+    for n in phases:
+        m.row("pack::HuntPhase::to_json", "A", [g.e("HuntPhase", n)], [g.s(f'"{n}"')])
+        m.row("pack::HuntPhase::debug", "A", [g.e("HuntPhase", n)], [g.s(n)])
+    docs = [f'"{n}"'.encode() for n in phases] + [f'{{"{n}":null}}'.encode() for n in phases]
+    docs += [b'"stalking"', b'"STALKING"', b"1", b'{"Attack":0}', b'{"Attack":null,"Feeding":null}', b"null",
+             b'["Chasing"]', b' "Encircling" ', b'"Resting"', b'""']
+    for doc in docs:
+        try:
+            k = serde_unit(json_value(doc), phases)
+        except JsonRefused:
+            k = None
+        m.row("pack::HuntPhase::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else g.e("HuntPhase", phases[k])])
+    return m
+
+
 # ── bhava's call shapes (the M2 exit) ──
 #
 # bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
@@ -3295,7 +3385,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
            ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
-           ("kin", kin_rows), ("bhava", bhava_rows)]
+           ("kin", kin_rows), ("pack", pack_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

@@ -62,4 +62,6 @@ modules = [
     "src/contagion.cyr",
     "src/kin_shared.cyr",
     "src/kin.cyr",
+    "src/pack_shared.cyr",
+    "src/pack.cyr",
 ]
