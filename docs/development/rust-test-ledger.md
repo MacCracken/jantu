@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 45 ported; 44 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 55 ported; 34 at M2, 93 at M3, 114 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -34,11 +34,11 @@
 | `src/signals.rs` | 13 | 7 | 0 | 0 | 0 | 20 (M3) |
 | `src/social.rs` | 8 | 3 | 0 | 0 | 0 | 11 (M3) |
 | `src/stress.rs` | 12 | 4 | 16 | 0 | 0 | — |
-| `src/survival.rs` | 6 | 3 | 0 | 0 | 0 | 9 (M2) |
+| `src/survival.rs` | 6 | 3 | 9 | 0 | 0 | — |
 | `src/swarm.rs` | 7 | 5 | 0 | 0 | 0 | 12 (M3) |
 | `src/territory.rs` | 5 | 2 | 0 | 0 | 0 | 7 (M3) |
-| `tests/integration.rs` | 6 | 0 | 0 | 0 | 0 | 1 (M2), 4 (M3), 1 (M4) |
-| **Total** | **258** | **105** | **45** | **0** | **0** | |
+| `tests/integration.rs` | 6 | 0 | 1 | 0 | 0 | 4 (M3), 1 (M4) |
+| **Total** | **258** | **105** | **55** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -89,3 +89,13 @@
 | `src/stress.rs` `serde_roundtrip_stress_state` | `tests/stress.tcyr` `serde_roundtrip_stress_state` |
 | `src/stress.rs` `serde_roundtrip_stressor_type` | `tests/stress.tcyr` `serde_roundtrip_stressor_type` |
 | `src/stress.rs` `stressor_raises_acute` | `tests/stress.tcyr` `stressor_raises_acute` |
+| `src/survival.rs` `aggressive_large_creature_fights` | `tests/survival.tcyr` `aggressive_large_creature_fights` |
+| `src/survival.rs` `doc SurvivalState` | `tests/survival.tcyr` `doc_survival_state` |
+| `src/survival.rs` `doc ThreatResponse` | `tests/survival.tcyr` `doc_threat_response` |
+| `src/survival.rs` `doc select_threat_response` | `tests/survival.tcyr` `doc_select_threat_response` |
+| `src/survival.rs` `fast_timid_creature_flees` | `tests/survival.tcyr` `fast_timid_creature_flees` |
+| `src/survival.rs` `serde_roundtrip_survival_state` | `tests/survival.tcyr` `serde_roundtrip_survival_state` |
+| `src/survival.rs` `serde_roundtrip_threat_response` | `tests/survival.tcyr` `serde_roundtrip_threat_response` |
+| `src/survival.rs` `slow_small_freezes` | `tests/survival.tcyr` `slow_small_freezes` |
+| `src/survival.rs` `submissive_low_rank_fawns` | `tests/survival.tcyr` `submissive_low_rank_fawns` |
+| `tests/integration.rs` `fearful_fast_creature_flees` | `tests/integration.tcyr` `fearful_fast_creature_flees` |

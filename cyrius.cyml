@@ -48,4 +48,6 @@ modules = [
     "src/instinct_data.cyr",
     "src/instinct_shared.cyr",
     "src/instinct.cyr",
+    "src/survival_shared.cyr",
+    "src/survival.cyr",
 ]

@@ -34,7 +34,8 @@
 # - `stress` rows (M2 part 1): src/stress.cyr, the f32 tier: every method one step at a time, its sessions (class T)
 #   replayed frame by frame from the row's state, and the serde codecs and Debug of StressState and StressorType;
 # - `instinct` rows (M2 part 2): src/instinct.cyr, the f32 tier: DriveLevel, PriorityWeights, Instinct and
-#   dominant_instinct (a slice built here), and their serde codecs and Debug.
+#   dominant_instinct (a slice built here), and their serde codecs and Debug;
+# - `survival` rows (M2 part 3): select_threat_response, and SurvivalState's and ThreatResponse's codecs and Debug.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -54,6 +55,8 @@ include "src/stress.cyr"
 include "src/instinct_data.cyr"
 include "src/instinct_shared.cyr"
 include "src/instinct.cyr"
+include "src/survival_shared.cyr"
+include "src/survival.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
 
@@ -747,9 +750,9 @@ fn _par_instinct(fp, fl): i64 {
         return _par_text(sb, jnt_instinct_type_debug(sb, _par_itype_in(0)));
     }
     if (_par_eq(fp, fl, "instinct::InstinctType::from_json") == 1
-        || _par_eq(fp, fl, "instinct::DriveLevel::from_json") == 1
-        || _par_eq(fp, fl, "instinct::PriorityWeights::from_json") == 1
-        || _par_eq(fp, fl, "instinct::Instinct::from_json") == 1) {
+      || _par_eq(fp, fl, "instinct::DriveLevel::from_json") == 1
+      || _par_eq(fp, fl, "instinct::PriorityWeights::from_json") == 1
+      || _par_eq(fp, fl, "instinct::Instinct::from_json") == 1) {
         np = _par_in_bytes(0, &lw);
         if (np == 0) { return 0 - 1; }
         var n = load64(&lw);
@@ -793,9 +796,9 @@ fn _par_instinct(fp, fl): i64 {
         return _par_debug_both(&jnt_priority_weights_debug, &w);
     }
     if (_par_eq(fp, fl, "instinct::Instinct::update_priority") == 1
-        || _par_eq(fp, fl, "instinct::Instinct::update_priority_with") == 1
-        || _par_eq(fp, fl, "instinct::Instinct::to_json") == 1
-        || _par_eq(fp, fl, "instinct::Instinct::debug") == 1) {
+      || _par_eq(fp, fl, "instinct::Instinct::update_priority_with") == 1
+      || _par_eq(fp, fl, "instinct::Instinct::to_json") == 1
+      || _par_eq(fp, fl, "instinct::Instinct::debug") == 1) {
         if (_par_instinct_in(&it, 0) != 1) { return 0 - 1; }
         if (_par_eq(fp, fl, "instinct::Instinct::update_priority") == 1) {
             jnt_instinct_update_priority(&it);
@@ -832,7 +835,7 @@ fn _par_instinct(fp, fl): i64 {
     if (_par_in_n < 2) { return 0; }
     var y: f32 = _par_in(1);
     if (_par_eq(fp, fl, "instinct::DriveLevel::increase") == 1
-        || _par_eq(fp, fl, "instinct::DriveLevel::decrease") == 1) {
+      || _par_eq(fp, fl, "instinct::DriveLevel::decrease") == 1) {
         if (_par_eq(fp, fl, "instinct::DriveLevel::increase") == 1) {
             jnt_drive_level_increase(&d, y);
         } else {
@@ -849,6 +852,60 @@ fn _par_instinct(fp, fl): i64 {
     return 0;
 }
 
+# ── survival rows ───────────────────────────────────────────────────────────────────
+
+# One unit enum's rows: `<prefix>to_json` and `<prefix>debug` (an `e:` input) and `<prefix>from_json` (a document),
+# through the enum's three functions; its `e:` tokens are `<tokpre><Variant>`. 1 handled, 0 not this enum's, -1 bad.
+fn _par_unit_enum(fp, fl, prefix, tokpre, names, count, to_json, debug, from_json): i64 {
+    var pn = strlen(prefix);
+    if (fl <= pn || memeq(fp, prefix, pn) == 0) { return 0; }
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp + pn, fl - pn, "to_json") == 1) {
+        return _par_text(sb, fncall2(to_json, sb, _par_variant_in(0, names, count)));
+    }
+    if (_par_eq(fp + pn, fl - pn, "debug") == 1) {
+        return _par_text(sb, fncall2(debug, sb, _par_variant_in(0, names, count)));
+    }
+    if (_par_eq(fp + pn, fl - pn, "from_json") == 1) {
+        var lw[8];
+        var np = _par_in_bytes(0, &lw);
+        if (np == 0) { return 0 - 1; }
+        var t, v = fncall2(from_json, np, load64(&lw));
+        if (is_err_result(t) == 1) {
+            _par_got_err(v);
+            return 1;
+        }
+        var name = _jnt_name_at(names, count, v);
+        if (name == 0) { return 0 - 1; }
+        _par_got_e(_par_variant_tok_of(tokpre, name));
+        return 1;
+    }
+    return 0;
+}
+
+# One `survival` row (src/survival.cyr and src/survival_shared.cyr).
+fn _par_survival(fp, fl): i64 {
+    if (_par_eq(fp, fl, "survival::select_threat_response") == 1) {
+        var a: f32 = _par_in(0);
+        var s: f32 = _par_in(1);
+        var r: f32 = _par_in(2);
+        var k: f32 = _par_in(3);
+        var resp = jnt_select_threat_response(a, s, r, k);
+        var name = _jnt_name_at(_JNT_THREAT_RESPONSE_NAMES, JNT_THREAT_RESPONSE_COUNT, resp);
+        if (name == 0) { return 0 - 1; }
+        _par_got_e(_par_variant_tok_of("ThreatResponse.", name));
+        return 1;
+    }
+    var h = _par_unit_enum(fp, fl, "survival::SurvivalState::", "SurvivalState.", _JNT_SURVIVAL_STATE_NAMES,
+      JNT_SURVIVAL_STATE_COUNT, &jnt_survival_state_to_json, &jnt_survival_state_debug, &jnt_survival_state_from_json);
+    if (h != 0) { return h; }
+    return _par_unit_enum(fp, fl, "survival::ThreatResponse::", "ThreatResponse.", _JNT_THREAT_RESPONSE_NAMES,
+      JNT_THREAT_RESPONSE_COUNT, &jnt_threat_response_to_json, &jnt_threat_response_debug,
+      &jnt_threat_response_from_json);
+}
+
 # ── the hooks tests/parity_core.cyr calls ───────────────────────────────────────────
 
 # Fills the got list for one row: 1 handled, 0 pending, -1 unusable.
@@ -863,6 +920,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "debug") == 1) { return _par_debug(fp, fl); }
     if (_par_eq(mp, ml, "stress") == 1) { return _par_stress(fp, fl); }
     if (_par_eq(mp, ml, "instinct") == 1) { return _par_instinct(fp, fl); }
+    if (_par_eq(mp, ml, "survival") == 1) { return _par_survival(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }

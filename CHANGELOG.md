@@ -73,6 +73,11 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   ranks a NaN priority lowest (D11, ADR 002 row 10). Each type has its serde codec and Debug. Its 1,319 rows pass at 0
   ulp. `tests/instinct.tcyr` holds instinct.rs's 12 tests and 8 doc tests, plus the Cyrius surface (78 assertions),
   and its f64 twin passes.
+- **survival** (M2 part 3, `src/survival.cyr` with `src/survival_shared.cyr`; port-parity.md §10):
+  `select_threat_response`, transcribed with `max_by`'s later-wins rule on ties and NaN, and SurvivalState and
+  ThreatResponse with their codecs and Debug. Its 4,781 rows pass, 74 of them tied at the top score.
+  `tests/survival.tcyr` holds survival.rs's 6 tests and 3 doc tests (41 assertions). `tests/integration.tcyr` starts
+  the integration suite with 1.2.0's `fearful_fast_creature_flees`.
 - **Generated constructor literals**: `gen.py` writes each module's `Default` and `new` literals as
   `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand).
   `_jnt_partial_cmp` / `_jnt64_partial_cmp` (Rust's `partial_cmp`) join `src/mathx.cyr`.
@@ -83,8 +88,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   `JantuError`'s codec, the float Debug writers and the stress readers, under `--poison --bounds`. Every number read
   writes back to text that reads to the same bits, and every StressState read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
-  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732; `instinct`, 1,319.
-  The corpus is 89,290 rows, all ok on four targets.
+  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732; `instinct`, 1,319;
+  `survival`, 4,781. The corpus is 94,071 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

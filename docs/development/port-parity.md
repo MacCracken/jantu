@@ -601,3 +601,27 @@ ulp on the four targets.
 ends, an empty slice, an unordered comparison, and a type that is no variant (−1 from the writers, NaN from
 `for_type`). The fuzz harness reads every input as each of the four types: a drive read from anywhere is in [0, 1],
 and every value read round-trips.
+
+## 10. survival (M2 part 3, 2026-12-02)
+
+`src/survival.cyr`, the f32 tier, with `src/survival_shared.cyr` (SurvivalState and ThreatResponse, their codecs and
+Debug). Its f64 twin and suite are generated, and the suite passes.
+
+**`select_threat_response`, transcribed exactly.** It computes four scores in survival.rs's operation order. Freeze's
+`(1 − size).max(0)` takes Rust's NaN-dropping max (`_jnt_max`). Then `max_by` with `partial_cmp(…).unwrap_or(Equal)`
+runs over fight, flight, freeze and fawn: the later score replaces the best unless the best compares greater. So an
+exact tie goes to the later response, and a NaN score lets the later one through. D11 changes only `dominant_instinct`'s
+NaN rule, so this one keeps 1.2.0's behaviour.
+
+| Rows (`tests/golden/survival.tsv`, the f32 tier, class A) | Count |
+|---|---|
+| a grid of quarters (size up to 2), 74 of its 875 sets tied at the top score | 875 |
+| an edge grid: NaN, ±inf, −0, −1, 0.3, 1, 2 in every trait | 2,048 |
+| seeded draws in the documented ranges, then past them | 1,800 |
+| SurvivalState's and ThreatResponse's codecs and Debug | 7 + 21 + 7, 4 + 15 + 4 |
+
+Every row passes on the four targets. `tests/survival.tcyr` (41 assertions) holds survival.rs's six tests and three
+doc tests, and the tie and NaN rule by hand: flight and fawn tied at 1.0 give fawn, and a NaN speed hands the choice
+along to fawn. `tests/integration.tcyr` starts with 1.2.0's first integration test, `fearful_fast_creature_flees`
+(instinct and survival together). The fuzz harness reads every input as both enums, and runs
+`select_threat_response` on its first 16 bytes as four traits' bits: always a variant.

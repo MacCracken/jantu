@@ -1,0 +1,58 @@
+# jantu — Rust 1.2.0's integration tests (rust-old/tests/integration.rs), ported as their modules land
+# Stdlib auto-included via cyrius.cyml
+#
+# Each test crosses modules. scripts/rust_test_ledger.py dates each one by the latest module it uses: M2 brings
+# `fearful_fast_creature_flees` (instinct and survival); the rest join at M3 and M4. (Comments here name no precision:
+# the f64 transform rewrites the word in comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/instinct_data.cyr"
+include "src/instinct_shared.cyr"
+include "src/instinct.cyr"
+include "src/survival_shared.cyr"
+include "src/survival.cyr"
+
+# A creature with a high fear drive selects fear as its dominant instinct, and flees when it has the speed.
+# rust tests/integration.rs: fearful_fast_creature_flees
+fn fearful_fast_creature_flees() {
+    test_group("integration: fearful_fast_creature_flees");
+    var arr: JntInstinct[2];
+    var base: *JntInstinct = &arr;
+    var fear: *JntInstinct = base;
+    var hunger: *JntInstinct = base + 1;
+    var d: JntDriveLevel;
+    jnt_drive_level_new(&d, f32_from(0.4));
+    jnt_instinct_new(fear, JNT_INSTINCT_TYPE_FEAR);
+    fear.drive = d;
+    jnt_instinct_update_priority(fear);
+    jnt_instinct_new(hunger, JNT_INSTINCT_TYPE_HUNGER);
+    hunger.drive = d;
+    jnt_instinct_update_priority(hunger);
+    var k = jnt_dominant_instinct(base, 2);
+    assert(k >= 0, "dominant_instinct(&instincts).expect(\"non-empty slice\")");
+    var dom: *JntInstinct = base + k;
+    assert_eq(dom.instinct_type, JNT_INSTINCT_TYPE_FEAR, "dom.instinct_type == InstinctType::Fear");
+    var response = jnt_select_threat_response(f32_from(0.1), f32_from(0.9), f32_from(0.4), f32_from(0.3));
+    assert_eq(response, JNT_THREAT_RESPONSE_FLIGHT, "a fast, small, non-aggressive creature flees");
+    return 0;
+}
+
+# Runs every ported test; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    fearful_fast_creature_flees();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

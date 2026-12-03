@@ -1,0 +1,45 @@
+# survival.cyr — survival states and threat responses (Rust 1.2.0's `survival.rs`), the f32 tier. scripts/gen_f64.py
+# writes its f64 twin, src/f64/survival.cyr; SurvivalState and ThreatResponse are shared (src/survival_shared.cyr).
+#
+# select_threat_response scores the four responses from a creature's traits and takes the highest, transcribed in
+# survival.rs's operation order and with its `max_by` exactly: the scores are compared fight, flight, freeze, fawn, and
+# the later one wins unless the earlier compares greater, so equal scores go to the later response and a NaN score
+# (`partial_cmp(…).unwrap_or(Equal)`) lets the later one through too. D11 changes only dominant_instinct's NaN rule, not
+# this one (port plan §1.3 item 5). The model is scripts/oracle/gen.py's, and tests/golden/survival.tsv pins it.
+
+# The threat response for a creature's traits: aggression (0–1), speed (0–1), size relative to the threat (0–2, 1 equal)
+# and social rank (0–1), as a JNT_THREAT_RESPONSE_* value. The scores: fight 0.5·aggression + 0.3·size + 0.2·rank;
+# flight 0.6·speed + 0.4·(1 − aggression); freeze 0.5·(1 − speed) + 0.5·max(1 − size, 0); fawn 0.6·(1 − rank) +
+# 0.4·(1 − aggression). Rust: `select_threat_response`.
+#must_use
+fn jnt_select_threat_response(aggression: f32, speed: f32, relative_size: f32, social_rank: f32): i64 {
+    var one: f32 = f32_from(1.0);
+    var fight: f32 = aggression * f32_from(0.5) + relative_size * f32_from(0.3) + social_rank * f32_from(0.2);
+    var ua: f32 = one - aggression;
+    var flight: f32 = speed * f32_from(0.6) + ua * f32_from(0.4);
+    var us: f32 = one - speed;
+    var ur: f32 = one - relative_size;
+    var urm: f32 = _jnt_max(ur, f32_from(0.0));
+    var freeze: f32 = us * f32_from(0.5) + urm * f32_from(0.5);
+    var usr: f32 = one - social_rank;
+    var fawn: f32 = usr * f32_from(0.6) + ua * f32_from(0.4);
+    # max_by over [fight, flight, freeze, fawn]: the later score replaces the best unless the best compares greater.
+    var best = JNT_THREAT_RESPONSE_FIGHT;
+    var bs: f32 = fight;
+    var keep = 0;
+    if (bs > flight) { keep = 1; }
+    if (keep == 0) {
+        best = JNT_THREAT_RESPONSE_FLIGHT;
+        bs = flight;
+    }
+    keep = 0;
+    if (bs > freeze) { keep = 1; }
+    if (keep == 0) {
+        best = JNT_THREAT_RESPONSE_FREEZE;
+        bs = freeze;
+    }
+    keep = 0;
+    if (bs > fawn) { keep = 1; }
+    if (keep == 0) { best = JNT_THREAT_RESPONSE_FAWN; }
+    return best;
+}

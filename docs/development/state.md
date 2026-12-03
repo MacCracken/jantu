@@ -24,8 +24,21 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M1 part 4: Debug's primitives (an f32's `{:?}`, the `{:#?}` layout) | done 2026-12-02: **M1 complete** |
 | M2 part 1: stress (the first f32-tier module, its shared part, its f64 twin and suite) | done 2026-12-02 |
 | M2 part 2: instinct (DriveLevel, PriorityWeights, Instinct, dominant_instinct; generated `Default` / `new` literals) | done 2026-12-02 |
-| M2 part 3 onward: survival, habituation, memory | next |
+| M2 part 3: survival (select_threat_response, SurvivalState, ThreatResponse), the first integration test | done 2026-12-02 |
+| M2 part 4 onward: habituation, memory, the M2 exit | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M2 part 3, 2026-12-02** (port-parity.md §10):
+- **`src/survival.cyr`** (the f32 tier) and **`src/survival_shared.cyr`** (SurvivalState and ThreatResponse, their
+  codecs and Debug). `select_threat_response` is transcribed exactly: its four scores, Rust's NaN-dropping max, and
+  `max_by`'s later-wins rule on ties and NaN, which D11 leaves as it is.
+- **Rows:** `survival` has 4,781, all ok: 4,723 trait sets (a grid of quarters with 74 ties at the top, an edge grid
+  with NaN and ±inf, draws) and the enums' codecs and Debug. The corpus is 94,071 rows on four targets.
+- **Tests:** `tests/survival.tcyr`, 41 assertions: survival.rs's six tests and three doc tests, the tie and NaN rule;
+  its f64 twin passes. `tests/integration.tcyr` holds the first integration test, `fearful_fast_creature_flees`.
+- **Bookkeeping:** survival has 20 of 20 items; the ledger has 55 of 363 tests ported (the integration test
+  included); coverage 96%.
+- **Bench:** `select_threat_response` 24–25 ns (Rust 2).
 
 **M2 part 2, 2026-12-02** (port-parity.md §9, ADR 002 rows 5, 10 and 16 as built):
 - **`src/instinct.cyr`** (the f32 tier), with **`src/instinct_shared.cyr`** (InstinctType, its codec and Debug, the
@@ -267,8 +280,8 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 - **Cyrius port:**
   - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
   - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr`, `src/json.cyr` and `src/debug.cyr`;
-  - the f32 tier: `src/stress.cyr` and `src/instinct.cyr`, each with its `_shared.cyr` and generated `_data.cyr`; the
-    generated f64 tier: `src/f64/stress.cyr` and `src/f64/instinct.cyr`;
+  - the f32 tier: `src/stress.cyr`, `src/instinct.cyr` and `src/survival.cyr`, each with its `_shared.cyr` (and a
+    generated `_data.cyr` where it has constructor literals); the generated f64 tier, `src/f64/` (three modules);
   - the vendored float printer, `src/fmtf.cyr`;
   - the smoke stubs.
 
@@ -276,17 +289,18 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 
 ## Tests
 
-The parity corpus: 89,290 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
-debug 25,342, stress 5,732, instinct 1,319), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
+The parity corpus: 94,071 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
+debug 25,342, stress 5,732, instinct 1,319, survival 4,781), all ok on x86_64 ELF, `--bounds`, PE and aarch64.
 - **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/instinct.tcyr` 78,
-  `tests/logging.tcyr` 75, `tests/stress.tcyr` 50, `tests/debug.tcyr` 34, `tests/math.tcyr` 17 and the smoke suite 2;
-  the f64 twins `tests/f64/stress.tcyr` 50 and `tests/f64/instinct.tcyr` 78.
+  `tests/logging.tcyr` 75, `tests/stress.tcyr` 50, `tests/survival.tcyr` 41, `tests/debug.tcyr` 34,
+  `tests/math.tcyr` 17, `tests/integration.tcyr` 3 and the smoke suite 2; the f64 twins in `tests/f64/` (stress 50,
+  instinct 78, survival 41).
 - **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers, `JantuError`'s codec, the float Debug
   writers).
 - **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
   recorded) and `debug_xcheck.py` (rustc's Debug of 9,436 floats and 49 structs; 12,030 Display values).
 - **Probes:** gated in `scripts/gates.sh`.
-- **Rust test ledger** (`rust-test-ledger.md`): 45 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
+- **Rust test ledger** (`rust-test-ledger.md`): 55 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
   later part. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
 
 ## Dependencies
@@ -302,6 +316,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M2 part 3: `survival` (threat assessment and response selection, `select_threat_response`'s enum results), then
-habituation and memory, the two remaining stateful updates (transcribed exactly, sessions as class T), and the M2
-exit: the reference scenarios and bhava's shapes (port plan §9).
+M2 part 4: `habituation` (StimulusResponse and HabituationParams: the habituation, recovery and sensitization updates,
+transcribed exactly, with sessions at several `dt` as class T; the model changes D11 defers to 2.2 stay out). Then
+`memory` (MemoryTrace, which clamps in its constructor and on read, D11) and the M2 exit: the reference scenarios and
+bhava's instinct, stress, memory and habituation shapes (port plan §9).

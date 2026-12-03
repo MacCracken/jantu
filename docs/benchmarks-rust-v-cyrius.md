@@ -147,3 +147,15 @@ core 5, at a load average of 5.
 compiler won't inline (19 ns as P9 measured it, 8 over the floor), plus the store. `update_priority` builds the
 default weights, then calls `for_type` and `_jnt_clamp`. `dominant_instinct` walks nine instincts at about 5 ns each.
 Rust inlines all of it into a few instructions. The `#inline` gap is the cyrius issue the M0 addendum covers.
+
+## M2 part 3: survival (2026-12-02)
+
+1.2.0's `select_threat_response` bench, the same arguments (0.7, 0.5, 1.2, 0.6), a million calls in batches of 1,000.
+Three rounds, pinned to core 5, at a load average of 5.
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `select_threat_response` | 2 ns | 24–25 ns |
+
+**Findings.** It is 15 float operations, the `_jnt_max` call and three comparisons, at Cyrius's about 1.4 ns an
+operation (port-parity §4.8); Rust inlines it to a handful of instructions.

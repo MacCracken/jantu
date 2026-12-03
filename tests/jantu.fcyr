@@ -6,8 +6,8 @@
 # text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
 # part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
 # a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2:
-# each module's readers (stress, instinct), with a round trip on what they take. The soorat builders' float inputs
-# join at M6.
+# each module's readers (stress, instinct, survival), with a round trip on what they take. The soorat builders' float
+# inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -26,6 +26,8 @@ include "src/stress.cyr"
 include "src/instinct_data.cyr"
 include "src/instinct_shared.cyr"
 include "src/instinct.cyr"
+include "src/survival_shared.cyr"
+include "src/survival.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -314,6 +316,19 @@ fn fuzz_modules(data, len) {
         if (vk < 0 || vk >= JNT_STRESSOR_TYPE_COUNT) { _fz_bad = _fz_bad + 1; }
     }
     fuzz_instinct(data, len);
+    var ts, vs = jnt_survival_state_from_json(data, len);
+    if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var tr, vr = jnt_threat_response_from_json(data, len);
+    if (is_err_result(tr) == 0 && (vr < 0 || vr >= JNT_THREAT_RESPONSE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    # select_threat_response answers a variant for any four traits: the input's first 16 bytes as their bits.
+    if (len >= 16) {
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var d: f32 = load32(data + 12) & 0xFFFFFFFF;
+        var k = jnt_select_threat_response(a, b, c, d);
+        if (k < 0 || k >= JNT_THREAT_RESPONSE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
     return 0;
 }
 

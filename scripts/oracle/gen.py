@@ -1862,9 +1862,88 @@ def instinct_rows():
     return m
 
 
+# ── survival (M2 part 3) ──
+#
+# survival.rs read as text: four scores in its operation order, `(1 − size).max(0)` with Rust's NaN-dropping max, and
+# `max_by` with `partial_cmp(…).unwrap_or(Equal)` transcribed exactly (D11 leaves it as it is): the later score wins
+# unless the best so far compares greater.
+
+
+def threat_response(R, L, a, s, rs, sr):
+    """select_threat_response's index into [Fight, Flight, Freeze, Fawn], at the tier whose rounding is R."""
+    one = L("1.0")
+    fight = R(R(R(a * L("0.5")) + R(rs * L("0.3"))) + R(sr * L("0.2")))
+    ua = R(one - a)
+    flight = R(R(s * L("0.6")) + R(ua * L("0.4")))
+    freeze = R(R(R(one - s) * L("0.5")) + R(rmax(R(one - rs), 0.0) * L("0.5")))
+    fawn = R(R(R(one - sr) * L("0.6")) + R(ua * L("0.4")))
+    scores = [fight, flight, freeze, fawn]
+    best = 0
+    for i in range(1, 4):
+        if scores[best] > scores[i]:
+            continue
+        best = i
+    return best
+
+
+def survival_rows():
+    """survival.rs (M2 part 3), the f32 tier: select_threat_response over a grid of quarters (exact ties among the
+    scores, which go to the later response), an edge grid (NaN, ±inf, ±0, −1, 2) and seeded draws over the documented
+    ranges and past them; SurvivalState's and ThreatResponse's serde codecs and Debug. Class A."""
+    m = g.Module("survival")
+    rng = Rng(0x73757276)  # "surv"
+    tok = T32.tok
+    R = T32.rnd
+
+    def L(text):
+        return rs.decimal_to(text, 32)
+
+    states = enum_variants("survival", "SurvivalState")
+    responses = enum_variants("survival", "ThreatResponse")
+    if responses != ["Fight", "Flight", "Freeze", "Fawn"] or len(states) != 7:
+        raise SystemExit(f"gen: survival's enums changed: {states}, {responses}")
+
+    def row(a, s, rs_, sr):
+        k = threat_response(R, L, a, s, rs_, sr)
+        m.row("survival::select_threat_response", "A", [tok(a), tok(s), tok(rs_), tok(sr)],
+              [g.e("ThreatResponse", responses[k])])
+
+    quarters = [0.0, 0.25, 0.5, 0.75, 1.0]
+    for a in quarters:
+        for s in quarters:
+            for rs_ in quarters + [1.5, 2.0]:
+                for sr in quarters:
+                    row(a, s, rs_, sr)
+    edges = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.3, 1.0, 2.0, INF)]
+    for a in edges:
+        for s in edges:
+            for rs_ in edges:
+                for sr in edges[::2]:
+                    row(a, s, rs_, sr)
+    for _ in range(1500):
+        row(R(rng.unit()), R(rng.unit()), R(rng.uniform(0.0, 2.0)), R(rng.unit()))
+    for _ in range(300):
+        row(R(rng.uniform(-0.5, 1.5)), R(rng.uniform(-0.5, 1.5)), R(rng.uniform(-1.0, 3.0)), R(rng.uniform(-0.5, 1.5)))
+    for enum, names in (("SurvivalState", states), ("ThreatResponse", responses)):
+        for n in names:
+            m.row(f"survival::{enum}::to_json", "A", [g.e(enum, n)], [g.s(f'"{n}"')])
+            m.row(f"survival::{enum}::debug", "A", [g.e(enum, n)], [g.s(n)])
+        docs = [f'"{n}"'.encode() for n in names] + [f'{{"{n}":null}}'.encode() for n in names]
+        docs += [f'"{names[0].lower()}"'.encode(), b"0", b'{"' + names[0].encode() + b'":0}', b'"Thriving "', b"null",
+                 b'["' + names[-1].encode() + b'"]', b'"Fear"']
+        for doc in docs:
+            try:
+                k = serde_unit(json_value(doc), names)
+            except JsonRefused:
+                k = None
+            m.row(f"survival::{enum}::from_json", "A", [g.sb(doc)],
+                  [g.err("Deserialize") if k is None else g.e(enum, names[k])])
+    return m
+
+
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
-           ("instinct", instinct_rows)]
+           ("instinct", instinct_rows), ("survival", survival_rows)]
 
 
 def outputs():

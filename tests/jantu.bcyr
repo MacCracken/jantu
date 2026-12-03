@@ -26,6 +26,8 @@ include "src/stress.cyr"
 include "src/instinct_data.cyr"
 include "src/instinct_shared.cyr"
 include "src/instinct.cyr"
+include "src/survival_shared.cyr"
+include "src/survival.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -241,6 +243,31 @@ fn bench_instinct(): i64 {
     return 0;
 }
 
+# 1.2.0's `select_threat_response` bench (rust-old/benches/benchmarks.rs `bench_survival`), the same arguments: 0.7,
+# 0.5, 1.2, 0.6. A million calls, in batches of 1,000. Returns 0.
+fn bench_survival(): i64 {
+    var a: f32 = f32_from(0.7);
+    var s: f32 = f32_from(0.5);
+    var r: f32 = f32_from(1.2);
+    var k: f32 = f32_from(0.6);
+    var acc = 0;
+    var b = bench_new("select_threat_response");
+    var j = 0;
+    while (j < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            acc = acc + jnt_select_threat_response(a, s, r, k);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        j = j + 1;
+    }
+    bench_report(b);
+    if (acc < 0) { println("bench: no response"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -427,6 +454,7 @@ fn main(): i64 {
     bench_expf();
     bench_stress();
     bench_instinct();
+    bench_survival();
     return 0;
 }
 
