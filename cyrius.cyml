@@ -73,4 +73,6 @@ modules = [
     "src/signals.cyr",
     "src/foraging_shared.cyr",
     "src/foraging.cyr",
+    "src/landscape_shared.cyr",
+    "src/landscape.cyr",
 ]

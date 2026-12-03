@@ -312,3 +312,20 @@ core 5, at a load average of 3 (memory's `reinforce` at 21 ns in the same rounds
 is two clamps and four operations. `vigilance_fraction` adds to two clamps and six operations the group size's
 saturation, its conversion and a correctly rounded square root (a binary64 `sqrt`, narrowed), each a call Rust
 inlines.
+
+## M4 part 2: landscape (2026-12-03)
+
+1.2.0's criterion group `landscape`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5, at a load average of 4 to 5 (memory's `reinforce` at 22–25 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `landscape/perceived_risk` (0.8, 0.4, 25) | 6 ns | 139–147 ns |
+| `landscape/fear_foraging_efficiency` (0.6, 0.7) | 1 ns | 24 ns |
+| `landscape/group_dilution` (16, 0.5) | 4 ns | 24 ns |
+
+**Findings.** `perceived_risk` is one correctly rounded `log1pf` (about 100 ns by P9: pramana's binary64 `log1p`,
+narrowed with the midpoint tie-break) and twelve other operations and calls. `expf` was in the same position until it
+gained a binary64 fast path with an exhaustive proof (P12, 52 → 26 ns); `log1pf` has none yet, and mating's
+competition terms take it too. `group_dilution` is a saturation, a conversion, a correctly rounded square root and a
+division.

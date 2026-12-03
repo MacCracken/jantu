@@ -2,12 +2,13 @@
 #
 # `cyrius fuzz --poison --bounds` runs it (port plan §7: every reader of untrusted input) over 50,000 seeded inputs: a
 # quarter random bytes, the rest mutations of seeds (mastishk's harness, rasayan's before it: xorshift64*, byte edits,
-# insertions, deletions, truncations, case flips). M1 part 2: JANTU_LOG, which comes from the environment, and the
-# text writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1
-# part 3: the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as
-# a document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to
-# M4: each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals, foraging), with a round trip on what they take. The soorat builders' float inputs join at M6.
+# insertions, deletions, truncations, case flips). M1 part 2: JANTU_LOG, which comes from the environment, and the text
+# writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1 part 3:
+# the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
+# document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
+# each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
+# territory, signals, foraging, landscape), with a round trip on what they take. The soorat builders' float inputs join
+# at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -51,6 +52,8 @@ include "src/signals_shared.cyr"
 include "src/signals.cyr"
 include "src/foraging_shared.cyr"
 include "src/foraging.cyr"
+include "src/landscape_shared.cyr"
+include "src/landscape.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -349,6 +352,7 @@ fn fuzz_modules(data, len) {
     fuzz_territory(data, len);
     fuzz_signals(data, len);
     fuzz_foraging(data, len);
+    fuzz_landscape(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -864,6 +868,32 @@ fn fuzz_foraging(data, len) {
     return 0;
 }
 
+# The input as a HabitatType; then perceived risk and the efficiency on its first 16 bytes, each in [0, 1] or NaN for
+# any bits, and dilution in [0, 1] for any group.
+fn fuzz_landscape(data, len) {
+    var tk, vk = jnt_habitat_type_from_json(data, len);
+    if (is_err_result(tk) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vk < 0 || vk >= JNT_HABITAT_TYPE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var a: f32 = load32(data) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+        var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var zero: f32 = f32_from(0.0);
+        var one: f32 = f32_from(1.0);
+        var r: f32 = jnt_perceived_risk(a, b, c);
+        var e: f32 = jnt_fear_foraging_efficiency(a, b);
+        var d: f32 = jnt_group_dilution(load64(data + 8), a);
+        var bad = 0;
+        if (_jnt_is_nan(r) == 0 && (r < zero || r > one)) { bad = 1; }
+        if (_jnt_is_nan(e) == 0 && (e < zero || e > one)) { bad = 1; }
+        if (_jnt_is_nan(d) == 0 && (d < zero || d > one)) { bad = 1; }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -872,7 +902,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 62;
+    var nseeds = 63;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -936,6 +966,7 @@ fn main() {
     store64(seeds + 472, "{\"modality\":\"Acoustic\",\"function\":\"Alarm\",\"intensity\":0.9,\"honesty\":1.0}");
     store64(seeds + 480, "[\"Electric\",{\"FoodCall\":null},1.5,-0.5]");
     store64(seeds + 488, "{\"energy\":5.0,\"handling_time\":2.0}");
+    store64(seeds + 496, "{\"OpenGrassland\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

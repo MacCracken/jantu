@@ -165,6 +165,13 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   into u32's range and floored at 1, its dilution on the correctly rounded square root), in foraging.rs's order. Its
   3,598 rows pass at 0 ulp. `tests/foraging.tcyr` holds foraging.rs's 10 tests and 5 doc tests (45 assertions), and
   its f64 twin passes.
+- **landscape** (M4 part 2, `src/landscape.cyr` with `src/landscape_shared.cyr`; port-parity.md §23): HabitatType,
+  `perceived_risk` (its refuge penalty on the correctly rounded `ln_1p`, the density and distance floored by Rust's
+  NaN-dropping max), `fear_foraging_efficiency`, `group_dilution` (its group size saturated into u32's range and
+  floored at 1, over the correctly rounded square root) and `net_habitat_value`, in landscape.rs's order. Its 2,001
+  rows pass at 0 ulp, the logarithm's among them. `tests/landscape.tcyr` holds landscape.rs's 9 tests and 5 doc tests
+  (43 assertions), and its f64 twin passes. bhava's `stress_from_landscape` joins its call shapes, alone and fed
+  `perceived_risk`'s answer (71 rows appended to `bhava.tsv`), with its 3 tests and doc example in `tests/bhava.tcyr`.
 - **Reference scenarios** (the M3 exit; port-parity.md §21): Hamilton's rule (Hamilton 1964, with Haldane's "two
   brothers or eight cousins" and Sherman's alarm calls), emotional contagion through a group (Hatfield et al. 1993),
   and pheromone choice and quorum sensing (the double bridge of Goss et al. 1989 and Deneubourg et al. 1990; Seeley &
@@ -189,8 +196,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
-  2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `bhava`, 2,012. The
-  corpus is 144,731 rows, all ok on four targets.
+  2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,598; `landscape`, 2,001; `bhava`,
+  2,083. The corpus is 146,803 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.
@@ -237,6 +244,9 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   missed: chronic-stress decay, small per-call amounts, sensitization at large values, and pheromone evaporation.
 
 ### Changed
+- **Gates** (M4 part 2): a PE corpus run that exits 0 with no parity summary runs once more, named in the log.
+  wine dropped the tail of that run's output twice (in M3 and M4, cut off mid-module, every file passing); the probes'
+  runner already retried PE runs the same way. A real failure repeats and still fails the gates.
 - **Manifest**: `bayan` and `freelist` join `[deps] stdlib`, and the lock follows. `[lib]` gains `src/ucd.cyr` and
   `src/error.cyr`, and the bundle's sidecar (`dist/jantu.deps`) names the stdlib's `unicode` and `string`.
 - **ADR 002 row 2** records `JantuError` as built, and row 13 the logging grammar.

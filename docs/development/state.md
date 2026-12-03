@@ -37,8 +37,31 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M3 part 7: signals (SignalModality, SignalFunction, Signal, range, cost, detection, response), bhava's signal shape | done 2026-12-03 |
 | M3 exit: the reference scenarios (Hamilton's rule, emotional contagion, pheromone choice and quorum) | done 2026-12-03: **M3 complete** |
 | M4 part 1: foraging (PreyItem, diet choice, the marginal value theorem, giving-up density, vigilance) | done 2026-12-03 |
-| M4 part 2: landscape (HabitatType, perceived risk, the fear–foraging trade-off, dilution, habitat value), bhava's landscape shape | next |
+| M4 part 2: landscape (HabitatType, perceived risk, the fear–foraging trade-off, dilution, habitat value), bhava's landscape shape | done 2026-12-03 |
+| M4 part 3: gametheory (ContestStrategy, hawk–dove, bourgeois with D11's dropped parameter, war of attrition, producer–scrounger) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M4 part 2, 2026-12-03** (port-parity.md §23):
+- **`src/landscape.cyr`** (the f32 tier) and **`src/landscape_shared.cyr`** (HabitatType, its codec and Debug):
+  `perceived_risk` (`density · (1 − cover·0.8) + 0.3·ln_1p(distance)` over `1 +` itself, on the correctly rounded
+  `ln_1p`; a NaN density or distance counts as 0 through Rust's max), `fear_foraging_efficiency`, `group_dilution`
+  (the group saturated into u32's range, floored at 1, over the correctly rounded square root) and
+  `net_habitat_value`, in landscape.rs's order. No D11 change.
+- **Rows:** `landscape` has 2,001, all at 0 ulp: `perceived_risk` 920 (C, against MPFR's `log1pf`),
+  `fear_foraging_efficiency` and `net_habitat_value` 356 each, `group_dilution` 340 (B, every group of 1 to 100 among
+  them), HabitatType's codec and Debug. bhava's `stress_from_landscape` adds 71 rows, alone and fed `perceived_risk`
+  (`bhava::flow::landscape_stress`; `bhava.tsv` 2,083, its earlier rows unchanged). The corpus is 146,803 rows on
+  four targets.
+- **Tests:** `tests/landscape.tcyr`, 43 assertions: landscape.rs's nine tests and five doc tests, perceived risk's
+  floors and exact zero at a refuge, the clamps, dilution's floor, exact 1/√4 and saturated groups, and HabitatType's
+  codec; its f64 twin passes. `tests/bhava.tcyr` gains bhava's 3 landscape tests and doc example (69 assertions).
+- **Bookkeeping:** landscape has 13 of 13 items; the ledger has 211 of 363 tests ported.
+- **Bench** (load 4–5): `perceived_risk` 139–147 ns (Rust 6; the correctly rounded `log1pf` is about 100 ns of it,
+  P9), `fear_foraging_efficiency` 24 ns (Rust 1), `group_dilution` 24 ns (Rust 4).
+- **Gates:** a PE corpus run that exits 0 without its parity summary now runs once more, named in the log: the first
+  run of this part's gates lost the tail of that output under wine (every file passing), as M3 part 5's had, and three
+  PE runs alone gave the full summary. `scripts/gates.sh` then exits 0 in 468 s (the retry not needed); coverage 292 of
+  295 functions (98%).
 
 **M4 part 1, 2026-12-03** (port-parity.md §22):
 - **`src/foraging.cyr`** (the f32 tier) and **`src/foraging_shared.cyr`** (PreyItem's field names): PreyItem's
@@ -557,6 +580,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M4 part 2: `landscape` (HabitatType, `perceived_risk`, `fear_foraging_efficiency`, `group_dilution` with its u32
-group size, `net_habitat_value`), with bhava's `stress_from_landscape` over the perceived risk. Then gametheory,
+M4 part 3: `gametheory` (ContestStrategy, `hawk_dove_ess`, `hawk_dove_payoff`, `bourgeois_payoff` without its unused
+`_contest_cost` (D11, ADR 002 row 9), `war_of_attrition_duration`, `producer_payoff` with its u32 group size). Then
 coevolution, mating, genetics and lifecycle (the last integration test), and the M4 exit's reference scenarios.

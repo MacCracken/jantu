@@ -1,0 +1,76 @@
+# landscape.cyr — the landscape of fear: perceived risk, fear-mediated foraging, group dilution and habitat value
+# (Rust 1.2.0's `landscape.rs`, after Laundré et al. 2001 and Brown et al. 1999), the f32 tier. scripts/gen_f64.py
+# writes its f64 twin, src/f64/landscape.cyr; HabitatType is shared (src/landscape_shared.cyr).
+#
+# Each function is transcribed in landscape.rs's operation order. perceived_risk takes the correctly rounded `ln_1p`;
+# group_dilution's group size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7), floored at 1, and
+# its square root correctly rounded. No change from 1.2.0. The model is scripts/oracle/gen.py's, and
+# tests/golden/landscape.tsv pins it.
+
+# The predation risk perceived at a place, 0 to 1: the predator density (floored at 0) times the exposure 1 − cover·0.8
+# (the cover clamped to [0, 1]), plus 0.3·ln(1 + distance to refuge) (the distance floored at 0), compressed as
+# base / (1 + base) and clamped. Rust's max drops a NaN, so a NaN density or distance counts as 0. Returns the bits.
+# Rust: `perceived_risk`.
+#must_use
+fn jnt_perceived_risk(predator_density: f32, cover: f32, distance_to_refuge: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var density: f32 = _jnt_max(predator_density, zero);
+    var c: f32 = _jnt_clamp(cover, zero, one);
+    var distance: f32 = _jnt_max(distance_to_refuge, zero);
+    var cc: f32 = c * f32_from(0.8);
+    var exposure: f32 = one - cc;
+    var l: f32 = _jnt_cr_log1pf(distance);
+    var penalty: f32 = l * f32_from(0.3);
+    var de: f32 = density * exposure;
+    var base: f32 = de + penalty;
+    var den: f32 = one + base;
+    var sigmoid: f32 = base / den;
+    var r: f32 = _jnt_clamp(sigmoid, zero, one);
+    return r;
+}
+
+# How well a creature forages under risk, 0 to 1: (1 − risk·0.8) times (1 + hunger·risk·0.4), hunger partly
+# overriding fear, each input and the result clamped to [0, 1]. Returns the bits. Rust: `fear_foraging_efficiency`.
+#must_use
+fn jnt_fear_foraging_efficiency(risk: f32, hunger: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var r: f32 = _jnt_clamp(risk, zero, one);
+    var h: f32 = _jnt_clamp(hunger, zero, one);
+    var rr: f32 = r * f32_from(0.8);
+    var fear: f32 = one - rr;
+    var hr: f32 = h * r;
+    var hh: f32 = hr * f32_from(0.4);
+    var override: f32 = one + hh;
+    var e: f32 = fear * override;
+    var out: f32 = _jnt_clamp(e, zero, one);
+    return out;
+}
+
+# An individual's share of the group's risk: the predator activity (clamped to [0, 1]) over √n for a group of n (the
+# dilution and many-eyes effects), n saturated into u32's range and counted at least 1. Returns the bits. Rust:
+# `group_dilution`.
+#must_use
+fn jnt_group_dilution(group_size, predator_activity: f32): i64 {  # f32
+    var n = _jnt_sat_u32(group_size);
+    if (n < 1) { n = 1; }
+    var a: f32 = _jnt_clamp(predator_activity, f32_from(0.0), f32_from(1.0));
+    var nf: f32 = _jnt_of_int(n);
+    var root: f32 = _jnt_sqrt(nf);
+    var r: f32 = a / root;
+    return r;
+}
+
+# A habitat's worth net of its risk: the resource quality less 0.8 of the risk, both clamped to [0, 1] (below 0 for a
+# death trap). Returns the bits. Rust: `net_habitat_value`.
+#must_use
+fn jnt_net_habitat_value(resource_quality: f32, risk: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var q: f32 = _jnt_clamp(resource_quality, zero, one);
+    var r: f32 = _jnt_clamp(risk, zero, one);
+    var rr: f32 = r * f32_from(0.8);
+    var v: f32 = q - rr;
+    return v;
+}

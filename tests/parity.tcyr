@@ -64,6 +64,9 @@
 # - `foraging` rows (M4 part 1): src/foraging.cyr, the f32 tier: PreyItem's profitability, the diet and patch choices,
 #   giving_up_density, vigilance_fraction (the group size an `i:` token, saturated into u32's range), and PreyItem's
 #   codec and Debug;
+# - `landscape` rows (M4 part 2): src/landscape.cyr, the f32 tier: perceived_risk (class C, its `ln_1p` at 0 ulp),
+#   fear_foraging_efficiency, group_dilution (the group size an `i:` token), net_habitat_value, and HabitatType's codec
+#   and Debug;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -111,6 +114,8 @@ include "src/signals_shared.cyr"
 include "src/signals.cyr"
 include "src/foraging_shared.cyr"
 include "src/foraging.cyr"
+include "src/landscape_shared.cyr"
+include "src/landscape.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2026,6 +2031,37 @@ fn _par_foraging(fp, fl): i64 {
     return 0;
 }
 
+# ── landscape rows ──────────────────────────────────────────────────────────────────
+
+# One `landscape` row (src/landscape.cyr and src/landscape_shared.cyr).
+fn _par_landscape(fp, fl): i64 {
+    if (_par_eq(fp, fl, "landscape::perceived_risk") == 1) {
+        var pd: f32 = _par_in(0);
+        var cv: f32 = _par_in(1);
+        var d: f32 = _par_in(2);
+        _par_got_g(jnt_perceived_risk(pd, cv, d));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "landscape::group_dilution") == 1) {
+        var act: f32 = _par_in(1);
+        _par_got_g(jnt_group_dilution(_par_in(0), act));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "landscape::fear_foraging_efficiency") == 1
+      || _par_eq(fp, fl, "landscape::net_habitat_value") == 1) {
+        var a: f32 = _par_in(0);
+        var b: f32 = _par_in(1);
+        if (_par_eq(fp, fl, "landscape::fear_foraging_efficiency") == 1) {
+            _par_got_g(jnt_fear_foraging_efficiency(a, b));
+        } else {
+            _par_got_g(jnt_net_habitat_value(a, b));
+        }
+        return 1;
+    }
+    return _par_unit_enum(fp, fl, "landscape::HabitatType::", "HabitatType.", _JNT_HABITAT_TYPE_NAMES,
+      JNT_HABITAT_TYPE_COUNT, &jnt_habitat_type_to_json, &jnt_habitat_type_debug, &jnt_habitat_type_from_json);
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -2064,6 +2100,20 @@ fn _par_bhava(fp, fl): i64 {
         var md: BhMood;
         _bh_mood_from_contagion(cs, mg, &md);
         return _par_got_mood(&md);
+    }
+    if (_par_eq(fp, fl, "bhava::compat::stress_from_landscape") == 1) {
+        var lr: f32 = _par_in(0);
+        _par_got_g(_bh_stress_from_landscape(lr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::flow::landscape_stress") == 1) {
+        var lpd: f32 = _par_in(0);
+        var lcv: f32 = _par_in(1);
+        var ld: f32 = _par_in(2);
+        var risk: f32 = jnt_perceived_risk(lpd, lcv, ld);
+        _par_got_g(load32(&risk));
+        _par_got_g(_bh_stress_from_landscape(risk));
+        return 1;
     }
     if (_par_eq(fp, fl, "bhava::compat::mood_from_signal") == 1) {
         var sgl: JntSignal;
@@ -2254,6 +2304,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "territory") == 1) { return _par_territory(fp, fl); }
     if (_par_eq(mp, ml, "signals") == 1) { return _par_signals(fp, fl); }
     if (_par_eq(mp, ml, "foraging") == 1) { return _par_foraging(fp, fl); }
+    if (_par_eq(mp, ml, "landscape") == 1) { return _par_landscape(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -2340,6 +2391,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "memory::social_recognition") == 1) { return 0; }
     if (_par_eq(fp, fl, "pack::hunt_success_probability") == 1) { return 0; }
     if (_par_eq(fp, fl, "signals::detection_probability") == 1) { return 0; }
+    if (_par_eq(fp, fl, "landscape::perceived_risk") == 1) { return 0; }
     return 0 - 1;
 }
 

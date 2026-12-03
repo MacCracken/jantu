@@ -1164,3 +1164,38 @@ or below counting as 1, 2⁴⁰ as u32's maximum, and its inputs clamped, and Pr
 forms, a short buffer, refused documents, serde's sequence form). The fuzz harness reads every input as a PreyItem (an
 item with finite numbers round-trips bit for bit) and runs the density and vigilance on its first 16 bytes (both in
 [0, 1] or NaN for any bits and any group).
+
+## 23. landscape (M4 part 2, 2026-12-03)
+
+`src/landscape.cyr`, the f32 tier, with `src/landscape_shared.cyr` (HabitatType, its codec and Debug). landscape.rs
+has no `Default` or `new` literal. Its f64 twin and suite are generated, and the suite passes.
+
+**Transcribed in landscape.rs's order.** `perceived_risk` floors the predator density and the refuge distance at 0
+with Rust's max, which drops a NaN (so a NaN counts as 0), clamps the cover, and takes
+`density · (1 − cover·0.8) + ln_1p(distance) · 0.3`, compressed as `base / (1 + base)` and clamped; `ln_1p` is the
+correctly rounded binary32 one (`_jnt_cr_log1pf`, pramana's binary64 log1p narrowed with the midpoint tie-break, ADR
+003). `fear_foraging_efficiency` is `(1 − risk·0.8) · (1 + hunger·risk·0.4)`, every input and the result clamped.
+`group_dilution` is `activity / sqrt(n)`, its group size, a u32 in 1.2.0, an i64 saturated into u32's range (ADR 002
+row 7) and floored at 1, the square root correctly rounded. `net_habitat_value` is `quality − risk·0.8`, both clamped,
+negative for a death trap. No D11 change.
+
+| Rows (`tests/golden/landscape.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `perceived_risk`: 12 densities × 11 covers × a third of 14 refuge distances (NaN, ±inf, negative, ±0, the smallest subnormal, 10⁻⁷ to 10³⁰); 300 drawn; the tests' and bench's | C | 920 |
+| `fear_foraging_efficiency`, `net_habitat_value`: 16 × 16 values; 100 drawn | B | 356 each |
+| `group_dilution`: 15 group sizes (0 to 2²⁴ + 1, u32's maximum, −1, 2³², 2⁴⁰) × 16 activities; every group of 1 to 100 | B | 340 |
+| HabitatType's codec and Debug | A | 5 + 19 + 5 |
+
+Every row passes at 0 ulp on the four targets, the logarithm's against MPFR.
+
+**bhava's `stress_from_landscape`.** `(r · r).clamp(0, 1)` of the perceived risk clamped to [0, 1], so background
+danger stays mild. bhava documents its input as the landscape's perceived risk, so its rows run alone (35) and fed the
+port's `perceived_risk` (`bhava::flow::landscape_stress`, 36). The 71 rows are appended to `bhava.tsv`, the earlier
+2,012 unchanged, and bhava's three tests and doc example run in `tests/bhava.tcyr`.
+
+**Tests.** `tests/landscape.tcyr` has 43 assertions: landscape.rs's nine tests and five doc tests as written, perceived
+risk exactly 0 with no predators at a refuge and exactly 1/2 for density 1 fully exposed there, a NaN density and a
+NaN or negative distance counting as 0, the cover's clamp, the efficiency's clamps, dilution's group of 0 or below
+counting as 1, exactly half for four together, 2⁴⁰ as u32's maximum, the value's clamps and −0.8 for a death trap, and
+HabitatType's codec. The fuzz harness reads every input as a HabitatType and runs the three numeric functions on its
+bits (each in [0, 1] or NaN for any bits and any group).

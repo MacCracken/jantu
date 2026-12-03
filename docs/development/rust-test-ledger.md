@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 197 ported; 99 at M4, 51 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 211 ported; 85 at M4, 51 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -23,7 +23,7 @@
 | `src/instinct.rs` | 12 | 8 | 20 | 0 | 0 | — |
 | `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
 | `src/kin.rs` | 9 | 4 | 13 | 0 | 0 | — |
-| `src/landscape.rs` | 9 | 5 | 0 | 0 | 0 | 14 (M4) |
+| `src/landscape.rs` | 9 | 5 | 14 | 0 | 0 | — |
 | `src/lifecycle.rs` | 6 | 5 | 0 | 0 | 0 | 11 (M4) |
 | `src/logging.rs` | 1 | 1 | 2 | 0 | 0 | — |
 | `src/math.rs` | 3 | 0 | 3 | 0 | 0 | — |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 5 | 0 | 0 | 1 (M4) |
-| **Total** | **258** | **105** | **197** | **0** | **0** | |
+| **Total** | **258** | **105** | **211** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -126,6 +126,20 @@
 | `src/kin.rs` `inclusive_fitness_combines` | `tests/kin.tcyr` `inclusive_fitness_combines` |
 | `src/kin.rs` `inclusive_fitness_zero_relatedness` | `tests/kin.tcyr` `inclusive_fitness_zero_relatedness` |
 | `src/kin.rs` `serde_roundtrip_relatedness` | `tests/kin.tcyr` `serde_roundtrip_relatedness` |
+| `src/landscape.rs` `doc HabitatType` | `tests/landscape.tcyr` `doc_habitat_type` |
+| `src/landscape.rs` `doc fear_foraging_efficiency` | `tests/landscape.tcyr` `doc_fear_foraging_efficiency` |
+| `src/landscape.rs` `doc group_dilution` | `tests/landscape.tcyr` `doc_group_dilution` |
+| `src/landscape.rs` `doc net_habitat_value` | `tests/landscape.tcyr` `doc_net_habitat_value` |
+| `src/landscape.rs` `doc perceived_risk` | `tests/landscape.tcyr` `doc_perceived_risk` |
+| `src/landscape.rs` `exposed_riskier_than_hidden` | `tests/landscape.tcyr` `exposed_riskier_than_hidden` |
+| `src/landscape.rs` `fear_reduces_foraging` | `tests/landscape.tcyr` `fear_reduces_foraging` |
+| `src/landscape.rs` `group_dilution_effect` | `tests/landscape.tcyr` `group_dilution_effect` |
+| `src/landscape.rs` `group_dilution_no_predators` | `tests/landscape.tcyr` `group_dilution_no_predators` |
+| `src/landscape.rs` `hunger_overrides_fear` | `tests/landscape.tcyr` `hunger_overrides_fear` |
+| `src/landscape.rs` `net_value_dangerous_low` | `tests/landscape.tcyr` `net_value_dangerous_low` |
+| `src/landscape.rs` `net_value_safe_positive` | `tests/landscape.tcyr` `net_value_safe_positive` |
+| `src/landscape.rs` `no_predators_low_risk` | `tests/landscape.tcyr` `no_predators_low_risk` |
+| `src/landscape.rs` `serde_roundtrip_habitat_type` | `tests/landscape.tcyr` `serde_roundtrip_habitat_type` |
 | `src/logging.rs` `doc try_init` | `tests/logging.tcyr` `doc_try_init` |
 | `src/logging.rs` `repeated_init_does_not_panic` | `tests/logging.tcyr` `repeated_init_does_not_panic` |
 | `src/math.rs` `clamp01_sanitizes` | `tests/math.tcyr` `clamp01_sanitizes` |

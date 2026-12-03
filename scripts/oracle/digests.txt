@@ -1,6 +1,6 @@
 # sha256 of each generated golden file (D2: the corpus is not committed; gen.py --check requires these).
 # MPFR 4.2.2; regenerate after a reviewed change: python3 -I -B scripts/oracle/gen.py --digests .
-03578f71076e7bafa3eb6e988ba69cd8d0703dd26028530f07234d441d469647  tests/golden/bhava.tsv
+b61cb636f63d79e3231bfc50d7e55c18b5a4e607191b68e1d165c7ac072e46b1  tests/golden/bhava.tsv
 951c8a789c3f617fe075609d89c0f449472ce64a1f7434bf95b2cb2181f34796  tests/golden/constants.tsv
 cc859af9995a5b904c54e19c0c261a5162c5d05ad6cbbd6915871aa709a00c16  tests/golden/contagion.tsv
 bdfad5bb507df2732e7ac1c47159309846f52b5b0c455131b2afee19076cc122  tests/golden/debug.tsv
@@ -10,11 +10,12 @@ fad8e8a0fd69ff046c46c382d8cce700db627783380cf943819eb34c06d2267e  tests/golden/h
 746e9a2dbc7bd0ee88e939e1413b65a05715868865f2247588d904904145bad8  tests/golden/instinct.tsv
 0e684009025ecb4626f496ea80d52e4ead9346ef903eabf874994ce815194245  tests/golden/json.tsv
 2b11a4a5d47568c3e53e8bbefc7725aaee5c32cae8fa14f32b6684cdadf65def  tests/golden/kin.tsv
+6bd2b2117634fd11647a2ddde5045dcf62234297b5a1adc6fa64f777c84bd3ed  tests/golden/landscape.tsv
 cb5d36f2ccdba98b3a088a4c99c36f83762e399f3e845b9a4c5bf23798e70e3a  tests/golden/logging.tsv
 a7ecd5c558d6edc4e86ba058dc9f701970da959121f488237f6b5157921dc50a  tests/golden/math.tsv
 6b88781d8d9fe064d81b59e33b7a3945753eabbab38c225587e24d3006f77c76  tests/golden/memory.tsv
 83fe58da9ed7f3af50c3b5b1dece1b9a1c39dcac1f3059f7a9ccea4c5fa3896e  tests/golden/midpoints.tsv
-647ca6c570b788f4064add68c9bd68a788011a7b6ac5ddc13b8a98de1a81e9a0  tests/golden/modules.txt
+d5801947c2238baf95fe16c185b581a73420b869dd0cdc235aa90b9b36af4748  tests/golden/modules.txt
 d9daf171f4b89fc511be92ad1edf81ba85ed693b1dfd4c26991ca72f2eb96ddb  tests/golden/pack.tsv
 102077f0cf981fc525ddb90defd852a1efbaaf015259f83d206399ca340f8248  tests/golden/signals.tsv
 ed1e04363195ac1473f1008608f3960e14cb8873163a7ed24d50081fe512d52b  tests/golden/social.tsv

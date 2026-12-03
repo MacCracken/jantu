@@ -84,6 +84,14 @@ for t in '' --bounds --win --aarch64; do
     s=$(now)
     cyrius test $t > "$log" 2>&1
     rc=$?
+    # wine can drop the tail of a program's output on a loaded host and still exit 0 (the probes' runner retries the
+    # same way, scripts/probes/run.sh; seen here twice in M3 and M4, the corpus cut off mid-module). A PE run that exits
+    # 0 with no parity summary gets one more try, named here; a real failure repeats and is caught below.
+    if [ "$t" = --win ] && [ "$rc" -eq 0 ] && ! grep -qE 'parity summary' "$log"; then
+        echo "--- cyrius test --win exited 0 with no parity summary (wine truncated the output): run again"
+        cyrius test $t > "$log" 2>&1
+        rc=$?
+    fi
     e=$(now)
     echo "--- exit $rc ($(elapsed "$s" "$e") s)"
     TIMES+=("$(elapsed "$s" "$e") s  cyrius test $t")

@@ -3924,6 +3924,113 @@ def foraging_rows():
     return m
 
 
+# ── landscape (M4 part 2) ──
+#
+# landscape.rs read as text: perceived_risk floors the predator density and the refuge distance at 0 with Rust's
+# NaN-dropping max, clamps the cover, takes `density · (1 − cover·0.8) + ln_1p(distance)·0.3` (ln_1p correctly
+# rounded, MPFR) and compresses it as `base / (1 + base)`, clamped; fear_foraging_efficiency is
+# `(1 − risk·0.8) · (1 + hunger·risk·0.4)`, clamped; group_dilution is `activity / sqrt(n)`, its group size a u32 held
+# in an i64, saturated (ADR 002 row 7) and floored at 1; net_habitat_value is `quality − risk·0.8`. No D11 change.
+
+HABITAT_TYPES = ["DenseForest", "Woodland", "OpenGrassland", "Waterhole", "RockyRefuge"]
+
+
+class LandscapeModel:
+    """landscape.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def risk(self, pd, cover, dist):
+        R, L = self.R, self.L
+        pd, dist = rmax(pd, 0.0), rmax(dist, 0.0)
+        cover = rclamp(cover, 0.0, 1.0)
+        exposure = R(L("1.0") - R(cover * L("0.8")))
+        penalty = R(self.t.log1p(dist) * L("0.3"))
+        base = R(R(pd * exposure) + penalty)
+        return rclamp(R(base / R(L("1.0") + base)), 0.0, 1.0)
+
+    def efficiency(self, risk, hunger):
+        R, L = self.R, self.L
+        risk, hunger = rclamp(risk, 0.0, 1.0), rclamp(hunger, 0.0, 1.0)
+        fear = R(L("1.0") - R(risk * L("0.8")))
+        override = R(L("1.0") + R(R(hunger * risk) * L("0.4")))
+        return rclamp(R(fear * override), 0.0, 1.0)
+
+    def dilution(self, n, activity):
+        R = self.R
+        n = max(sat_u32(n), 1)
+        return R(rclamp(activity, 0.0, 1.0) / R(math.sqrt(R(float(n)))))
+
+    def value(self, q, risk):
+        R, L = self.R, self.L
+        return R(rclamp(q, 0.0, 1.0) - R(rclamp(risk, 0.0, 1.0) * L("0.8")))
+
+
+def landscape_rows():
+    """landscape.rs (M4 part 2), the f32 tier: perceived_risk (C, ln_1p) over densities, covers and refuge distances at
+    their edges (NaN, ±inf, negative, ±0, the smallest subnormal) and draws; fear_foraging_efficiency,
+    net_habitat_value (B) over their inputs' edges; group_dilution (B, the correctly rounded square root) over group
+    sizes 0 to u32's maximum and past it (saturated, floored at 1); HabitatType's serde codec and Debug (A)."""
+    m = g.Module("landscape")
+    rng = Rng(0x6C616E64)  # "land"
+    lm = LandscapeModel(T32)
+    tok, R, L = T32.tok, lm.R, lm.L
+    kinds = enum_variants("landscape", "HabitatType")
+    if kinds != HABITAT_TYPES:
+        raise SystemExit(f"gen: HabitatType's variants changed: {kinds}")
+
+    dens = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 0.8, 1.0, 5.0, 1e30, INF)]
+    covers = [R(x) for x in (NAN, -1.0, -0.0, 0.0, 0.1, 0.4, 0.5, 0.9, 1.0, 2.0, INF)]
+    dists = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 1.0, 5.0, 10.0, 25.0, 50.0, 1e30, INF)]
+    for i, pd in enumerate(dens):
+        for j, cv in enumerate(covers):
+            for d in dists[(i + j) % 3::3]:
+                m.row("landscape::perceived_risk", "C", [tok(pd), tok(cv), tok(d)], [tok(lm.risk(pd, cv, d))])
+    for _ in range(300):
+        pd, cv, d = R(rng.uniform(0.0, 2.0)), R(rng.unit()), R(rng.uniform(0.0, 100.0))
+        m.row("landscape::perceived_risk", "C", [tok(pd), tok(cv), tok(d)], [tok(lm.risk(pd, cv, d))])
+    for pd, cv, d in ((0.5, 0.1, 50.0), (0.5, 0.9, 5.0), (0.0, 0.5, 10.0), (0.8, 0.4, 25.0)):
+        m.row("landscape::perceived_risk", "C", [tok(R(pd)), tok(R(cv)), tok(R(d))],
+              [tok(lm.risk(R(pd), R(cv), R(d)))])
+
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.2, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 2.0, INF)]
+    for a in unit:
+        for b in unit:
+            m.row("landscape::fear_foraging_efficiency", "B", [tok(a), tok(b)], [tok(lm.efficiency(a, b))])
+            m.row("landscape::net_habitat_value", "B", [tok(a), tok(b)], [tok(lm.value(a, b))])
+    for _ in range(100):
+        a, b = R(rng.unit()), R(rng.unit())
+        m.row("landscape::fear_foraging_efficiency", "B", [tok(a), tok(b)], [tok(lm.efficiency(a, b))])
+        m.row("landscape::net_habitat_value", "B", [tok(a), tok(b)], [tok(lm.value(a, b))])
+    sizes = [0, 1, 2, 4, 9, 10, 16, 50, 100, 1 << 24, (1 << 24) + 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
+    for n in sizes:
+        for a in unit:
+            m.row("landscape::group_dilution", "B", [g.i(n), tok(a)], [tok(lm.dilution(n, a))])
+    for n in range(1, 101):
+        m.row("landscape::group_dilution", "B", [g.i(n), tok(R(0.5))], [tok(lm.dilution(n, R(0.5)))])
+
+    for n in kinds:
+        m.row("landscape::HabitatType::to_json", "A", [g.e("HabitatType", n)], [g.s(f'"{n}"')])
+        m.row("landscape::HabitatType::debug", "A", [g.e("HabitatType", n)], [g.s(n)])
+    docs = [f'"{n}"'.encode() for n in kinds] + [f'{{"{n}":null}}'.encode() for n in kinds]
+    docs += [b'"denseForest"', b'"Dense Forest"', b"0", b'{"Woodland":0}', b"null", b'["Waterhole"]', b' "RockyRefuge" ',
+             b'"Desert"', b'""']
+    for doc in docs:
+        try:
+            k = serde_unit(json_value(doc), kinds)
+        except JsonRefused:
+            k = None
+        m.row("landscape::HabitatType::from_json", "A", [g.sb(doc)],
+              [g.err("Deserialize") if k is None else g.e("HabitatType", kinds[k])])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -4021,8 +4128,8 @@ def quorum_time(sw, total, start, a, b, th, limit=1000):
 # energy_drain_from_drives, reactivity_from_habituation and actr_seed_from_memory. mood_from_threat_response reads
 # only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), then mood_from_contagion and
 # trust_from_cohesion (part 2, the latter over social's group_cohesion), then mood_from_territorial (part 6, over
-# territorial_response) and mood_from_signal (part 7), each part's rows appended after the earlier ones so those stay
-# as they are; M4 and M5 add bhava's other shapes. A `bhava::flow::` row is bhava's call chain
+# territorial_response) and mood_from_signal (part 7); M4 adds stress_from_landscape (part 2, over perceived_risk); each
+# part's rows appended after the earlier ones so those stay as they are; M4 and M5 add bhava's other shapes. A `bhava::flow::` row is bhava's call chain
 # through jantu: a jantu result fed to bhava's conversion, as bhava's documentation composes them.
 
 BHAVA_EMOTIONS = ["Joy", "Arousal", "Dominance", "Trust", "Interest", "Frustration"]
@@ -4134,6 +4241,12 @@ def bh_mood_from_signal(fu, i, h):
     eff = rclamp(f32(i * f32(bh_l("0.5") + f32(h * bh_l("0.5")))), 0.0, 1.0)
     coefs = BH_SIGNAL.get(fu, (None, "0.1", None, None, "0.1", None))
     return tuple(0.0 if c is None else f32(bh_l(c) * eff) for c in coefs)
+
+
+def bh_stress_from_landscape(r):
+    """`stress_from_landscape`: `(r · r).clamp(0, 1)`, r the perceived risk clamped to [0, 1]."""
+    rc = rclamp(r, 0.0, 1.0)
+    return rclamp(f32(rc * rc), 0.0, 1.0)
 
 
 def bh_trust_from_cohesion(c):
@@ -4307,6 +4420,20 @@ def bhava_rows():
             i, h = R(rng.unit()), R(rng.unit())
             ins = [g.e("SignalModality", smods[rng.int(0, 5)]), g.e("SignalFunction", name), tok(i), tok(h)]
             m.row("bhava::compat::mood_from_signal", "B", ins, [tok(x) for x in bh_mood_from_signal(name, i, h)])
+
+    # M4 part 2: stress_from_landscape, alone and fed perceived_risk's answer, as bhava documents.
+    risks = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.5, 0.6, 0.9, 1.0, 2.0, INF)]
+    risks += [T32.next_down(1.0)] + [R(rng.unit()) for _ in range(20)]
+    for r in risks:
+        m.row("bhava::compat::stress_from_landscape", "B", [tok(r)], [tok(bh_stress_from_landscape(r))])
+    llm = LandscapeModel(T32)
+    places = [(0.5, 0.1, 50.0), (0.5, 0.9, 5.0), (0.0, 0.5, 10.0), (0.8, 0.4, 25.0), (2.0, 0.0, 100.0), (NAN, 0.5, 1.0)]
+    places += [(rng.uniform(0.0, 2.0), rng.unit(), rng.uniform(0.0, 100.0)) for _ in range(30)]
+    for pd, cv, d in places:
+        pd, cv, d = R(pd), R(cv), R(d)
+        risk = llm.risk(pd, cv, d)
+        m.row("bhava::flow::landscape_stress", "B", [tok(pd), tok(cv), tok(d)],
+              [tok(risk), tok(bh_stress_from_landscape(risk))])
     return m
 
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
@@ -4315,7 +4442,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("memory", memory_rows), ("social", social_rows), ("contagion", contagion_rows),
            ("kin", kin_rows), ("pack", pack_rows), ("swarm", swarm_rows),
            ("territory", territory_rows), ("signals", signals_rows),
-           ("foraging", foraging_rows), ("bhava", bhava_rows)]
+           ("foraging", foraging_rows), ("landscape", landscape_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

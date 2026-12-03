@@ -51,6 +51,8 @@ include "src/signals_shared.cyr"
 include "src/signals.cyr"
 include "src/foraging_shared.cyr"
 include "src/foraging.cyr"
+include "src/landscape_shared.cyr"
+include "src/landscape.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -785,6 +787,63 @@ fn bench_foraging(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `landscape` (rust-old/benches/benchmarks.rs `bench_landscape`), the same bodies:
+# perceived_risk(0.8, 0.4, 25); fear_foraging_efficiency(0.6, 0.7); group_dilution(16, 0.5). A million calls each, in
+# batches of 1,000. Returns 0.
+fn bench_landscape(): i64 {
+    var pd: f32 = f32_from(0.8);
+    var cv: f32 = f32_from(0.4);
+    var d: f32 = f32_from(25.0);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("landscape/perceived_risk");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var r: f32 = jnt_perceived_risk(pd, cv, d);
+            acc = acc + r;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var risk: f32 = f32_from(0.6);
+    var hunger: f32 = f32_from(0.7);
+    var e = bench_new("landscape/fear_foraging_efficiency");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(e);
+        var j = 0;
+        while (j < 1000) {
+            var f: f32 = jnt_fear_foraging_efficiency(risk, hunger);
+            acc = acc + f;
+            j = j + 1;
+        }
+        bench_batch_stop(e, 1000);
+        k = k + 1;
+    }
+    bench_report(e);
+    var act: f32 = f32_from(0.5);
+    var g = bench_new("landscape/group_dilution");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(g);
+        var m = 0;
+        while (m < 1000) {
+            var dl: f32 = jnt_group_dilution(16, act);
+            acc = acc + dl;
+            m = m + 1;
+        }
+        bench_batch_stop(g, 1000);
+        k = k + 1;
+    }
+    bench_report(g);
+    if (acc < f32_from(0.0)) { println("bench: a landscape answer went negative"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -982,6 +1041,7 @@ fn main(): i64 {
     bench_territory();
     bench_signals();
     bench_foraging();
+    bench_landscape();
     return 0;
 }
 

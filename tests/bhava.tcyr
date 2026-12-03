@@ -2,11 +2,11 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
-# memory, hierarchy positions, contagion, cohesion, territorial responses and signals are transcribed in
-# tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own tests and doc
-# examples of those conversions run on the port, as bhava wrote them, to show its calls carry over (port plan §6.2,
-# consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them (`# bhava`
-# markers, not `# rust`).
+# memory, hierarchy positions, contagion, cohesion, territorial responses, signals and the landscape's risk are
+# transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own
+# tests and doc examples of those conversions run on the port, as bhava wrote them, to show its calls carry over (port
+# plan §6.2, consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them
+# (`# bhava` markers, not `# rust`).
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -39,6 +39,8 @@ include "src/territory.cyr"
 include "src/signals_data.cyr"
 include "src/signals_shared.cyr"
 include "src/signals.cyr"
+include "src/landscape_shared.cyr"
+include "src/landscape.cyr"
 include "tests/bhava_compat.cyr"
 
 # Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
@@ -606,6 +608,46 @@ fn doc_mood_from_signal() {
     return 0;
 }
 
+# High perceived risk is stressful.
+# bhava src/compat.rs: high_risk_high_stress
+fn high_risk_high_stress() {
+    test_group("bhava: high_risk_high_stress");
+    var s: f32 = _bh_stress_from_landscape(f32_from(0.9));
+    assert(s > f32_from(0.5), "stress_from_landscape(0.9) > 0.5");
+    return 0;
+}
+
+# Low perceived risk is barely so.
+# bhava src/compat.rs: low_risk_low_stress
+fn low_risk_low_stress() {
+    test_group("bhava: low_risk_low_stress");
+    var s: f32 = _bh_stress_from_landscape(f32_from(0.1));
+    assert(s < f32_from(0.1), "stress_from_landscape(0.1) < 0.1");
+    return 0;
+}
+
+# Doubling the risk more than doubles the stress.
+# bhava src/compat.rs: stress_from_landscape_quadratic
+fn stress_from_landscape_quadratic() {
+    test_group("bhava: stress_from_landscape_quadratic");
+    var low: f32 = _bh_stress_from_landscape(f32_from(0.3));
+    var high: f32 = _bh_stress_from_landscape(f32_from(0.6));
+    var twice: f32 = low * f32_from(2.0);
+    assert(high > twice, "high > low * 2.0");
+    return 0;
+}
+
+# stress_from_landscape's doc example.
+# bhava src/compat.rs: doc stress_from_landscape
+fn doc_stress_from_landscape() {
+    test_group("bhava: the stress_from_landscape doc example");
+    var dangerous: f32 = _bh_stress_from_landscape(f32_from(0.9));
+    var safe: f32 = _bh_stress_from_landscape(f32_from(0.1));
+    assert(dangerous > safe, "dangerous > safe");
+    assert(dangerous > f32_from(0.5), "dangerous > 0.5");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -651,6 +693,10 @@ fn main() {
     food_call_positive_mood();
     dishonest_signal_reduced_effect();
     doc_mood_from_signal();
+    high_risk_high_stress();
+    low_risk_low_stress();
+    stress_from_landscape_quadratic();
+    doc_stress_from_landscape();
     return assert_summary();
 }
 
