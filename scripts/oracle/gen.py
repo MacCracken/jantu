@@ -1515,6 +1515,19 @@ def stress_sessions(rng):
     return out
 
 
+def allostatic_load_script():
+    """McEwen & Stellar's allostatic load (1993; McEwen 1998) as one stress.rs session, a step an hour, ops as
+    stress_sessions': (A) one acute stressor of 0.8, then two safe days (safety 0.9), the response that shuts off;
+    (B) 'repeated hits', fourteen days of four stressors of 0.7 a day with six unsafe hours (safety 0.1) after each,
+    the load that builds as resilience erodes; (C) thirty safe days (safety 1), the load that outlasts its cause."""
+    ops = [(0, 0.8, 0.0)] + [(1, 1.0, 0.9)] * 48
+    for _ in range(14):
+        for _ in range(4):
+            ops += [(0, 0.7, 0.0)] + [(1, 1.0, 0.1)] * 6
+    ops += [(1, 1.0, 1.0)] * (24 * 30)
+    return ops
+
+
 def stress_rows():
     """stress.rs (M2 part 1), the f32 tier (the f64 tier's rows come at M8): StressState::new and default (A);
     apply_stressor (B) and recover (C, exp) one step at a time over the state's and inputs' edges (NaN, ±inf, ±0, the
@@ -1627,6 +1640,17 @@ def stress_rows():
             k = None
         outs = [g.err("Deserialize")] if k is None else [g.e("StressorType", variants[k])]
         m.row("stress::StressorType::from_json", "A", [g.sb(doc)], outs)
+
+    # The reference scenario (port plan §6.2): allostatic load, frame by frame.
+    ops = allostatic_load_script()
+    st = sm.new()
+    for at in range(0, len(ops), 20):
+        ins = st_toks(st)
+        for kind, a, b in ops[at:at + 20]:
+            a32, b32 = R(a), R(b)
+            ins += [g.i(kind), tok(a32), tok(b32)]
+            st = sm.apply(st, a32) if kind == 0 else sm.recover(st, a32, b32)
+        m.row("stress::scenario::allostatic_load", "T", ins, st_toks(st))
     return m
 
 
@@ -2084,6 +2108,20 @@ def habituation_sessions(rng, hm):
     return out
 
 
+def dual_process_scripts():
+    """Groves & Thompson's dual-process habituation (1970), with Thompson & Spencer's (1966) properties, as
+    habituation.rs sessions under the default parameters, a trial every 10 time units. Op (0, i) exposes, (1, dt)
+    decays, and (2, i) adds dishabituation_boost(i) to sensitization, as 1.2.0's dishabituation test does. A weak
+    stimulus (0.2) for 40 trials, a rest of 500, then 10 trials again (decrement, spontaneous recovery, faster
+    re-habituation); a strong one (0.8) for 40 trials (less habituation); the weak series, a strong extraneous stimulus
+    (0.9), then 5 trials (dishabituation); five intense exposures (1.0), then 20 units of rest (sensitization, which
+    fades faster than habituation)."""
+    def trials(i, n):
+        return [(0, i), (1, 10.0)] * n
+    return [trials(0.2, 40) + [(1, 500.0)] + trials(0.2, 10), trials(0.8, 40),
+            trials(0.2, 40) + [(2, 0.9)] + trials(0.2, 5), [(0, 1.0)] * 5 + [(1, 1.0)] * 20]
+
+
 def habituation_rows():
     """habituation.rs (M2 part 4), the f32 tier: StimulusResponse's new and default and HabituationParams' default
     (A); expose (B) and decay (C, exp) one step at a time over each field's edges (NaN, ±inf, ±0, the 1e-6 floors,
@@ -2263,6 +2301,22 @@ def habituation_rows():
         xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
         outs = [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs]
         m.row("habituation::HabituationParams::from_json", "A", [g.sb(doc)], outs)
+
+    # The reference scenario (port plan §6.2): dual-process habituation, frame by frame.
+    for ops in dual_process_scripts():
+        st = hm.new()
+        for at in range(0, len(ops), 20):
+            ins = p_toks(d) + st_toks(st)
+            for kind, a in ops[at:at + 20]:
+                a32 = R(a)
+                ins += [g.i(kind), tok(a32)]
+                if kind == 0:
+                    st = hm.expose(st, a32, d)
+                elif kind == 1:
+                    st = hm.decay(st, a32, d)
+                else:
+                    st = (st[0], R(st[1] + hm.boost(a32, d)), st[2])
+            m.row("habituation::scenario::dual_process", "T", ins, st_toks(st))
     return m
 
 
@@ -2529,10 +2583,172 @@ def memory_rows():
         m.row("memory::MemoryTrace::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
     return m
 
+
+# ── bhava's call shapes (the M2 exit) ──
+#
+# bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
+# item 10 and §6.2 pin those calls, as rasayan pinned sharira's. They are bhava's code, not jantu's spec, so they are
+# transcribed here by hand in bhava's operation order (every operation rounded to binary32, bhava's literals the
+# nearest binary32 of their text, Rust's clamp), over the port's M2 models; the harness composes the same calls in
+# tests/bhava_compat.cyr. M2's six: load_from_stress, mood_shift_from_instinct, instinct_layer_score,
+# energy_drain_from_drives, reactivity_from_habituation and actr_seed_from_memory. mood_from_threat_response reads
+# only the enum, which the survival rows pin. M3–M5 add bhava's other shapes.
+
+BHAVA_EMOTIONS = ["Joy", "Arousal", "Dominance", "Trust", "Interest", "Frustration"]
+
+
+def bh_l(text):
+    return rs.decimal_to(text, 32)
+
+
+def bh_load_from_stress(st):
+    """`(acute · (1 − resilience) · 0.3 + chronic · 0.7).clamp(0, 1)`."""
+    a, c, r = st
+    acute = f32(f32(a * f32(bh_l("1.0") - r)) * bh_l("0.3"))
+    return rclamp(f32(acute + f32(c * bh_l("0.7"))), 0.0, 1.0)
+
+
+def bh_mood_shift(kinds, k, prio):
+    """(emotion, magnitude) of `mood_shift_from_instinct`: the priority clamped to [0, 1], scaled by the type's arm."""
+    i = rclamp(prio, 0.0, 1.0)
+    arms = {"Fear": ("Arousal", None), "Aggression": ("Frustration", None), "Hunger": ("Frustration", "0.5"),
+            "Thirst": ("Frustration", "0.5"), "Curiosity": ("Interest", None), "Social": ("Trust", None),
+            "Nurturing": ("Joy", "0.6"), "Reproduction": ("Arousal", "0.4"), "Rest": ("Arousal", "-0.5")}
+    emotion, scale = arms.get(kinds[k], ("Interest", "0.2"))
+    if scale is None:
+        return emotion, i
+    if scale.startswith("-"):
+        return emotion, f32(-i * bh_l(scale[1:]))  # `-intensity * 0.5`: the negation first
+    return emotion, f32(i * bh_l(scale))
+
+
+def bh_layer_score(prios):
+    """`dominant_instinct(instincts).map(|i| i.priority.clamp(0, 1)).unwrap_or(0.0)`, the port's dominant_instinct."""
+    k = dominant(prios)
+    return 0.0 if k < 0 else rclamp(prios[k], 0.0, 1.0)
+
+
+def bh_energy_drain(kinds, insts):
+    """`energy_drain_from_drives`: 0 for none; otherwise each priority clamped to [0, 1], added, or 0.3 of it taken
+    away for Rest, from a +0 total, then the mean (`total / count as f32`) clamped to [0, 1]."""
+    if not insts:
+        return 0.0
+    total = 0.0
+    for k, prio in insts:
+        p = rclamp(prio, 0.0, 1.0)
+        total = f32(total - f32(p * bh_l("0.3"))) if kinds[k] == "Rest" else f32(total + p)
+    return rclamp(f32(total / f32(float(len(insts)))), 0.0, 1.0)
+
+
+def bh_reactivity(hm, st):
+    """`response.response_multiplier().clamp(0, 2)`."""
+    return rclamp(hm.multiplier(st), 0.0, 2.0)
+
+
+def bh_actr_seed(st):
+    """`(valence.clamp(-1, 1), strength.clamp(0, 1))`."""
+    return rclamp(st[3], bh_l("-1.0"), 1.0), rclamp(st[1], 0.0, 1.0)
+
+
+def bhava_rows():
+    """bhava 2.0.0's call shapes over jantu's M2 types (the M2 exit), the f32 tier: each of the six conversions over its
+    inputs' edges (NaN, ±inf, ±0, past the ranges) and draws, the instinct slices empty, single, tied, with NaN and
+    with Rest among the drives (B; actr_seed_from_memory A); and bhava's sessions (T), frame by frame: its tests' and
+    doc examples' runs and 60-Hz game loops, each frame's state with bhava's value of it."""
+    m = g.Module("bhava")
+    rng = Rng(0x62686176)  # "bhav"
+    tok, R = T32.tok, T32.rnd
+    sm, hm, mm = StressModel(T32), HabituationModel(T32), MemoryModel(T32)
+    kinds = instinct_spec()[0]
+    mkinds = enum_variants("memory", "MemoryType")
+
+    def emo(name):
+        return g.e("Emotion", name)
+
+    edges = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.3, 0.5, 0.9, 1.0, 2.0, INF)]
+    for a in edges:
+        for c in edges[::2]:
+            for r in edges[1::2]:
+                st = (a, c, r)
+                m.row("bhava::compat::load_from_stress", "B", [tok(x) for x in st], [tok(bh_load_from_stress(st))])
+    for _ in range(60):
+        st = (R(rng.unit()), R(rng.unit()), R(rng.unit()))
+        m.row("bhava::compat::load_from_stress", "B", [tok(x) for x in st], [tok(bh_load_from_stress(st))])
+    prios = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.2, 0.5, 0.7, 0.8, 0.9, 1.0, 2.0, INF)]
+    prios += [R(rng.unit()) for _ in range(4)]
+    for k in range(len(kinds)):
+        for pr in prios:
+            e, mag = bh_mood_shift(kinds, k, pr)
+            m.row("bhava::compat::mood_shift_from_instinct", "B", [g.e("InstinctType", kinds[k]), tok(pr)],
+                  [emo(e), tok(mag)])
+    rest = kinds.index("Rest")
+    slices = [[]] + [[(k, pr)] for k in range(len(kinds)) for pr in prios[::3]]
+    slices += [[(0, R(0.5)), (2, R(0.5))], [(2, NAN), (0, R(0.4))], [(0, R(0.4)), (2, NAN)], [(2, NAN), (rest, NAN)],
+               [(rest, R(0.9))], [(rest, R(0.9)), (2, R(0.9))], [(rest, 1.0)] * 3, [(2, -0.0), (rest, -0.0)],
+               [(k, R(0.25 * (k % 5))) for k in range(len(kinds))], [(2, INF), (rest, INF), (0, -INF)]]
+    for _ in range(40):
+        n = rng.int(1, 9)
+        slices.append([(rng.int(0, len(kinds) - 1), R(rng.uniform(-0.2, 1.2))) for _ in range(n)])
+    for sl in slices:
+        ins = [x for k, pr in sl for x in (g.e("InstinctType", kinds[k]), tok(pr))]
+        m.row("bhava::compat::instinct_layer_score", "B", ins, [tok(bh_layer_score([pr for _, pr in sl]))])
+        m.row("bhava::compat::energy_drain_from_drives", "B", ins, [tok(bh_energy_drain(kinds, sl))])
+    hvals = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, 0.5, 0.9, 1.0, 2.0, INF)]
+    svals = [R(x) for x in (NAN, -1.0, -0.0, 0.0, 0.5, 1.0, 1.5, 3.0, INF)]
+    for h in hvals:
+        for sv in svals:
+            st = (h, sv, 7)
+            m.row("bhava::compat::reactivity_from_habituation", "B", [tok(h), tok(sv), g.i(7)],
+                  [tok(bh_reactivity(hm, st))])
+    vals = [R(x) for x in (NAN, -INF, -2.0, -1.0, -0.8, -0.0, 0.0, 0.6, 1.0, 2.0, INF)]
+    for i, sv in enumerate(vals):
+        for j, va in enumerate(vals):
+            st = ((i + j) % len(mkinds), sv, 1, va)
+            ins = [g.e("MemoryType", mkinds[st[0]]), tok(sv), g.i(1), tok(va)]
+            m.row("bhava::compat::actr_seed_from_memory", "A", ins, [tok(x) for x in bh_actr_seed(st)])
+
+    # bhava's sessions: its tests' and doc examples' runs, then 60-Hz game loops (1,200 frames: 20 seconds).
+    def frames(name, start, ops, toks, step, value, pre=()):
+        st = start
+        for at in range(0, len(ops), 20):
+            ins = list(pre) + toks(st)
+            for op in ops[at:at + 20]:
+                ins += [g.i(op[0])] + [tok(R(x)) for x in op[1:]]
+                st = step(st, op)
+            m.row(name, "T", ins, toks(st) + [tok(x) for x in value(st)])
+
+    def stress_step(st, op):
+        return sm.apply(st, R(op[1])) if op[0] == 0 else sm.recover(st, R(op[1]), R(op[2]))
+
+    loop = [(0, 0.6, 0.0) if f % 120 == 0 else (1, 1.0 / 60.0, 0.5) for f in range(1200)]
+    for ops in ([(0, 0.8, 0.0)] * 10, [(0, 0.7, 0.0)] * 20, loop):
+        frames("bhava::session::stress", sm.new(), ops, lambda st: [tok(x) for x in st], stress_step,
+               lambda st: [bh_load_from_stress(st)])
+    d = hm.params_default()
+
+    def hab_step(st, op):
+        return hm.expose(st, R(op[1]), d) if op[0] == 0 else hm.decay(st, R(op[1]), d)
+
+    loop = [(0, 0.3) if f % 30 == 0 else (1, 1.0 / 60.0) for f in range(1200)]
+    for ops in ([(0, 0.3)] * 20, [(0, 0.3)] * 30, loop):
+        frames("bhava::session::habituation", hm.new(), ops, lambda st: [tok(st[0]), tok(st[1]), g.i(st[2])],
+               hab_step, lambda st: [bh_reactivity(hm, st)], [tok(x) for x in d])
+
+    def mem_step(st, op):
+        return mm.reinforce(st, R(op[1])) if op[0] == 0 else mm.forget(st, R(op[1]))
+
+    loop = [(0, 0.4) if f % 300 == 299 else (1, 1.0 / 60.0) for f in range(1200)]
+    L = mm.L
+    for start in (mm.new(3, L("0.9"), L("-0.8")), mm.new(0, L("0.7"), L("0.6"))):
+        frames("bhava::session::memory", start, loop,
+               lambda st: [g.e("MemoryType", mkinds[st[0]]), tok(st[1]), g.i(st[2]), tok(st[3])], mem_step,
+               bh_actr_seed)
+    return m
+
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
-           ("memory", memory_rows)]
+           ("memory", memory_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

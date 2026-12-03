@@ -95,6 +95,15 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   MemoryTrace reader clamps strength and valence as `new` does, where 1.2.0 kept any value (ADR 002 row 11). Counts
   are i64s saturated into u32's range. `tests/memory.tcyr` holds memory.rs's 14 tests and 5 doc tests (71
   assertions), with binary32's stall at a count of 27,958 checked in the f32 tier and its absence in the f64 tier.
+- **Reference scenarios** (the M2 exit; port-parity.md §13): allostatic load (McEwen & Stellar) and dual-process
+  habituation (Groves & Thompson, with Thompson & Spencer's properties) as scripted sessions, 59 and 17 class-T frames,
+  and as suite tests that assert the properties in both tiers: a transient acute response, load that builds under
+  repeated hits and outlasts them; decrement, the intensity effect, spontaneous recovery, faster re-habituation,
+  dishabituation and sensitization.
+- **bhava's call shapes** (the M2 exit; port-parity.md §13): bhava 2.0.0's six conversions from stress, instincts,
+  habituation and memory, transcribed in `gen.py` and `tests/bhava_compat.cyr`, pinned by 1,320 rows in a new
+  `tests/golden/bhava.tsv` (bhava's sessions among them, as 60-Hz game loops). `tests/bhava.tcyr` runs bhava's own 13
+  tests and 6 doc examples of them on the port.
 - **Generated constructor literals**: `gen.py` writes each module's `Default` and `new` literals as
   `src/<module>_data.cyr`, both tiers (instinct's weights and defaults; stress's `new`, which had been typed by hand;
   habituation's, with the first integer literal as a shared `const`).
@@ -106,8 +115,9 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   `JantuError`'s codec, the float Debug writers and each module's readers, under `--poison --bounds`. Every number
   read writes back to text that reads to the same bits, and every struct read round-trips.
 - **Golden rows**: `error`, 1,101 rows (messages, Display, Debug, a str's Debug, the JSON codec), checked against a
-  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,732; `instinct`, 1,319;
-  `survival`, 4,781; `habituation`, 9,568; `memory`, 8,881. The corpus is 112,520 rows, all ok on four targets.
+  Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
+  `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `bhava`, 1,320. The corpus is 113,916 rows, all ok on
+  four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

@@ -280,6 +280,67 @@ fn doc_immune_function() {
     return 0;
 }
 
+# Recovers *s for n steps of dt at the given safety. Returns 0.
+fn recover_n(s: *Jnt64StressState, n, dt: f64, safety: f64): i64 {
+    var k = 0;
+    while (k < n) {
+        jnt64_stress_state_recover(s, dt, safety);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# The reference scenario (port plan §6.2): allostatic load (McEwen & Stellar 1993; McEwen 1998), a step an hour, the
+# script tests/golden/stress.tsv pins frame by frame (gen.py's allostatic_load_script). The response to one acute
+# stressor shuts off within a day, leaving chronic load almost untouched; repeated hits with too little safe recovery
+# build chronic load past the 0.6 threshold as resilience erodes, suppressing immune function and amplifying anxiety
+# drives over luxury ones; and the load outlasts its cause, chronic stress clearing over weeks where acute stress
+# clears in a day.
+fn allostatic_load_scenario() {
+    test_group("stress: the allostatic load scenario (McEwen & Stellar)");
+    var s: Jnt64StressState;
+    jnt64_stress_state_new(&s);
+    jnt64_stress_state_apply_stressor(&s, 0.8);
+    var peak: f64 = s.acute;
+    assert(peak > 0.35, "an acute stressor spikes acute stress");
+    recover_n(&s, 48, 1.0, 0.9);
+    var a48: f64 = s.acute;
+    var c48: f64 = s.chronic;
+    assert(a48 < 0.01, "and the response shuts off in two safe days");
+    assert(c48 < 0.05, "leaving chronic load almost untouched");
+    var day = 0;
+    var chronic_on = 0 - 1;
+    while (day < 14) {
+        var k = 0;
+        while (k < 4) {
+            jnt64_stress_state_apply_stressor(&s, 0.7);
+            recover_n(&s, 6, 1.0, 0.1);
+            k = k + 1;
+        }
+        day = day + 1;
+        if (chronic_on < 0 && jnt64_stress_state_is_chronically_stressed(&s) == 1) { chronic_on = day; }
+    }
+    assert(chronic_on > 0 && chronic_on <= 5, "repeated hits: chronically stressed within five days");
+    var r: f64 = s.resilience;
+    assert(r < 0.5, "resilience eroded");
+    var c: f64 = s.chronic;
+    var immune: f64 = jnt64_immune_function(c, r);
+    var anxious: f64 = jnt64_stress_drive_modifier(c, 1);
+    var luxury: f64 = jnt64_stress_drive_modifier(c, 0);
+    assert(immune < 0.5, "immune function suppressed");
+    assert(anxious > 1.4 && luxury < 0.5, "anxiety drives amplified, luxury drives suppressed");
+    recover_n(&s, 24, 1.0, 1.0);
+    var a1: f64 = s.acute;
+    assert(a1 < 0.1, "a safe day clears acute stress");
+    assert_eq(jnt64_stress_state_is_chronically_stressed(&s), 1, "but not the chronic load");
+    recover_n(&s, 24 * 29, 1.0, 1.0);
+    var c30: f64 = s.chronic;
+    var r30: f64 = s.resilience;
+    assert(c30 < 0.05, "thirty safe days clear it");
+    assert(r30 > 0.99, "and restore resilience");
+    return 0;
+}
+
 # The Cyrius surface: default is new; the texts are 1.x's; a short buffer gets the whole length and nothing past its
 # room; a value that is no variant writes nothing; a refused document leaves the state as it was.
 fn stress_surface() {
@@ -332,6 +393,7 @@ fn main() {
     doc_stress_state();
     doc_stress_drive_modifier();
     doc_immune_function();
+    allostatic_load_scenario();
     stress_surface();
     return assert_summary();
 }

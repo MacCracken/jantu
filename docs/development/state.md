@@ -27,8 +27,20 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M2 part 3: survival (select_threat_response, SurvivalState, ThreatResponse), the first integration test | done 2026-12-02 |
 | M2 part 4: habituation (StimulusResponse, HabituationParams, expose and decay with their sessions) | done 2026-12-02 |
 | M2 part 5: memory (MemoryTrace, MemoryType, the free functions; the reader's D11 clamp) | done 2026-12-02 |
-| M2 exit: the reference scenarios and bhava's shapes | next |
+| M2 exit: the reference scenarios (allostatic load, dual-process habituation) and bhava's call shapes | done 2026-12-02: **M2 complete** |
+| M3 part 1: social (HierarchyPosition, the contests and cohesion) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M2 exit, 2026-12-02** (port-parity.md §13):
+- **Reference scenarios** (port plan §6.2): allostatic load (McEwen & Stellar) as `stress::scenario::allostatic_load`,
+  59 frames, and dual-process habituation (Groves & Thompson) as `habituation::scenario::dual_process`, 17 frames.
+  Suite tests assert their properties in both tiers: `allostatic_load_scenario` in `tests/stress.tcyr` (now 61
+  assertions) and `dual_process_scenario` in `tests/habituation.tcyr` (57).
+- **bhava's call shapes:** bhava 2.0.0's six conversions over the M2 types, transcribed in `gen.py` and
+  `tests/bhava_compat.cyr`, pinned by `tests/golden/bhava.tsv` (1,320 rows, its sessions among them).
+  `tests/bhava.tcyr` runs bhava's 13 tests and 6 doc examples of them (25 assertions).
+- **M2 totals:** five modules, 79 of 79 Rust tests and the first integration test ported, 13 of 13 benches twinned.
+  The corpus is 113,916 rows on four targets.
 
 **M2 part 5, 2026-12-02** (port-parity.md §12, ADR 002 row 11 as built):
 - **`src/memory.cyr`** (the f32 tier), **`src/memory_shared.cyr`** (MemoryType, its codec and Debug, the field names)
@@ -324,13 +336,14 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 
 ## Tests
 
-The parity corpus: 112,520 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
-debug 25,342, stress 5,732, instinct 1,319, survival 4,781, habituation 9,568, memory 8,881), all ok on x86_64 ELF,
-`--bounds`, PE and aarch64.
+The parity corpus: 113,916 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
+debug 25,342, stress 5,791, instinct 1,319, survival 4,781, habituation 9,585, memory 8,881, bhava 1,320), all ok on
+x86_64 ELF, `--bounds`, PE and aarch64.
 - **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/instinct.tcyr` 78,
-  `tests/logging.tcyr` 75, `tests/memory.tcyr` 71, `tests/stress.tcyr` 50, `tests/habituation.tcyr` 49,
-  `tests/survival.tcyr` 41, `tests/debug.tcyr` 34, `tests/math.tcyr` 17, `tests/integration.tcyr` 3 and the smoke
-  suite 2; the f64 twins in `tests/f64/` (stress 50, instinct 78, survival 41, habituation 49, memory 71).
+  `tests/logging.tcyr` 75, `tests/memory.tcyr` 71, `tests/stress.tcyr` 61, `tests/habituation.tcyr` 57,
+  `tests/survival.tcyr` 41, `tests/debug.tcyr` 34, `tests/bhava.tcyr` 25 (bhava's own), `tests/math.tcyr` 17,
+  `tests/integration.tcyr` 3 and the smoke suite 2; the f64 twins in `tests/f64/` (stress 61, instinct 78, survival
+  41, habituation 57, memory 71).
 - **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers, `JantuError`'s codec, the float Debug
   writers, and each module's readers: stress, instinct, survival, habituation, memory).
 - **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
@@ -352,5 +365,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-The M2 exit: the reference scenarios and bhava's instinct, stress, memory and habituation shapes (port plan §9).
-Then M3.
+M3 part 1: `social` (HierarchyPosition, a clamped newtype with a validating reader and `cmp`, the dominance contests
+and `group_cohesion`), then contagion, kin, pack, swarm, territory and signals, each with bhava's shapes over its
+types where bhava has one (hierarchy, contagion, territory, signals).

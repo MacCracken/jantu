@@ -1,0 +1,140 @@
+# bhava_compat.cyr — bhava 2.0.0's calls into jantu's M2 types, transcribed for the tests (not part of jantu)
+#
+# bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation and memory
+# into its mood model. Port plan §2 item 10 and §6.2 pin those call shapes, as rasayan pinned sharira's: these are
+# bhava's functions over jantu's Cyrius API, in bhava's operation order, for tests/parity.tcyr (the `bhava` rows, whose
+# model is gen.py's bhava section) and tests/bhava.tcyr (bhava's own tests and doc examples of them). A Rust tuple
+# return is two functions here. mood_from_threat_response reads only the enum, which the survival rows pin; M3–M5 add
+# bhava's other shapes. The including file includes jantu's modules first.
+
+# bhava's Emotion variants, in declaration order (src/mood/types.rs).
+var _BH_EMOTION_NAMES = "Joy\0Arousal\0Dominance\0Trust\0Interest\0Frustration\0";
+
+# The number of Emotion variants.
+const _BH_EMOTION_COUNT = 6;
+
+# bhava's Emotion, as indices into _BH_EMOTION_NAMES.
+enum BhEmotion {
+    BH_JOY = 0;
+    BH_AROUSAL = 1;
+    BH_DOMINANCE = 2;
+    BH_TRUST = 3;
+    BH_INTEREST = 4;
+    BH_FRUSTRATION = 5;
+}
+
+# bhava's `load_from_stress`: the allostatic load input, acute × (1 − resilience) × 0.3 + chronic × 0.7, clamped to
+# [0, 1]. Returns the bits.
+fn _bh_load_from_stress(s: *JntStressState): i64 {  # f32
+    var one: f32 = f32_from(1.0);
+    var ur: f32 = one - s.resilience;
+    var acute: f32 = s.acute * ur * f32_from(0.3);
+    var chronic: f32 = s.chronic * f32_from(0.7);
+    var sum: f32 = acute + chronic;
+    var r: f32 = _jnt_clamp(sum, f32_from(0.0), one);
+    return r;
+}
+
+# The emotion of bhava's `mood_shift_from_instinct`: Arousal for fear, reproduction and rest; Frustration for
+# aggression, hunger and thirst; Interest for curiosity (and any other type, its `_` arm); Trust for social; Joy for
+# nurturing. Returns a BH_* index.
+fn _bh_mood_shift_emotion(p: *JntInstinct): i64 {
+    var t = p.instinct_type;
+    if (t == JNT_INSTINCT_TYPE_FEAR || t == JNT_INSTINCT_TYPE_REPRODUCTION || t == JNT_INSTINCT_TYPE_REST) {
+        return BH_AROUSAL;
+    }
+    if (t == JNT_INSTINCT_TYPE_AGGRESSION || t == JNT_INSTINCT_TYPE_HUNGER || t == JNT_INSTINCT_TYPE_THIRST) {
+        return BH_FRUSTRATION;
+    }
+    if (t == JNT_INSTINCT_TYPE_SOCIAL) { return BH_TRUST; }
+    if (t == JNT_INSTINCT_TYPE_NURTURING) { return BH_JOY; }
+    return BH_INTEREST;
+}
+
+# The magnitude of bhava's `mood_shift_from_instinct`: the priority clamped to [0, 1], times 0.5 for hunger and thirst,
+# 0.6 for nurturing, 0.4 for reproduction, −0.5 for rest (`-intensity * 0.5`, the negation first), 0.2 for a type no
+# arm names, and as it is otherwise. Returns the bits.
+fn _bh_mood_shift_magnitude(p: *JntInstinct): i64 {  # f32
+    var pr: f32 = p.priority;
+    var i: f32 = _jnt_clamp(pr, f32_from(0.0), f32_from(1.0));
+    var t = p.instinct_type;
+    var r: f32 = i;
+    if (t == JNT_INSTINCT_TYPE_HUNGER || t == JNT_INSTINCT_TYPE_THIRST) {
+        r = i * f32_from(0.5);
+    } elif (t == JNT_INSTINCT_TYPE_NURTURING) {
+        r = i * f32_from(0.6);
+    } elif (t == JNT_INSTINCT_TYPE_REPRODUCTION) {
+        r = i * f32_from(0.4);
+    } elif (t == JNT_INSTINCT_TYPE_REST) {
+        var ni: f32 = -i;
+        r = ni * f32_from(0.5);
+    } elif (t != JNT_INSTINCT_TYPE_FEAR && t != JNT_INSTINCT_TYPE_AGGRESSION && t != JNT_INSTINCT_TYPE_CURIOSITY
+      && t != JNT_INSTINCT_TYPE_SOCIAL) {
+        r = i * f32_from(0.2);
+    }
+    return r;
+}
+
+# bhava's `instinct_layer_score`: the dominant instinct's priority among the n at p, clamped to [0, 1], or 0 for
+# none, through the port's dominant_instinct (its D11 NaN rule). Returns the bits.
+fn _bh_instinct_layer_score(p: *JntInstinct, n): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var k = jnt_dominant_instinct(p, n);
+    if (k < 0) { return zero; }
+    var e: *JntInstinct = p + k;
+    var pr: f32 = e.priority;
+    var r: f32 = _jnt_clamp(pr, zero, f32_from(1.0));
+    return r;
+}
+
+# bhava's `energy_drain_from_drives`: 0 for no instincts; otherwise each priority clamped to [0, 1] is added to a +0
+# total, or for rest 0.3 of it taken away, and the mean (`total / count as f32`) is clamped to [0, 1]. Returns the
+# bits.
+fn _bh_energy_drain_from_drives(p: *JntInstinct, n): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (n <= 0) { return zero; }
+    var total: f32 = f32_from(0.0);
+    var count = 0;
+    var k = 0;
+    while (k < n) {
+        var e: *JntInstinct = p + k;
+        var pr: f32 = e.priority;
+        var c: f32 = _jnt_clamp(pr, zero, one);
+        if (e.instinct_type == JNT_INSTINCT_TYPE_REST) {
+            var d: f32 = c * f32_from(0.3);
+            total = total - d;
+        } else {
+            total = total + c;
+        }
+        count = count + 1;
+        k = k + 1;
+    }
+    var cf: f32 = _jnt_of_int(count);
+    var avg: f32 = total / cf;
+    var r: f32 = _jnt_clamp(avg, zero, one);
+    return r;
+}
+
+# bhava's `reactivity_from_habituation`: the response multiplier clamped to [0, 2]. Returns the bits.
+fn _bh_reactivity_from_habituation(sr: *JntStimulusResponse): i64 {  # f32
+    var m: f32 = jnt_stimulus_response_response_multiplier(sr);
+    var r: f32 = _jnt_clamp(m, f32_from(0.0), f32_from(2.0));
+    return r;
+}
+
+# The valence of bhava's `actr_seed_from_memory`: the trace's valence clamped to [−1, 1]. Returns the bits.
+fn _bh_actr_valence(m: *JntMemoryTrace): i64 {  # f32
+    var one: f32 = f32_from(1.0);
+    var lo: f32 = -one;
+    var v: f32 = m.valence;
+    var r: f32 = _jnt_clamp(v, lo, one);
+    return r;
+}
+
+# The strength of bhava's `actr_seed_from_memory`: the trace's strength clamped to [0, 1]. Returns the bits.
+fn _bh_actr_strength(m: *JntMemoryTrace): i64 {  # f32
+    var s: f32 = m.strength;
+    var r: f32 = _jnt_clamp(s, f32_from(0.0), f32_from(1.0));
+    return r;
+}

@@ -41,7 +41,9 @@
 #   two free functions, and both structs' serde codecs and Debug.
 # - `memory` rows (M2 part 5): src/memory.cyr, the f32 tier: MemoryTrace's constructor and updates one step at a time
 #   and in sessions (class T), the predicates, the three free functions, and the codecs and Debug of MemoryType and
-#   MemoryTrace (its reader clamping as `new` does, ADR 002 row 11).
+#   MemoryTrace (its reader clamping as `new` does, ADR 002 row 11);
+# - `bhava` rows (the M2 exit): bhava 2.0.0's calls into the M2 types, composed in tests/bhava_compat.cyr (bhava's
+#   code, not jantu's), single calls and bhava's sessions (class T, each frame's state with bhava's value of it).
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -69,6 +71,7 @@ include "src/habituation.cyr"
 include "src/memory_data.cyr"
 include "src/memory_shared.cyr"
 include "src/memory.cyr"
+include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
 
@@ -616,7 +619,8 @@ fn _par_stress(fp, fl): i64 {
         jnt_stress_state_recover(&s, dt, sf);
         return _par_got_stress(&s);
     }
-    if (_par_eq(fp, fl, "stress::StressState::session") == 1) {
+    var allostatic = _par_eq(fp, fl, "stress::scenario::allostatic_load");
+    if (_par_eq(fp, fl, "stress::StressState::session") == 1 || allostatic == 1) {
         var at = 3;
         while (at + 2 < _par_in_n) {
             var a: f32 = _par_in(at + 1);
@@ -1017,17 +1021,24 @@ fn _par_habituation(fp, fl): i64 {
         var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
         return _par_text(sb2, jnt_habituation_params_debug(sb2, &hp, 1, 0));
     }
-    if (_par_eq(fp, fl, "habituation::StimulusResponse::session") == 1) {
+    var scen = _par_eq(fp, fl, "habituation::scenario::dual_process");
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::session") == 1 || scen == 1) {
         if (_par_in_n < 8) { return 0 - 1; }
         _par_f32s_in(&hp, 0, 5);
         _par_sr_in(&sr, 5);
         var at = 8;
         while (at + 1 < _par_in_n) {
             var a: f32 = _par_in(at + 1);
-            if (_par_in(at) == 0) {
+            var op = _par_in(at);
+            if (op == 0) {
                 jnt_stimulus_response_expose(&sr, a, &hp);
-            } else {
+            } elif (op == 1) {
                 jnt_stimulus_response_decay(&sr, a, &hp);
+            } else {
+                # The scenario's dishabituation: the boost added to sensitization, as 1.2.0's test adds it.
+                var boost: f32 = jnt_dishabituation_boost(a, &hp);
+                var sb4: f32 = sr.sensitization + boost;
+                sr.sensitization = sb4;
             }
             at = at + 2;
         }
@@ -1196,6 +1207,128 @@ fn _par_memory(fp, fl): i64 {
     return 0;
 }
 
+# ── bhava rows ──────────────────────────────────────────────────────────────────────
+
+# Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
+# Returns the count, or -1 when an input is no InstinctType.
+fn _par_bh_slice(base: *JntInstinct, k): i64 {
+    var n = 0;
+    while (k + 2 * n + 1 < _par_in_n && n < 16) {
+        var e: *JntInstinct = base + n;
+        var t = _par_itype_in(k + 2 * n);
+        if (t < 0) { return 0 - 1; }
+        jnt_instinct_new(e, t);
+        var pr: f32 = _par_in(k + 2 * n + 1);
+        e.priority = pr;
+        n = n + 1;
+    }
+    return n;
+}
+
+# One `bhava` row: bhava 2.0.0's calls into jantu's M2 types (tests/bhava_compat.cyr), single calls and sessions.
+fn _par_bhava(fp, fl): i64 {
+    if (_par_eq(fp, fl, "bhava::compat::load_from_stress") == 1) {
+        var s: JntStressState;
+        _par_stress_in(&s, 0);
+        _par_got_g(_bh_load_from_stress(&s));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::compat::mood_shift_from_instinct") == 1) {
+        var t = _par_itype_in(0);
+        if (t < 0) { return 0 - 1; }
+        var it: JntInstinct;
+        jnt_instinct_new(&it, t);
+        var pr: f32 = _par_in(1);
+        it.priority = pr;
+        var name = _jnt_name_at(_BH_EMOTION_NAMES, _BH_EMOTION_COUNT, _bh_mood_shift_emotion(&it));
+        if (name == 0) { return 0 - 1; }
+        _par_got_e(_par_variant_tok_of("Emotion.", name));
+        _par_got_g(_bh_mood_shift_magnitude(&it));
+        return 1;
+    }
+    var arr: JntInstinct[16];
+    var base: *JntInstinct = &arr;
+    if (_par_eq(fp, fl, "bhava::compat::instinct_layer_score") == 1) {
+        var n = _par_bh_slice(base, 0);
+        if (n < 0) { return 0 - 1; }
+        _par_got_g(_bh_instinct_layer_score(base, n));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::compat::energy_drain_from_drives") == 1) {
+        var n2 = _par_bh_slice(base, 0);
+        if (n2 < 0) { return 0 - 1; }
+        _par_got_g(_bh_energy_drain_from_drives(base, n2));
+        return 1;
+    }
+    var sr: JntStimulusResponse;
+    if (_par_eq(fp, fl, "bhava::compat::reactivity_from_habituation") == 1) {
+        _par_sr_in(&sr, 0);
+        _par_got_g(_bh_reactivity_from_habituation(&sr));
+        return 1;
+    }
+    var m: JntMemoryTrace;
+    if (_par_eq(fp, fl, "bhava::compat::actr_seed_from_memory") == 1) {
+        if (_par_mt_in(&m, 0) != 0) { return 0 - 1; }
+        _par_got_g(_bh_actr_valence(&m));
+        _par_got_g(_bh_actr_strength(&m));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::session::stress") == 1) {
+        var st: JntStressState;
+        _par_stress_in(&st, 0);
+        var at = 3;
+        while (at + 2 < _par_in_n) {
+            var a: f32 = _par_in(at + 1);
+            var b: f32 = _par_in(at + 2);
+            if (_par_in(at) == 0) {
+                jnt_stress_state_apply_stressor(&st, a);
+            } else {
+                jnt_stress_state_recover(&st, a, b);
+            }
+            at = at + 3;
+        }
+        _par_got_stress(&st);
+        _par_got_g(_bh_load_from_stress(&st));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::session::habituation") == 1) {
+        var hp: JntHabituationParams;
+        _par_f32s_in(&hp, 0, 5);
+        _par_sr_in(&sr, 5);
+        var at2 = 8;
+        while (at2 + 1 < _par_in_n) {
+            var x: f32 = _par_in(at2 + 1);
+            if (_par_in(at2) == 0) {
+                jnt_stimulus_response_expose(&sr, x, &hp);
+            } else {
+                jnt_stimulus_response_decay(&sr, x, &hp);
+            }
+            at2 = at2 + 2;
+        }
+        _par_got_sr(&sr);
+        _par_got_g(_bh_reactivity_from_habituation(&sr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bhava::session::memory") == 1) {
+        if (_par_mt_in(&m, 0) != 0) { return 0 - 1; }
+        var at3 = 4;
+        while (at3 + 1 < _par_in_n) {
+            var y: f32 = _par_in(at3 + 1);
+            if (_par_in(at3) == 0) {
+                jnt_memory_trace_reinforce(&m, y);
+            } else {
+                jnt_memory_trace_forget(&m, y);
+            }
+            at3 = at3 + 2;
+        }
+        _par_got_mt(&m);
+        _par_got_g(_bh_actr_valence(&m));
+        _par_got_g(_bh_actr_strength(&m));
+        return 1;
+    }
+    return 0;
+}
+
 # ── the hooks tests/parity_core.cyr calls ───────────────────────────────────────────
 
 # Fills the got list for one row: 1 handled, 0 pending, -1 unusable.
@@ -1213,6 +1346,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "survival") == 1) { return _par_survival(fp, fl); }
     if (_par_eq(mp, ml, "habituation") == 1) { return _par_habituation(fp, fl); }
     if (_par_eq(mp, ml, "memory") == 1) { return _par_memory(fp, fl); }
+    if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
         if (r == 0) { r = _par_math64(fp, fl); }

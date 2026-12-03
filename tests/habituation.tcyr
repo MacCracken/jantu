@@ -304,6 +304,92 @@ fn doc_generalized_habituation() {
     return 0;
 }
 
+# A series of trials: 1 when every trial's response fell below the last, and the 1st, 10th and last responses.
+struct HabTrials { falling: i64; first: f32; tenth: f32; last: f32; }
+
+# Runs n trials on sr at the given intensity, a trial every 10 time units, logging each trial's response (right after
+# the exposure) into *out. Returns 0.
+fn trials(sr: *JntStimulusResponse, n, intensity: f32, params: *JntHabituationParams, out: *HabTrials): i64 {
+    out.falling = 1;
+    var prev: f32 = f32_from(0.0);
+    var k = 0;
+    while (k < n) {
+        jnt_stimulus_response_expose(sr, intensity, params);
+        var m: f32 = jnt_stimulus_response_response_multiplier(sr);
+        if (k == 0) { out.first = m; }
+        if (k == 9) { out.tenth = m; }
+        if (k > 0 && m >= prev) { out.falling = 0; }
+        prev = m;
+        out.last = m;
+        jnt_stimulus_response_decay(sr, f32_from(10.0), params);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# The reference scenario (port plan §6.2): dual-process habituation (Groves & Thompson 1970), with Thompson & Spencer's
+# (1966) properties, the scripts tests/golden/habituation.tsv pins frame by frame (gen.py's dual_process_scripts). A
+# weak stimulus's response falls trial by trial toward an asymptote; a stronger one habituates less; a rest brings the
+# response back, and it then habituates faster than at first; a strong extraneous stimulus restores a habituated
+# response; intense stimuli sensitize, and sensitization fades faster than habituation.
+fn dual_process_scenario() {
+    test_group("habituation: the dual-process scenario (Groves & Thompson)");
+    var params: JntHabituationParams;
+    jnt_habituation_params_default(&params);
+    var weak: JntStimulusResponse;
+    jnt_stimulus_response_new(&weak);
+    var tw: HabTrials;
+    trials(&weak, 40, f32_from(0.2), &params, &tw);
+    assert_eq(tw.falling, 1, "decrement: every trial's response below the last");
+    var first: f32 = tw.first;
+    var last: f32 = tw.last;
+    assert(first > f32_from(0.9) && last < f32_from(0.35), "from near baseline to under 0.35 in 40 trials");
+    var strong: JntStimulusResponse;
+    jnt_stimulus_response_new(&strong);
+    var ts: HabTrials;
+    trials(&strong, 40, f32_from(0.8), &params, &ts);
+    var slast: f32 = ts.last;
+    var hw: f32 = weak.habituation;
+    var hs: f32 = strong.habituation;
+    assert(slast > last && hs < hw, "a stronger stimulus habituates less");
+    var habituated: f32 = jnt_stimulus_response_response_multiplier(&weak);
+    var dis: JntStimulusResponse = weak;
+    var boost: f32 = jnt_dishabituation_boost(f32_from(0.9), &params);
+    var sd: f32 = dis.sensitization + boost;
+    dis.sensitization = sd;
+    var restored: f32 = jnt_stimulus_response_response_multiplier(&dis);
+    assert(restored > habituated, "dishabituation: a strong extraneous stimulus restores the response");
+    jnt_stimulus_response_decay(&weak, f32_from(500.0), &params);
+    var rested: f32 = jnt_stimulus_response_response_multiplier(&weak);
+    assert(rested > f32_from(0.8), "spontaneous recovery after a rest");
+    var tr: HabTrials;
+    trials(&weak, 10, f32_from(0.2), &params, &tr);
+    var again: f32 = tr.tenth;
+    var before: f32 = tw.tenth;
+    assert(again < before, "and a faster decrement the second time");
+    var intense: JntStimulusResponse;
+    jnt_stimulus_response_new(&intense);
+    var n = 0;
+    while (n < 5) {
+        jnt_stimulus_response_expose(&intense, f32_from(1.0), &params);
+        n = n + 1;
+    }
+    assert_eq(jnt_stimulus_response_is_sensitized(&intense), 1, "intense stimuli sensitize");
+    var h0: f32 = intense.habituation;
+    var s0: f32 = intense.sensitization;
+    var j = 0;
+    while (j < 20) {
+        jnt_stimulus_response_decay(&intense, f32_from(1.0), &params);
+        j = j + 1;
+    }
+    var h1: f32 = intense.habituation;
+    var s1: f32 = intense.sensitization;
+    var hr: f32 = h1 / h0;
+    var sr: f32 = s1 / s0;
+    assert(sr < hr, "and sensitization fades faster than habituation");
+    return 0;
+}
+
 # The count is a u32 held in an i64 (ADR 002 row 7): it stops at 4294967295, and a value outside the range saturates
 # into it before the exposure counts.
 fn count_saturates() {
@@ -423,6 +509,7 @@ fn main() {
     doc_habituation_params();
     doc_dishabituation_boost();
     doc_generalized_habituation();
+    dual_process_scenario();
     count_saturates();
     expose_without_the_panic();
     habituation_surface();

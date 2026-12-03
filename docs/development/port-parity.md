@@ -713,3 +713,58 @@ surface (the document and Debug, a short buffer, a type that is no variant, refu
 untouched). Both serde round trips read back exactly. The fuzz harness reads every input as a MemoryType and a
 MemoryTrace: a trace read is within its ranges and round-trips bit for bit. It also runs `social_recognition` on the
 input's first 12 bytes, which stays in [0, 1].
+
+## 13. The M2 exit: reference scenarios and bhava's call shapes (2026-12-02)
+
+Port plan §6.2 asks for two more kinds of evidence beside the per-function rows: scenarios from the literature jantu
+implements, and the calls its consumers make. M2's are below. Both are class T rows replayed frame by frame, and the
+scenarios also run as suite tests in both tiers.
+
+**Allostatic load** (McEwen & Stellar 1993; McEwen 1998): `stress::scenario::allostatic_load`, 59 frames of one
+script, a step an hour (gen.py's `allostatic_load_script`). The suite test `allostatic_load_scenario` asserts the three
+properties in both tiers:
+
+| Phase | Script | What the model shows |
+|---|---|---|
+| one acute stressor | 0.8, then two safe days (safety 0.9) | acute stress spikes to 0.4 and is gone within a day; chronic stress stays near 0.03 |
+| repeated hits | 14 days of four stressors of 0.7 a day, six unsafe hours (safety 0.1) after each | chronic stress passes 0.6 on day 4 and saturates; resilience erodes from 1 to 0.28; immune function falls to 0.32; anxiety drives ×1.5, luxury drives ×0.4 |
+| recovery | 30 safe days (safety 1) | acute stress clears in a day; chronic stress stays above 0.6 for five days and above 0.2 for two weeks; resilience is restored within a week |
+
+**Dual-process habituation** (Groves & Thompson 1970, with Thompson & Spencer's 1966 properties):
+`habituation::scenario::dual_process`, 17 frames of four sessions under the default parameters, a trial every 10 time
+units (gen.py's `dual_process_scripts`). A third op adds `dishabituation_boost` to sensitization, as 1.2.0's
+dishabituation test does. The suite test `dual_process_scenario` asserts, in both tiers:
+- **decrement:** a weak stimulus (0.2) gives 0.94 on the first trial and 0.29 on the fortieth, each trial below the
+  last;
+- **intensity:** a strong one (0.8) habituates less, 0.69 after 40 trials;
+- **spontaneous recovery:** a rest of 500 brings the weak series back to 0.84;
+- **re-habituation:** the series then falls faster than the first time (0.42 against 0.46 on the tenth trial);
+- **dishabituation:** a strong extraneous stimulus (0.9) lifts a habituated response from 0.30 to 0.41;
+- **sensitization:** five intense exposures give 2.18; over 20 units of rest sensitization keeps 37% where
+  habituation keeps 94%.
+
+Both scenarios were checked on the binary32 and binary64 models before the tests were written: the properties and
+their margins are the same in both tiers.
+
+**bhava's call shapes** (port plan §2 item 10). bhava 2.0.0 (tag 2.0.0, `src/compat.rs`) converts jantu's types into
+its mood model. Its six conversions over M2's types are bhava's code, not jantu's, so they are transcribed twice, as
+rasayan did sharira's: by hand in `gen.py` (the model) and in `tests/bhava_compat.cyr` over the port's API (the
+harness). `tests/golden/bhava.tsv` pins them:
+
+| Rows (`tests/golden/bhava.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `load_from_stress`: a grid of 12 × 6 × 6 edge states, and draws | B | 492 |
+| `mood_shift_from_instinct`: every type at 18 priorities (the emotion and the magnitude, rest's `-intensity * 0.5` keeping −0) | B | 162 |
+| `instinct_layer_score`, `energy_drain_from_drives`: slices empty, single, tied, with NaN, with Rest among them, all nine types, and drawn | B | 105 each |
+| `reactivity_from_habituation`: 10 habituations × 9 sensitizations | B | 90 |
+| `actr_seed_from_memory`: 11 strengths × 11 valences | A | 121 |
+| bhava's sessions, each frame's state with bhava's value of it: its tests' and doc examples' runs, and 60-Hz loops of 1,200 frames (a stressor every 2 s; an exposure every half second; a reinforcement every 5 s from a threat and a food memory) | T | stress 62, habituation 63, memory 120 |
+
+Every row passed on the first run. `instinct_layer_score` goes through the port's `dominant_instinct`, so a NaN
+priority is ranked lowest there too (D11). `mood_from_threat_response` reads only the enum, which the survival rows
+pin; bhava's other shapes join at M3 to M5. `tests/bhava.tcyr` runs bhava's own 13 tests and 6 doc examples of the six
+conversions on the port (25 assertions); `scripts/rust_test_ledger.py` doesn't count them, since they are bhava's.
+
+**M2 is complete:** five modules (instinct, survival, stress, habituation, memory), all 79 of their Rust tests and the
+first integration test ported, 13 of 13 benches twinned, the two reference scenarios, and bhava's M2 shapes. The corpus
+is 113,916 rows.

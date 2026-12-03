@@ -1,0 +1,321 @@
+# jantu — bhava 2.0.0's tests and doc examples of its calls into jantu's M2 types, over the Cyrius port
+# Stdlib auto-included via cyrius.cyml
+#
+# bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation and
+# memory are transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here
+# bhava's own tests and doc examples of those six conversions run on the port, as bhava wrote them, to show its calls
+# carry over (port plan §6.2, consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py
+# does not count them (`# bhava` markers, not `# rust`).
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/stress_data.cyr"
+include "src/stress_shared.cyr"
+include "src/stress.cyr"
+include "src/instinct_data.cyr"
+include "src/instinct_shared.cyr"
+include "src/instinct.cyr"
+include "src/habituation_data.cyr"
+include "src/habituation_shared.cyr"
+include "src/habituation.cyr"
+include "src/memory_data.cyr"
+include "src/memory_shared.cyr"
+include "src/memory.cyr"
+include "tests/bhava_compat.cyr"
+
+# Fills *out with an instinct of type t whose drive is d, its priority updated, as bhava's tests build one
+# (`Instinct::new(t)`, `drive = DriveLevel::new(d)`, `update_priority()`). Returns 0.
+fn instinct_at(out: *JntInstinct, t, d: f32): i64 {
+    jnt_instinct_new(out, t);
+    var dl: JntDriveLevel;
+    jnt_drive_level_new(&dl, d);
+    out.drive = dl;
+    jnt_instinct_update_priority(out);
+    return 0;
+}
+
+# A fresh stress state gives almost no load.
+# bhava src/compat.rs: unstressed_low_load
+fn unstressed_low_load() {
+    test_group("bhava: unstressed_low_load");
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var load: f32 = _bh_load_from_stress(&s);
+    assert(load < f32_from(0.01), "load_from_stress(&s) < 0.01");
+    return 0;
+}
+
+# Twenty stressors of 0.7 build a load.
+# bhava src/compat.rs: chronic_stress_high_load
+fn chronic_stress_high_load() {
+    test_group("bhava: chronic_stress_high_load");
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var k = 0;
+    while (k < 20) {
+        jnt_stress_state_apply_stressor(&s, f32_from(0.7));
+        k = k + 1;
+    }
+    var load: f32 = _bh_load_from_stress(&s);
+    assert(load > f32_from(0.1), "load_from_stress(&s) > 0.1");
+    return 0;
+}
+
+# A strong fear drive maps to arousal.
+# bhava src/compat.rs: fear_instinct_maps_to_arousal
+fn fear_instinct_maps_to_arousal() {
+    test_group("bhava: fear_instinct_maps_to_arousal");
+    var fear: JntInstinct;
+    instinct_at(&fear, JNT_INSTINCT_TYPE_FEAR, f32_from(0.8));
+    assert_eq(_bh_mood_shift_emotion(&fear), BH_AROUSAL, "emotion == Emotion::Arousal");
+    var mag: f32 = _bh_mood_shift_magnitude(&fear);
+    assert(mag > f32_from(0.5), "mag > 0.5");
+    return 0;
+}
+
+# Curiosity maps to interest.
+# bhava src/compat.rs: curiosity_instinct_maps_to_interest
+fn curiosity_instinct_maps_to_interest() {
+    test_group("bhava: curiosity_instinct_maps_to_interest");
+    var curiosity: JntInstinct;
+    instinct_at(&curiosity, JNT_INSTINCT_TYPE_CURIOSITY, f32_from(0.9));
+    assert_eq(_bh_mood_shift_emotion(&curiosity), BH_INTEREST, "emotion == Emotion::Interest");
+    return 0;
+}
+
+# A strong fear drive gives a high instinct layer score.
+# bhava src/compat.rs: instinct_layer_score_high_fear
+fn instinct_layer_score_high_fear() {
+    test_group("bhava: instinct_layer_score_high_fear");
+    var fear: JntInstinct;
+    instinct_at(&fear, JNT_INSTINCT_TYPE_FEAR, f32_from(0.9));
+    var score: f32 = _bh_instinct_layer_score(&fear, 1);
+    assert(score > f32_from(0.7), "score > 0.7");
+    return 0;
+}
+
+# No instincts, no score.
+# bhava src/compat.rs: instinct_layer_score_empty
+fn instinct_layer_score_empty() {
+    test_group("bhava: instinct_layer_score_empty");
+    var none: JntInstinct;
+    var score: f32 = _bh_instinct_layer_score(&none, 0);
+    assert(score == f32_from(0.0), "instinct_layer_score(&[]) == 0.0");
+    return 0;
+}
+
+# A fresh stimulus has neutral reactivity.
+# bhava src/compat.rs: fresh_stimulus_neutral_reactivity
+fn fresh_stimulus_neutral_reactivity() {
+    test_group("bhava: fresh_stimulus_neutral_reactivity");
+    var fresh: JntStimulusResponse;
+    jnt_stimulus_response_new(&fresh);
+    var r: f32 = _bh_reactivity_from_habituation(&fresh);
+    var d: f32 = r - f32_from(1.0);
+    var ad: f32 = _jnt_abs(d);
+    assert(ad < f32_from(0.01), "(r - 1.0).abs() < 0.01");
+    return 0;
+}
+
+# Thirty exposures at 0.3 reduce reactivity.
+# bhava src/compat.rs: habituated_stimulus_reduced_reactivity
+fn habituated_stimulus_reduced_reactivity() {
+    test_group("bhava: habituated_stimulus_reduced_reactivity");
+    var params: JntHabituationParams;
+    jnt_habituation_params_default(&params);
+    var resp: JntStimulusResponse;
+    jnt_stimulus_response_new(&resp);
+    var k = 0;
+    while (k < 30) {
+        jnt_stimulus_response_expose(&resp, f32_from(0.3), &params);
+        k = k + 1;
+    }
+    var r: f32 = _bh_reactivity_from_habituation(&resp);
+    assert(r < f32_from(1.0), "reactivity_from_habituation(&resp) < 1.0");
+    return 0;
+}
+
+# A threat memory seeds a negative, strong activation.
+# bhava src/compat.rs: threat_memory_negative_valence
+fn threat_memory_negative_valence() {
+    test_group("bhava: threat_memory_negative_valence");
+    var threat: JntMemoryTrace;
+    jnt_memory_trace_new(&threat, JNT_MEMORY_TYPE_THREAT, f32_from(0.9), f32_from(-0.8));
+    var valence: f32 = _bh_actr_valence(&threat);
+    var strength: f32 = _bh_actr_strength(&threat);
+    assert(valence < f32_from(0.0), "valence < 0.0");
+    assert(strength > f32_from(0.5), "strength > 0.5");
+    return 0;
+}
+
+# A food memory seeds a positive activation.
+# bhava src/compat.rs: food_memory_positive_valence
+fn food_memory_positive_valence() {
+    test_group("bhava: food_memory_positive_valence");
+    var food: JntMemoryTrace;
+    jnt_memory_trace_new(&food, JNT_MEMORY_TYPE_FOOD_SOURCE, f32_from(0.7), f32_from(0.6));
+    var valence: f32 = _bh_actr_valence(&food);
+    assert(valence > f32_from(0.0), "valence > 0.0");
+    return 0;
+}
+
+# A strong fear drive means high exertion.
+# bhava src/compat.rs: fear_drive_high_exertion
+fn fear_drive_high_exertion() {
+    test_group("bhava: fear_drive_high_exertion");
+    var fear: JntInstinct;
+    instinct_at(&fear, JNT_INSTINCT_TYPE_FEAR, f32_from(0.9));
+    var exertion: f32 = _bh_energy_drain_from_drives(&fear, 1);
+    assert(exertion > f32_from(0.3), "exertion > 0.3");
+    return 0;
+}
+
+# A strong rest drive means low exertion.
+# bhava src/compat.rs: rest_drive_low_exertion
+fn rest_drive_low_exertion() {
+    test_group("bhava: rest_drive_low_exertion");
+    var rest: JntInstinct;
+    instinct_at(&rest, JNT_INSTINCT_TYPE_REST, f32_from(0.9));
+    var exertion: f32 = _bh_energy_drain_from_drives(&rest, 1);
+    assert(exertion < f32_from(0.1), "exertion < 0.1");
+    return 0;
+}
+
+# No drives, no exertion.
+# bhava src/compat.rs: empty_drives_zero_exertion
+fn empty_drives_zero_exertion() {
+    test_group("bhava: empty_drives_zero_exertion");
+    var none: JntInstinct;
+    var exertion: f32 = _bh_energy_drain_from_drives(&none, 0);
+    assert(exertion == f32_from(0.0), "energy_drain_from_drives(&[]) == 0.0");
+    return 0;
+}
+
+# load_from_stress's doc example: a fresh state's load is low; ten stressors of 0.8 raise it.
+# bhava src/compat.rs: doc load_from_stress
+fn doc_load_from_stress() {
+    test_group("bhava: the load_from_stress doc example");
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    var l0: f32 = _bh_load_from_stress(&s);
+    assert(l0 < f32_from(0.01), "load_from_stress(&s) < 0.01");
+    var k = 0;
+    while (k < 10) {
+        jnt_stress_state_apply_stressor(&s, f32_from(0.8));
+        k = k + 1;
+    }
+    var l1: f32 = _bh_load_from_stress(&s);
+    assert(l1 > f32_from(0.1), "load_from_stress(&s) > 0.1");
+    return 0;
+}
+
+# mood_shift_from_instinct's doc example.
+# bhava src/compat.rs: doc mood_shift_from_instinct
+fn doc_mood_shift_from_instinct() {
+    test_group("bhava: the mood_shift_from_instinct doc example");
+    var fear: JntInstinct;
+    instinct_at(&fear, JNT_INSTINCT_TYPE_FEAR, f32_from(0.9));
+    assert_eq(_bh_mood_shift_emotion(&fear), BH_AROUSAL, "emotion == Emotion::Arousal");
+    var mag: f32 = _bh_mood_shift_magnitude(&fear);
+    assert(mag > f32_from(0.5), "magnitude > 0.5");
+    return 0;
+}
+
+# instinct_layer_score's doc example.
+# bhava src/compat.rs: doc instinct_layer_score
+fn doc_instinct_layer_score() {
+    test_group("bhava: the instinct_layer_score doc example");
+    var fear: JntInstinct;
+    instinct_at(&fear, JNT_INSTINCT_TYPE_FEAR, f32_from(0.9));
+    var score: f32 = _bh_instinct_layer_score(&fear, 1);
+    assert(score > f32_from(0.7), "score > 0.7");
+    return 0;
+}
+
+# reactivity_from_habituation's doc example: neutral when fresh, lower after twenty exposures at 0.3.
+# bhava src/compat.rs: doc reactivity_from_habituation
+fn doc_reactivity_from_habituation() {
+    test_group("bhava: the reactivity_from_habituation doc example");
+    var fresh: JntStimulusResponse;
+    jnt_stimulus_response_new(&fresh);
+    var r0: f32 = _bh_reactivity_from_habituation(&fresh);
+    var d: f32 = r0 - f32_from(1.0);
+    var ad: f32 = _jnt_abs(d);
+    assert(ad < f32_from(0.01), "(reactivity_from_habituation(&fresh) - 1.0).abs() < 0.01");
+    var params: JntHabituationParams;
+    jnt_habituation_params_default(&params);
+    var habituated: JntStimulusResponse;
+    jnt_stimulus_response_new(&habituated);
+    var k = 0;
+    while (k < 20) {
+        jnt_stimulus_response_expose(&habituated, f32_from(0.3), &params);
+        k = k + 1;
+    }
+    var r1: f32 = _bh_reactivity_from_habituation(&habituated);
+    assert(r1 < f32_from(1.0), "reactivity_from_habituation(&habituated) < 1.0");
+    return 0;
+}
+
+# actr_seed_from_memory's doc example.
+# bhava src/compat.rs: doc actr_seed_from_memory
+fn doc_actr_seed_from_memory() {
+    test_group("bhava: the actr_seed_from_memory doc example");
+    var threat: JntMemoryTrace;
+    jnt_memory_trace_new(&threat, JNT_MEMORY_TYPE_THREAT, f32_from(0.9), f32_from(-0.8));
+    var valence: f32 = _bh_actr_valence(&threat);
+    var strength: f32 = _bh_actr_strength(&threat);
+    assert(valence < f32_from(0.0), "valence < 0.0");
+    assert(strength > f32_from(0.5), "strength > 0.5");
+    return 0;
+}
+
+# energy_drain_from_drives's doc example: fear exerts more than rest.
+# bhava src/compat.rs: doc energy_drain_from_drives
+fn doc_energy_drain_from_drives() {
+    test_group("bhava: the energy_drain_from_drives doc example");
+    var fear: JntInstinct;
+    instinct_at(&fear, JNT_INSTINCT_TYPE_FEAR, f32_from(0.9));
+    var rest: JntInstinct;
+    instinct_at(&rest, JNT_INSTINCT_TYPE_REST, f32_from(0.8));
+    var active: f32 = _bh_energy_drain_from_drives(&fear, 1);
+    var resting: f32 = _bh_energy_drain_from_drives(&rest, 1);
+    assert(active > resting, "active > resting");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    unstressed_low_load();
+    chronic_stress_high_load();
+    fear_instinct_maps_to_arousal();
+    curiosity_instinct_maps_to_interest();
+    instinct_layer_score_high_fear();
+    instinct_layer_score_empty();
+    fresh_stimulus_neutral_reactivity();
+    habituated_stimulus_reduced_reactivity();
+    threat_memory_negative_valence();
+    food_memory_positive_valence();
+    fear_drive_high_exertion();
+    rest_drive_low_exertion();
+    empty_drives_zero_exertion();
+    doc_load_from_stress();
+    doc_mood_shift_from_instinct();
+    doc_instinct_layer_score();
+    doc_reactivity_from_habituation();
+    doc_actr_seed_from_memory();
+    doc_energy_drain_from_drives();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
