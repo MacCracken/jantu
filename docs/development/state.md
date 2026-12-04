@@ -54,8 +54,24 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M5 exit: the reference scenarios (the daily activity waveform, entrainment to a light cycle, the two-peak migration) | done 2026-12-03: **M5 complete** |
 | M6 part 1: soorat's SwarmField (freelist-owned buffers, `from_agents` with its cap; P5 through the module) | done 2026-12-03 |
 | M6 part 2: soorat's four other structures (AgentField, TerritoryMap, MigrationPath, SocialGraph) and their elements | done 2026-12-03 |
-| M6 part 3: soorat's JSON and Debug (all nine types), the round-trip test, DCE checked | next |
+| M6 part 3: soorat's JSON and Debug (all nine types), the round-trip test, DCE checked | done 2026-12-03: **M6 complete** |
+| M7: release 2.0.0 (the f32 tier): the examples, the migration guide, the docs rewritten for Cyrius, the benchmark record, `VERSION` 2.0.0 | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M6 part 3, 2026-12-03** (port-parity.md §37; ADR 002 row 6, as built): **M6 complete; every Rust test ported.**
+- **JSON and Debug** of all nine soorat types: `jnt_<type>_to_json`, `_from_json`, `_debug`, byte-identical to
+  serde_json and Rust's derived Debug. Texts write as `from_utf8_lossy` reads them, non-finite floats as `null`;
+  readers build with blocks of their own and refuse with nothing kept. `JntSwarmField` gains `density_len` and
+  `velocity_len` (1.2.0's derive does not tie them to `dimensions`).
+- **Rows:** 254 codec rows (A), all on the first run; `soorat` has 969. The corpus is 177,169 rows on four targets.
+- **Tests:** `tests/soorat.tcyr`, 123 assertions in both tiers: the last two Rust tests (`agent_field_serializes`,
+  `serde_roundtrip_all_soorat_types`), refusals, cut texts, `null`, U+FFFD, every type's Debug in both forms, range
+  ends, an inconsistent SwarmField, a 10,000-read soak.
+- **Fuzz:** every soorat reader on the input, with a round trip; five seeds. **DCE:** `scripts/dce_check.py` (gates,
+  CI): a consumer that never calls soorat drops all 99 of its functions.
+- **Bench** (Cyrius only): 100 agents' JSON written and read back, 1.0 ms.
+- **Bookkeeping:** soorat has 47 of 47 items; the surface diff is zero; the ledger has **363 of 363** tests ported.
+- **Gates:** `scripts/gates.sh` exits 0 in 639 s, the DCE check among its steps; coverage 596 of 599 functions (99%).
 
 **M6 part 2, 2026-12-03** (port-parity.md §36; ADR 002 row 6, as built):
 - **`src/soorat.cyr`** gains AgentField of AgentViz, TerritoryMap of TerritoryRegion, MigrationPath, and SocialGraph of
@@ -858,9 +874,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M6 part 3: the JSON and Debug of soorat's nine types, byte-identical to serde_json and Rust's derived Debug (ADR 004):
-the writers into a caller's buffer (a text as `String::from_utf8_lossy` reads it; non-finite floats as `null`), the
-readers building freelist-owned structures (Err(`JNT_ERR_DESERIALIZE`) or Err(`JNT_ERR_OUT_OF_MEMORY`), nothing kept,
-on a refusal), rows for every type's documents, soorat.rs's `agent_field_serializes` and
-`serde_roundtrip_all_soorat_types`, fuzz on the readers, and DCE confirmed to drop soorat from a consumer that never
-calls it. Then the M6 exit and M7.
+M7: release 2.0.0, the f32 tier (port plan §7's M7 row). 1.2.0's four examples as `docs/examples/*.cyr` with their
+`.expected` output; `docs/guides/migration-2.0.md` (the bits-in-an-`i64` returns, D4's names, ADR 002's divergences);
+the README, usage guide and architecture overview rewritten for Cyrius; the benchmark record checked at 56 twins; the
+class F (1) report in ADR 005; `VERSION` 2.0.0. In parts.

@@ -608,3 +608,20 @@ moved in, then the field dropped. Ten builds a batch, 100 batches; three rounds,
 - the 48-byte record's move, a word at a time;
 - the field's growth, doubling from 4 to 1,024 records: nine regrowths, each copying the records so far;
 - at the drop, a free per text and one for the block.
+
+## M6 part 3: soorat's JSON (2026-12-03)
+
+1.2.0 has no bench for its JSON; this one measures the Cyrius form on its own. An AgentField of 100 agents is written
+as serde_json writes it (about 9 KiB) and read back into a new field, which is then dropped. 100 round trips a batch,
+100 batches; three rounds, pinned to core 5 (memory's `reinforce` at 21–22 ns in the last two rounds, 47 ns in the
+first, which ran under load).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `soorat/agent_field_100_json_roundtrip` | — | 0.996–1.01 ms (1.12 ms in the loaded round) |
+
+**Findings.** About 10 µs an agent for its 136 bytes of text:
+- the pre-pass over the text;
+- bayan's tree, in a freelist arena that the read releases;
+- eight floats, each read as the binary32 nearest its decimal text;
+- the state's block, the record's move into the field, and the field's growth.

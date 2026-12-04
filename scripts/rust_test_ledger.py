@@ -46,8 +46,6 @@ MILESTONE = {
 }
 # Due tests a later part of their milestone ports, with that part (a stale entry is an error).
 LATER = {
-    ("src/integration/soorat.rs", "agent_field_serializes"): "M6 part 3 (the JSON)",
-    ("src/integration/soorat.rs", "serde_roundtrip_all_soorat_types"): "M6 part 3 (the JSON)",
 }
 TEST_FILES = ["tests/integration.rs"]
 MODULE_RE = re.compile(r"\b(" + "|".join(m.replace("/", "::") for m in MILESTONE) + r")::")

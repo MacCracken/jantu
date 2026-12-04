@@ -3,14 +3,17 @@
 # jantu — src/soorat.cyr: Rust 1.2.0's soorat tests, ported, and the Cyrius surface
 # Stdlib auto-included via cyrius.cyml
 #
-# M6 parts 1 and 2: soorat.rs's nine SwarmField tests, from_agents's doc example and the four structures' tests run
-# here as they are written (the last two tests, the JSON's, port with part 3). tests/golden/soorat.tsv pins
-# from_agents and every type's equality against the model. Beside them: SwarmField's accessors and their NaN past the
-# field, the drop (twice, and of an empty field), the equality's NaN and −0 rules, an agent whose offset rounds to −0
-# landing in cell 0, the cap from either axis; the structures' push (a move: the moved-from record keeps no text),
+# M6 parts 1 to 3: soorat.rs's fifteen tests and from_agents's doc example run here as they are written.
+# tests/golden/soorat.tsv pins from_agents, every type's equality, JSON and Debug against the model. Beside them:
+# SwarmField's accessors and their NaN past the field, the drop (twice, and of an empty field), the equality's NaN and
+# −0 rules, an agent whose offset rounds to −0 landing in cell 0, the cap from either axis; the structures' push (a
+# move: the moved-from record keeps no text),
 # growth past any reserve, texts copied on construction, saturated ids and a u64 owner word, and the reads past the
-# end; and build-and-drop soaks with no heap growth. (Comments here name no precision: the f64 transform rewrites the
-# word in comments too.)
+# end; build-and-drop soaks with no heap growth; and the codecs: a refusal leaves *out as it was, a cut text still
+# answers its whole length, non-finite numbers write `null` (which reads back as a refusal), texts not in UTF-8 write
+# as U+FFFD, a field whose dimensions disagree with its lists round-trips as 1.2.0's does, and 10,000 reads and drops
+# leave the freelist's arena where it was. (Comments here name no precision: the f64 transform rewrites the word in
+# comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -19,6 +22,9 @@ include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
 include "src/soorat_shared.cyr"
 include "src/f64/soorat.cyr"
 
@@ -777,6 +783,299 @@ fn equality_surface() {
     return 0;
 }
 
+# ── JSON and Debug (M6 part 3) ──
+
+# A 16 KiB text buffer, allocated by main, and its builder header.
+var _t_json = 0;
+var _t_json_hdr[24];
+
+# An empty builder over the text buffer.
+fn jbuf(): i64 {
+    return jnt_sb_on(&_t_json_hdr, _t_json, 16384);
+}
+
+# An AgentField's serde_json text is had.
+# rust src/integration/soorat.rs: agent_field_serializes
+fn agent_field_serializes() {
+    test_group("soorat: agent_field_serializes");
+    var field: Jnt64AgentField;
+    jnt64_agent_field_new(&field);
+    var sb = jbuf();
+    var n = jnt64_agent_field_to_json(sb, &field);
+    var want = "{\"agents\":[]}";
+    var wl = strlen(want);
+    assert(n == wl && load64(sb + 8) == wl && memeq(_t_json, want, wl) == 1, "assert!(json.is_ok())");
+    return 0;
+}
+
+# Every soorat type, written by serde_json and read back, is equal to itself.
+# rust src/integration/soorat.rs: serde_roundtrip_all_soorat_types
+fn serde_roundtrip_all_soorat_types() {
+    test_group("soorat: serde_roundtrip_all_soorat_types");
+    var pos: f64[3];
+    var head: f64[3];
+    triple(&pos, 1.0, 0.0, 2.0);
+    triple(&head, 0.0, 0.0, 1.0);
+    var v: Jnt64AgentViz;
+    jnt64_agent_viz_new(&v, &pos, &head, "Fleeing", 7, 3.0, 0.9);
+    var field: Jnt64AgentField;
+    jnt64_agent_field_new(&field);
+    jnt64_agent_field_push(&field, &v);
+    var sb = jbuf();
+    var n = jnt64_agent_field_to_json(sb, &field);
+    var back: Jnt64AgentField;
+    var t1, e1 = jnt64_agent_field_from_json(_t_json, n, &back);
+    assert(is_err_result(t1) == 0 && jnt64_agent_field_eq(&field, &back) == 1, "rt(&AgentField { … })");
+    jnt64_agent_field_drop(&field);
+    jnt64_agent_field_drop(&back);
+    var c: f64[2];
+    pair(&c, 5.0, 5.0);
+    var r: Jnt64TerritoryRegion;
+    jnt64_territory_region_new(&r, &c, 2.0, 7, 0.4);
+    var map: Jnt64TerritoryMap;
+    jnt64_territory_map_new(&map);
+    jnt64_territory_map_push(&map, &r);
+    sb = jbuf();
+    n = jnt64_territory_map_to_json(sb, &map);
+    var map2: Jnt64TerritoryMap;
+    var t2, e2 = jnt64_territory_map_from_json(_t_json, n, &map2);
+    assert(is_err_result(t2) == 0 && jnt64_territory_map_eq(&map, &map2) == 1, "rt(&TerritoryMap { … })");
+    jnt64_territory_map_drop(&map);
+    jnt64_territory_map_drop(&map2);
+    var path: Jnt64MigrationPath;
+    jnt64_migration_path_new(&path, "arctic tern", 11);
+    var w: f64[3];
+    triple(&w, 0.0, 0.0, 0.0);
+    jnt64_migration_path_push_waypoint(&path, &w);
+    triple(&w, 1.0, 2.0, 3.0);
+    jnt64_migration_path_push_waypoint(&path, &w);
+    jnt64_migration_path_push_timestamp(&path, 0.0);
+    jnt64_migration_path_push_timestamp(&path, 1.0);
+    sb = jbuf();
+    n = jnt64_migration_path_to_json(sb, &path);
+    var path2: Jnt64MigrationPath;
+    var t3, e3 = jnt64_migration_path_from_json(_t_json, n, &path2);
+    assert(is_err_result(t3) == 0 && jnt64_migration_path_eq(&path, &path2) == 1, "rt(&MigrationPath { … })");
+    jnt64_migration_path_drop(&path);
+    jnt64_migration_path_drop(&path2);
+    var graph: Jnt64SocialGraph;
+    jnt64_social_graph_new(&graph);
+    var np: f64[2];
+    pair(&np, 0.0, 1.0);
+    var nd: Jnt64SocialNode;
+    jnt64_social_node_new(&nd, 1, &np, 0.8, "Sentinel", 8);
+    jnt64_social_graph_push_node(&graph, &nd);
+    var ed: Jnt64SocialEdge;
+    jnt64_social_edge_new(&ed, 1, 2, "Affiliation", 11, 0.5);
+    jnt64_social_graph_push_edge(&graph, &ed);
+    sb = jbuf();
+    n = jnt64_social_graph_to_json(sb, &graph);
+    var graph2: Jnt64SocialGraph;
+    var t4, e4 = jnt64_social_graph_from_json(_t_json, n, &graph2);
+    assert(is_err_result(t4) == 0 && jnt64_social_graph_eq(&graph, &graph2) == 1, "rt(&SocialGraph { … })");
+    jnt64_social_graph_drop(&graph);
+    jnt64_social_graph_drop(&graph2);
+    var ap: f64[2];
+    var av: f64[2];
+    pair(&ap, 1.0, 1.0);
+    pair(&av, 0.5, -0.5);
+    var lo: f64[2];
+    var hi: f64[2];
+    pair(&lo, 0.0, 0.0);
+    pair(&hi, 4.0, 4.0);
+    var sf: Jnt64SwarmField;
+    build(&sf, &ap, 1, &av, 1, &lo, &hi, 2.0);
+    sb = jbuf();
+    n = jnt64_swarm_field_to_json(sb, &sf);
+    var sf2: Jnt64SwarmField;
+    var t5, e5 = jnt64_swarm_field_from_json(_t_json, n, &sf2);
+    assert(is_err_result(t5) == 0 && jnt64_swarm_field_eq(&sf, &sf2) == 1, "rt(&SwarmField::from_agents(…))");
+    jnt64_swarm_field_drop(&sf);
+    jnt64_swarm_field_drop(&sf2);
+    return 0;
+}
+
+# The codecs' surface: a refused document leaves *out as it was; a text cut by a small buffer still answers its whole
+# length; a non-finite number writes `null`, and that document is refused on read; a state that is not UTF-8 writes
+# U+FFFD; Debug writes both forms; ids and the owner read at their ranges' ends; a field whose dimensions disagree
+# with its lists round-trips.
+fn codec_surface() {
+    test_group("soorat: the codecs");
+    var pos: f64[3];
+    triple(&pos, 1.0, 0.0, 2.0);
+    var v: Jnt64AgentViz;
+    jnt64_agent_viz_new(&v, &pos, &pos, "keep", 4, 1.0, 0.5);
+    var short = "{\"position\":[1,0]}";
+    var t1, e1 = jnt64_agent_viz_from_json(short, strlen(short), &v);
+    assert(is_err_result(t1) == 1 && e1 == JNT_ERR_DESERIALIZE, "a refusal: Deserialize");
+    assert(v.state_len == 4 && memeq(v.state, "keep", 4) == 1, "and *out as it was");
+    var small[24];
+    var cut = jnt_sb_on(&small, _t_json, 10);
+    var whole = jnt64_agent_viz_to_json(cut, &v);
+    var sb = jbuf();
+    assert(whole == jnt64_agent_viz_to_json(sb, &v) && whole > 10, "a cut text answers its whole length");
+    jnt64_agent_viz_drop(&v);
+    var zero: f64 = 0.0;
+    var inf: f64 = 1.0 / zero;
+    var bad: Jnt64AgentViz;
+    jnt64_agent_viz_new(&bad, &pos, &pos, "a\xff", 2, inf, 0.5);
+    sb = jbuf();
+    var n = jnt64_agent_viz_to_json(sb, &bad);
+    var tail = "\"a\xef\xbf\xbd\",\"speed\":null,\"alertness\":0.5}";
+    var tl = strlen(tail);
+    assert(n > tl && memeq(_t_json + n - tl, tail, tl) == 1, "U+FFFD and null");
+    var back: Jnt64AgentViz;
+    var t2, e2 = jnt64_agent_viz_from_json(_t_json, n, &back);
+    assert(is_err_result(t2) == 1 && e2 == JNT_ERR_DESERIALIZE, "null does not read back, as in Rust");
+    sb = jbuf();
+    var d0 = jnt64_agent_viz_debug(sb, &bad, 0, 0);
+    var head0 = "AgentViz { position: [1.0, 0.0, 2.0]";
+    assert(d0 > 0 && memeq(_t_json, head0, strlen(head0)) == 1, "Debug");
+    sb = jbuf();
+    var d1 = jnt64_agent_viz_debug(sb, &bad, 1, 0);
+    var head1 = "AgentViz {\n    position: [\n        1.0,\n";
+    assert(d1 > d0 && memeq(_t_json, head1, strlen(head1)) == 1, "Debug, alternate");
+    jnt64_agent_viz_drop(&bad);
+    var node: Jnt64SocialNode;
+    var nmax = "[4294967295,[0,0],1,\"\"]";
+    var t3, e3 = jnt64_social_node_from_json(nmax, strlen(nmax), &node);
+    assert(is_err_result(t3) == 0 && node.id == 4294967295 && node.role_len == 0, "u32::MAX, an empty role");
+    jnt64_social_node_drop(&node);
+    var npast = "[4294967296,[0,0],1,\"\"]";
+    var t4, e4 = jnt64_social_node_from_json(npast, strlen(npast), &node);
+    assert(is_err_result(t4) == 1, "past u32: refused");
+    var r: Jnt64TerritoryRegion;
+    var rmax = "[[0,0],1,18446744073709551615,1]";
+    var t5, e5 = jnt64_territory_region_from_json(rmax, strlen(rmax), &r);
+    assert(is_err_result(t5) == 0 && r.owner_id == 0 - 1, "the owner at u64::MAX");
+    var sf: Jnt64SwarmField;
+    var odd = "{\"density\":[1,2,3],\"velocity\":[[0,0]],\"dimensions\":[9,9],\"cell_size\":1,\"max_density\":3}";
+    var t6, e6 = jnt64_swarm_field_from_json(odd, strlen(odd), &sf);
+    assert(is_err_result(t6) == 0 && jnt64_swarm_field_cells(&sf) == 3, "dimensions and lists as written");
+    assert(jnt64_swarm_field_velocity_len(&sf) == 1 && sf.dimensions_x == 9, "each its own");
+    sb = jbuf();
+    n = jnt64_swarm_field_to_json(sb, &sf);
+    var sf2: Jnt64SwarmField;
+    var t7, e7 = jnt64_swarm_field_from_json(_t_json, n, &sf2);
+    assert(is_err_result(t7) == 0 && jnt64_swarm_field_eq(&sf, &sf2) == 1, "and read back equal");
+    jnt64_swarm_field_drop(&sf);
+    jnt64_swarm_field_drop(&sf2);
+    return 0;
+}
+
+# 10,000 reads and drops of a graph document: the freelist's arena stays where ten left it (each read's tree and texts
+# are released, D8).
+fn codec_soak() {
+    test_group("soorat: 10,000 reads");
+    var doc = "{\"nodes\":[[0,[0,0],1,\"Alpha\"],[1,[1,0],0.5,\"Beta\"]],\"edges\":[[0,1,\"Dominance\",0.9]]}";
+    var n = strlen(doc);
+    var arena = 0;
+    var ok = 1;
+    var k = 0;
+    while (k < 10000) {
+        if (k == 10) { arena = _fl_arena_pos; }
+        var g: Jnt64SocialGraph;
+        var t, e = jnt64_social_graph_from_json(doc, n, &g);
+        if (is_err_result(t) == 1 || jnt64_social_graph_edge_count(&g) != 1) { ok = 0; }
+        jnt64_social_graph_drop(&g);
+        k = k + 1;
+    }
+    assert_eq(ok, 1, "every read succeeds");
+    assert_eq(_fl_arena_pos, arena, "no arena growth after the first ten");
+    return 0;
+}
+
+# 1 when the builder sb holds a text starting with the C string head and its writer's answer w is the whole length.
+fn starts(sb, w, head): i64 {
+    var n = strlen(head);
+    if (w != load64(sb + 8) || w < n) { return 0; }
+    return memeq(load64(sb), head, n);
+}
+
+# Every type's Debug in both forms (the golden rows pin the f64 tier's text; here each writer runs in both tiers) and
+# every type's reader on its own writer's text.
+fn debug_and_read_surface() {
+    test_group("soorat: every type's Debug and reader");
+    var np: f64[2];
+    pair(&np, 0.0, 1.0);
+    var nd: Jnt64SocialNode;
+    jnt64_social_node_new(&nd, 3, &np, 0.5, "Sentinel", 8);
+    var ed: Jnt64SocialEdge;
+    jnt64_social_edge_new(&ed, 3, 4, "Kin", 3, 0.25);
+    var sb = jbuf();
+    var w1 = jnt64_social_node_debug(sb, &nd, 0, 0);
+    assert_eq(starts(sb, w1, "SocialNode { id: 3, position: [0.0, 1.0]"), 1, "node");
+    sb = jbuf();
+    var w2 = jnt64_social_edge_debug(sb, &ed, 1, 0);
+    assert_eq(starts(sb, w2, "SocialEdge {\n    from: 3,\n"), 1, "edge, alternate");
+    sb = jbuf();
+    var en = jnt64_social_edge_to_json(sb, &ed);
+    var ed2: Jnt64SocialEdge;
+    var t1, e1 = jnt64_social_edge_from_json(_t_json, en, &ed2);
+    assert(is_err_result(t1) == 0 && jnt64_social_edge_eq(&ed, &ed2) == 1, "an edge reads back");
+    jnt64_social_edge_drop(&ed2);
+    var graph: Jnt64SocialGraph;
+    jnt64_social_graph_new(&graph);
+    jnt64_social_graph_push_node(&graph, &nd);
+    jnt64_social_graph_push_edge(&graph, &ed);
+    sb = jbuf();
+    var w3 = jnt64_social_graph_debug(sb, &graph, 0, 0);
+    assert_eq(starts(sb, w3, "SocialGraph { nodes: [SocialNode {"), 1, "graph");
+    sb = jbuf();
+    var w4 = jnt64_social_graph_debug(sb, &graph, 1, 0);
+    assert_eq(starts(sb, w4, "SocialGraph {\n    nodes: [\n        "), 1, "graph, alternate");
+    jnt64_social_graph_drop(&graph);
+    var c: f64[2];
+    pair(&c, 5.0, 5.0);
+    var r: Jnt64TerritoryRegion;
+    jnt64_territory_region_new(&r, &c, 2.0, 7, 0.4);
+    sb = jbuf();
+    var w5 = jnt64_territory_region_debug(sb, &r, 0, 0);
+    assert_eq(starts(sb, w5, "TerritoryRegion { center: [5.0, 5.0]"), 1, "region");
+    var map: Jnt64TerritoryMap;
+    jnt64_territory_map_new(&map);
+    jnt64_territory_map_push(&map, &r);
+    sb = jbuf();
+    var w6 = jnt64_territory_map_debug(sb, &map, 1, 0);
+    assert_eq(starts(sb, w6, "TerritoryMap {\n    territories: [\n"), 1, "map");
+    jnt64_territory_map_drop(&map);
+    var path: Jnt64MigrationPath;
+    jnt64_migration_path_new(&path, "caribou", 7);
+    var w: f64[3];
+    triple(&w, 1.0, 2.0, 3.0);
+    jnt64_migration_path_push_waypoint(&path, &w);
+    sb = jbuf();
+    var w7 = jnt64_migration_path_debug(sb, &path, 0, 0);
+    assert_eq(starts(sb, w7, "MigrationPath { waypoints: [[1.0, 2.0, 3.0]]"), 1, "path");
+    jnt64_migration_path_drop(&path);
+    var pos: f64[3];
+    triple(&pos, 1.0, 0.0, 2.0);
+    var v: Jnt64AgentViz;
+    jnt64_agent_viz_new(&v, &pos, &pos, "Resting", 7, 0.0, 0.1);
+    var field: Jnt64AgentField;
+    jnt64_agent_field_new(&field);
+    jnt64_agent_field_push(&field, &v);
+    sb = jbuf();
+    var w8 = jnt64_agent_field_debug(sb, &field, 0, 0);
+    assert_eq(starts(sb, w8, "AgentField { agents: [AgentViz {"), 1, "field");
+    jnt64_agent_field_drop(&field);
+    var lo: f64[2];
+    var hi: f64[2];
+    pair(&lo, 0.0, 0.0);
+    pair(&hi, 2.0, 2.0);
+    var sf: Jnt64SwarmField;
+    build(&sf, 0, 0, 0, 0, &lo, &hi, 2.0);
+    sb = jbuf();
+    var w9 = jnt64_swarm_field_debug(sb, &sf, 0, 0);
+    var sfd = "SwarmField { density: [0.0], velocity: [[0.0, 0.0]], dimensions: [1, 1]";
+    assert_eq(starts(sb, w9, sfd), 1, "swarm field");
+    sb = jbuf();
+    var w10 = jnt64_swarm_field_debug(sb, &sf, 1, 0);
+    assert_eq(starts(sb, w10, "SwarmField {\n    density: [\n        0.0,\n"), 1, "swarm field, alternate");
+    jnt64_swarm_field_drop(&sf);
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -800,6 +1099,12 @@ fn main() {
     structures_surface();
     structures_soak();
     equality_surface();
+    _t_json = alloc(16384);
+    agent_field_serializes();
+    serde_roundtrip_all_soorat_types();
+    codec_surface();
+    codec_soak();
+    debug_and_read_surface();
     return assert_summary();
 }
 

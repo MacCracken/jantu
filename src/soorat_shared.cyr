@@ -60,3 +60,71 @@ fn _jnt_soorat_grow(old, len, cap, size): i64 {
     fl_free(old);
     return nb;
 }
+
+# ── field names (M6 part 3) ──
+# Each type's fields in declaration order, as serde names them in a document (src/json.cyr's _jnt_jr_struct reads a
+# struct by these) and Debug writes them.
+
+# AgentViz's fields.
+var _JNT_AGENT_VIZ_FIELDS = "position\0heading\0state\0speed\0alertness\0";
+
+# AgentField's field.
+var _JNT_AGENT_FIELD_FIELDS = "agents\0";
+
+# TerritoryRegion's fields.
+var _JNT_TERRITORY_REGION_FIELDS = "center\0radius\0owner_id\0strength\0";
+
+# TerritoryMap's field.
+var _JNT_TERRITORY_MAP_FIELDS = "territories\0";
+
+# MigrationPath's fields.
+var _JNT_MIGRATION_PATH_FIELDS = "waypoints\0timestamps\0label\0";
+
+# SocialNode's fields.
+var _JNT_SOCIAL_NODE_FIELDS = "id\0position\0rank\0role\0";
+
+# SocialEdge's fields.
+var _JNT_SOCIAL_EDGE_FIELDS = "from\0to\0relation\0strength\0";
+
+# SocialGraph's fields.
+var _JNT_SOCIAL_GRAPH_FIELDS = "nodes\0edges\0";
+
+# SwarmField's fields.
+var _JNT_SWARM_FIELD_FIELDS = "density\0velocity\0dimensions\0cell_size\0max_density\0";
+
+# The result of a soorat reader (1 read, 0 refused as serde refuses the document, -1 out of memory) as an error code:
+# JNT_ERR_NONE, JNT_ERR_DESERIALIZE or JNT_ERR_OUT_OF_MEMORY.
+#must_use
+fn _jnt_soorat_read_code(r): i64 {
+    if (r == 1) { return JNT_ERR_NONE; }
+    if (r == 0) { return JNT_ERR_DESERIALIZE; }
+    return JNT_ERR_OUT_OF_MEMORY;
+}
+
+# Appends a list's separator before item k: nothing before the first, `,` after. Returns its length.
+fn _jnt_soorat_jw_sep(sb, k): i64 {
+    if (k == 0) { return 0; }
+    return _jnt_sb_byte(sb, 44);
+}
+
+# Appends the two words (a `[usize; 2]`) as serde_json writes them: `[nx,nz]`, each unsigned. Returns its length.
+fn _jnt_soorat_jw_words(sb, a, b): i64 {
+    var w = _jnt_sb_byte(sb, 91);
+    w = w + _jnt_jw_u64(sb, a);
+    w = w + _jnt_sb_byte(sb, 44);
+    w = w + _jnt_jw_u64(sb, b);
+    return w + _jnt_sb_byte(sb, 93);
+}
+
+# Appends the two words as Rust's derived Debug writes a `[usize; 2]` at depth: `[nx, nz]`, or one a line. Returns its
+# length.
+fn _jnt_soorat_dbg_words(sb, alt, depth, a, b): i64 {
+    var w = _jnt_sb_byte(sb, 91);
+    w = w + _jnt_dbg_item(sb, alt, depth, 1);
+    w = w + _jnt_dbg_u64(sb, a);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_item(sb, alt, depth, 0);
+    w = w + _jnt_dbg_u64(sb, b);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_list_end(sb, alt, depth, 2);
+}

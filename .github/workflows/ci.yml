@@ -70,6 +70,10 @@ jobs:
           mkdir -p build
           cyrius build src/main.cyr build/${{ github.event.repository.name }}
 
+      - name: Dead-code elimination
+        # D5: soorat is in every bundle, and a consumer that never calls it carries none of it (M6 part 3).
+        run: python3 -I -B scripts/dce_check.py .
+
       - name: Test
         # v5.6.28: bare `cyrius test` picks up the [build].test entry
         # AND auto-discovers tests/*.tcyr — avoids the previous

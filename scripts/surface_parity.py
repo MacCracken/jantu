@@ -120,33 +120,6 @@ MAPPED = {
 # Items of a PORTED module that a later part of its milestone delivers, with that part: counted and listed, never
 # silently passed. An entry whose name is defined is stale, and so is one naming no Rust item.
 LATER = {
-    "integration/soorat::AgentField: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::AgentField: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::AgentField: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::AgentViz: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::AgentViz: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::AgentViz: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::TerritoryMap: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::TerritoryMap: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::TerritoryMap: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::TerritoryRegion: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::TerritoryRegion: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::TerritoryRegion: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::MigrationPath: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::MigrationPath: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::MigrationPath: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialGraph: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialGraph: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialGraph: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialNode: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialNode: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialNode: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialEdge: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialEdge: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SocialEdge: Debug": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SwarmField: Serialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SwarmField: Deserialize": "M6 part 3 (the JSON and Debug)",
-    "integration/soorat::SwarmField: Debug": "M6 part 3 (the JSON and Debug)",
 }
 # Public scalar constants: the Rust types src/constants.cyr carries (an integer as `const`, an f32 as a typed `var`).
 SCALAR = ("f32", "f64", "u32", "u64", "usize")

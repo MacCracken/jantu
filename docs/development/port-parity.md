@@ -2056,3 +2056,64 @@ its rebuilt twin, ids land in u32's range, lengths and reads agree, and each dro
 
 **Surface.** soorat has 20 of its 47 public items. The 27 left are the nine types' Serialize, Deserialize and Debug,
 for part 3. The test ledger has 361 of 363 tests ported; the two left are the JSON's.
+
+## 37. soorat, part 3: JSON and Debug (M6 part 3, 2026-12-03)
+
+All nine soorat types gain serde_json's text, serde's read and Rust's derived Debug, byte-identical (ADR 004; ADR 002
+row 6, as built): `jnt_<type>_to_json(sb, p)`, `jnt_<type>_from_json(text, n, out): Result` and
+`jnt_<type>_debug(sb, p, alt, depth)`. The field lists are in `src/soorat_shared.cyr`, and gen.py checks them
+against the spec's struct declarations. Their f64 twins and the suite are generated, and the suite passes.
+
+**Writers.** src/json.cyr's and src/debug.cyr's helpers, nested by depth through Rust's PadAdapter layout.
+- A text writes as `String::from_utf8_lossy` reads its bytes (U+FFFD for each ill-formed part). A non-finite float
+  writes `null`, which no reader takes back, as in 1.2.0.
+- The owner and the dimensions write unsigned, and the dimensions as a `[usize; 2]`.
+- A Vec of records writes each record's own text, and a Vec of fixed arrays each array's.
+
+**Readers.** serde's derive rules (src/json.cyr's header): an object by field name, unknown members skipped, or an
+array of exactly the fields. A Vec must be a JSON array, a fixed array an array of exactly its length, a text a JSON
+string in UTF-8, an id a u32's integer, and the owner and the dimensions a u64's.
+- A reader builds its value with blocks of its own, as `_new` and `_push` do. It answers 1 read, 0 refused or −1 out
+  of memory; `from_json` turns those into Ok or Err(`JNT_ERR_DESERIALIZE`) / Err(`JNT_ERR_OUT_OF_MEMORY`).
+- On a refusal it frees what it built: `*out` stays untouched and nothing is kept.
+- **SwarmField's lengths.** 1.2.0's derive checks no agreement between `dimensions`, `density` and `velocity` (all
+  public), so `JntSwarmField` gains `density_len` and `velocity_len`. A field read from JSON holds what its document
+  holds. `jnt_swarm_field_cells` is Rust's `density.len()`, and `jnt_swarm_field_velocity_len` its `velocity.len()`;
+  `from_agents` sets both to nx·nz.
+
+| Rows (appended to `tests/golden/soorat.tsv`) | Class | Count |
+|---|---|---|
+| `to_json` of every type: the equality rows' values, and 6 more agents (texts over every JSON and Debug escaping branch, bytes that are not UTF-8, ±inf, the smallest subnormal), 3 nodes, 3 edges, a region (an infinite radius, owner 2⁶³), 7 SwarmFields (from_agents's, an empty one with a NaN cell size, one built raw with dimensions disagreeing with its lists, u64::MAX's dimensions) | A | 74 |
+| `debug`, the same values, `{:?}` and `{:#?}` each | A | 74 |
+| `from_json`: every finite value's own text, and 61 hand-written documents (sequence forms, members reordered, unknown members, a repeated key, missing fields, wrong types, `null` floats, arrays of the wrong length, ids past u32 or negative or `1e3`, owner u64::MAX and one past it, `1e39`, escapes and a surrogate pair, inconsistent SwarmFields) | A | 106 |
+
+The previous rows are unchanged: the committed generator's rows are a prefix of the new ones. All 254 rows passed on
+the first run on the four targets.
+
+**Tests.** `tests/soorat.tcyr` reaches 123 assertions in both tiers:
+- soorat.rs's last two tests as written, `agent_field_serializes` and `serde_roundtrip_all_soorat_types`, so all
+  fifteen of its tests and its doc example now run;
+- a refusal leaves `*out` as it was;
+- a cut text answers its whole length;
+- `null` for an infinity, and its refusal on read;
+- U+FFFD for bytes that are not UTF-8;
+- both Debug forms of every type (the f64 twins' writers run only here);
+- ids and the owner at their ranges' ends;
+- an inconsistent SwarmField read and round-tripped;
+- 10,000 reads and drops with no arena growth.
+
+**Fuzz.** Each soorat reader runs on the input as a document. A value read writes back to a text that reads to an
+equal value, unless a NaN makes it unequal to itself. Debug texts are whole, a refusal leaves `*out` untouched, and
+SwarmField's only refusal is Deserialize. Five seeds give the readers documents of each kind.
+
+**Dead-code elimination** (D5). `scripts/dce_check.py`, in the gates and CI, builds two consumers of
+`dist/jantu.cyr` with the compiler's listing of what it drops:
+- one that calls `jnt_hamiltons_rule` alone drops all 99 functions of `src/soorat.cyr` and `src/soorat_shared.cyr`;
+- one that builds and drops a SwarmField keeps the four it calls, so the check sees live code.
+
+**Bench** (Cyrius only): an AgentField of 100 agents written as JSON (about 9 KiB) and read back, 1.0 ms. That is
+about 10 µs an agent; most of it is the tree's parse and the floats' reads.
+
+**M6 is complete.** soorat has all 47 of its public items, and the surface diff is at zero across the crate. All 15
+of its tests and its doc example are ported, so the test ledger stands at 363 of 363, every Rust test. 1 of 1 bench
+is twinned. Its rows number 969: 331 from_agents, 384 equality, 254 codec. The corpus is 177,169 rows.

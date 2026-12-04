@@ -96,7 +96,9 @@
 # - `soorat` rows (M6 part 1): src/soorat.cyr, the f32 tier: SwarmField::from_agents on positions and velocities built
 #   here, its dimensions, cell size, max_density and occupied cells, with every other cell checked +0 in density and
 #   velocity; each field dropped after its row; then (M6 part 2) the derived equality of the other eight types, each
-#   value built from its tokens through the module's constructors and pushes, and dropped after its row;
+#   value built from its tokens through the module's constructors and pushes, and dropped after its row; then (M6
+#   part 3) every type's to_json and Debug (both forms) of a value built so (a SwarmField built raw, its buffers
+#   filled here), and its from_json, the value read written back as its tokens;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -3389,8 +3391,399 @@ fn _par_soorat_eq(fp, fl): i64 {
     return 1;
 }
 
+# ── soorat's JSON and Debug (M6 part 3) ──
+
+# A 64 KiB text buffer for soorat's texts (a nested alternate Debug passes _PAR_TEXT_CAP), allocated on first use.
+var _par_big = 0;
+
+# A builder over the big buffer.
+fn _par_big_sb(hdr): i64 {
+    if (_par_big == 0) { _par_big = alloc(65536); }
+    return jnt_sb_on(hdr, _par_big, 65536);
+}
+
+# Appends the text fp(sb, p) writes as the row's `s:` output. 1, or -1 when it does not fit.
+fn _par_soorat_json(fp, p): i64 {
+    var hdr[24];
+    var sb = _par_big_sb(&hdr);
+    return _par_text(sb, fncall2(fp, sb, p));
+}
+
+# Appends the texts fp(sb, p, alt, 0) writes for alt 0 then 1. 1, or -1.
+fn _par_soorat_debug(fp, p): i64 {
+    var hdr[24];
+    var sb = _par_big_sb(&hdr);
+    if (_par_text(sb, fncall4(fp, sb, p, 0, 0)) != 1) { return 0 - 1; }
+    var hdr2[24];
+    var sb2 = _par_big_sb(&hdr2);
+    return _par_text(sb2, fncall4(fp, sb2, p, 1, 0));
+}
+
+# Appends an f32 output.
+fn _par_got_f32(x: f32) {
+    _par_got_g(load32(&x));
+}
+
+# Appends an agent's tokens (position, heading, state, speed, alertness).
+fn _par_got_viz(p: *JntAgentViz) {
+    _par_got_f32(p.position_x);
+    _par_got_f32(p.position_y);
+    _par_got_f32(p.position_z);
+    _par_got_f32(p.heading_x);
+    _par_got_f32(p.heading_y);
+    _par_got_f32(p.heading_z);
+    _par_got_text(p.state, p.state_len);
+    _par_got_f32(p.speed);
+    _par_got_f32(p.alertness);
+}
+
+# Appends a region's tokens (center, radius, owner word, strength).
+fn _par_got_region(p: *JntTerritoryRegion) {
+    _par_got_f32(p.center_x);
+    _par_got_f32(p.center_z);
+    _par_got_f32(p.radius);
+    _par_got_i(p.owner_id);
+    _par_got_f32(p.strength);
+}
+
+# Appends a node's tokens (id, position, rank, role).
+fn _par_got_node(p: *JntSocialNode) {
+    _par_got_i(p.id);
+    _par_got_f32(p.position_x);
+    _par_got_f32(p.position_z);
+    _par_got_f32(p.rank);
+    _par_got_text(p.role, p.role_len);
+}
+
+# Appends an edge's tokens (from, to, relation, strength).
+fn _par_got_edge(p: *JntSocialEdge) {
+    _par_got_i(p.from);
+    _par_got_i(p.to);
+    _par_got_text(p.relation, p.relation_len);
+    _par_got_f32(p.strength);
+}
+
+# Appends a path's tokens (the waypoints' count and values, the timestamps' count and values, the label).
+fn _par_got_path(p: *JntMigrationPath) {
+    _par_got_i(p.waypoints_len);
+    var k = 0;
+    while (k < 3 * p.waypoints_len) {
+        _par_got_g(load32(p.waypoints + 4 * k));
+        k = k + 1;
+    }
+    _par_got_i(p.timestamps_len);
+    k = 0;
+    while (k < p.timestamps_len) {
+        _par_got_g(load32(p.timestamps + 4 * k));
+        k = k + 1;
+    }
+    _par_got_text(p.label, p.label_len);
+}
+
+# Appends a SwarmField's tokens (dimensions, cell size, max density, the densities' count and values, the velocity
+# pairs' count and values).
+fn _par_got_swarm(p: *JntSwarmField) {
+    _par_got_i(p.dimensions_x);
+    _par_got_i(p.dimensions_z);
+    _par_got_f32(p.cell_size);
+    _par_got_f32(p.max_density);
+    _par_got_i(p.density_len);
+    var k = 0;
+    while (k < p.density_len) {
+        _par_got_g(load32(p.density + 4 * k));
+        k = k + 1;
+    }
+    _par_got_i(p.velocity_len);
+    k = 0;
+    while (k < 2 * p.velocity_len) {
+        _par_got_g(load32(p.velocity + 4 * k));
+        k = k + 1;
+    }
+}
+
+# Builds *out raw from a SwarmField's tokens at k (dimensions, cell size, max density, the densities, the velocity
+# pairs), its buffers freelist blocks as the module's. 1, or -1.
+fn _par_swarm_in(out: *JntSwarmField, k): i64 {
+    var nd = _par_in(k + 4);
+    var nv = _par_in(k + 5 + nd);
+    var d = 0;
+    var v = 0;
+    if (nd > 0) { d = fl_calloc(4 * nd); }
+    if (nv > 0) { v = fl_calloc(8 * nv); }
+    var i = 0;
+    while (i < nd) {
+        store32(d + 4 * i, _par_in(k + 5 + i));
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 2 * nv) {
+        store32(v + 4 * i, _par_in(k + 6 + nd + i));
+        i = i + 1;
+    }
+    var cs: f32 = _par_in(k + 2);
+    var md: f32 = _par_in(k + 3);
+    out.density = d;
+    out.velocity = v;
+    out.density_len = nd;
+    out.velocity_len = nv;
+    out.dimensions_x = _par_in(k);
+    out.dimensions_z = _par_in(k + 1);
+    out.cell_size = cs;
+    out.max_density = md;
+    return 1;
+}
+
+# The document of a from_json row (its `s:` input) into *pp and *np. 1, or 0.
+fn _par_doc_in(pp, np): i64 {
+    return _par_text_in(0, pp, np);
+}
+
+# One `soorat::<Type>::{to_json,debug,from_json}` row (M6 part 3). 1, -1, or 0 for another name.
+fn _par_soorat_codec(fp, fl): i64 {
+    var dp = 0;
+    var dn = 0;
+    if (_par_eq(fp, fl, "soorat::AgentViz::to_json") == 1 || _par_eq(fp, fl, "soorat::AgentViz::debug") == 1) {
+        var va: JntAgentViz;
+        if (_par_viz_in(&va, 0) < 0) { return 0 - 1; }
+        var rv = 0;
+        if (_par_eq(fp, fl, "soorat::AgentViz::to_json") == 1) {
+            rv = _par_soorat_json(&jnt_agent_viz_to_json, &va);
+        } else {
+            rv = _par_soorat_debug(&jnt_agent_viz_debug, &va);
+        }
+        jnt_agent_viz_drop(&va);
+        return rv;
+    }
+    if (_par_eq(fp, fl, "soorat::AgentViz::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var vb: JntAgentViz;
+        var t1, e1 = jnt_agent_viz_from_json(dp, dn, &vb);
+        if (is_err_result(t1) == 1) {
+            _par_got_err(e1);
+            return 1;
+        }
+        _par_got_viz(&vb);
+        jnt_agent_viz_drop(&vb);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::AgentField::to_json") == 1 || _par_eq(fp, fl, "soorat::AgentField::debug") == 1) {
+        var fa: JntAgentField;
+        if (_par_field_in(&fa, 0) < 0) { return 0 - 1; }
+        var rf = 0;
+        if (_par_eq(fp, fl, "soorat::AgentField::to_json") == 1) {
+            rf = _par_soorat_json(&jnt_agent_field_to_json, &fa);
+        } else {
+            rf = _par_soorat_debug(&jnt_agent_field_debug, &fa);
+        }
+        jnt_agent_field_drop(&fa);
+        return rf;
+    }
+    if (_par_eq(fp, fl, "soorat::AgentField::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var fb: JntAgentField;
+        var t2, e2 = jnt_agent_field_from_json(dp, dn, &fb);
+        if (is_err_result(t2) == 1) {
+            _par_got_err(e2);
+            return 1;
+        }
+        _par_got_i(fb.agents_len);
+        var i = 0;
+        while (i < fb.agents_len) {
+            _par_got_viz(fb.agents + i);
+            i = i + 1;
+        }
+        jnt_agent_field_drop(&fb);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::TerritoryRegion::to_json") == 1) {
+        var ra: JntTerritoryRegion;
+        _par_region_in(&ra, 0);
+        return _par_soorat_json(&jnt_territory_region_to_json, &ra);
+    }
+    if (_par_eq(fp, fl, "soorat::TerritoryRegion::debug") == 1) {
+        var rb: JntTerritoryRegion;
+        _par_region_in(&rb, 0);
+        return _par_soorat_debug(&jnt_territory_region_debug, &rb);
+    }
+    if (_par_eq(fp, fl, "soorat::TerritoryRegion::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var rc: JntTerritoryRegion;
+        var t3, e3 = jnt_territory_region_from_json(dp, dn, &rc);
+        if (is_err_result(t3) == 1) {
+            _par_got_err(e3);
+            return 1;
+        }
+        _par_got_region(&rc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::TerritoryMap::to_json") == 1 || _par_eq(fp, fl, "soorat::TerritoryMap::debug") == 1) {
+        var ma: JntTerritoryMap;
+        if (_par_map_in(&ma, 0) < 0) { return 0 - 1; }
+        var rm = 0;
+        if (_par_eq(fp, fl, "soorat::TerritoryMap::to_json") == 1) {
+            rm = _par_soorat_json(&jnt_territory_map_to_json, &ma);
+        } else {
+            rm = _par_soorat_debug(&jnt_territory_map_debug, &ma);
+        }
+        jnt_territory_map_drop(&ma);
+        return rm;
+    }
+    if (_par_eq(fp, fl, "soorat::TerritoryMap::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var mb: JntTerritoryMap;
+        var t4, e4 = jnt_territory_map_from_json(dp, dn, &mb);
+        if (is_err_result(t4) == 1) {
+            _par_got_err(e4);
+            return 1;
+        }
+        _par_got_i(mb.territories_len);
+        var j = 0;
+        while (j < mb.territories_len) {
+            _par_got_region(mb.territories + j);
+            j = j + 1;
+        }
+        jnt_territory_map_drop(&mb);
+        return 1;
+    }
+    var path_text = _par_eq(fp, fl, "soorat::MigrationPath::to_json");
+    if (path_text == 1 || _par_eq(fp, fl, "soorat::MigrationPath::debug") == 1) {
+        var pa: JntMigrationPath;
+        if (_par_path_in(&pa, 0) < 0) { return 0 - 1; }
+        var rp = 0;
+        if (_par_eq(fp, fl, "soorat::MigrationPath::to_json") == 1) {
+            rp = _par_soorat_json(&jnt_migration_path_to_json, &pa);
+        } else {
+            rp = _par_soorat_debug(&jnt_migration_path_debug, &pa);
+        }
+        jnt_migration_path_drop(&pa);
+        return rp;
+    }
+    if (_par_eq(fp, fl, "soorat::MigrationPath::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var pb: JntMigrationPath;
+        var t5, e5 = jnt_migration_path_from_json(dp, dn, &pb);
+        if (is_err_result(t5) == 1) {
+            _par_got_err(e5);
+            return 1;
+        }
+        _par_got_path(&pb);
+        jnt_migration_path_drop(&pb);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialNode::to_json") == 1 || _par_eq(fp, fl, "soorat::SocialNode::debug") == 1) {
+        var na: JntSocialNode;
+        if (_par_node_in(&na, 0) < 0) { return 0 - 1; }
+        var rn = 0;
+        if (_par_eq(fp, fl, "soorat::SocialNode::to_json") == 1) {
+            rn = _par_soorat_json(&jnt_social_node_to_json, &na);
+        } else {
+            rn = _par_soorat_debug(&jnt_social_node_debug, &na);
+        }
+        jnt_social_node_drop(&na);
+        return rn;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialNode::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var nb: JntSocialNode;
+        var t6, e6 = jnt_social_node_from_json(dp, dn, &nb);
+        if (is_err_result(t6) == 1) {
+            _par_got_err(e6);
+            return 1;
+        }
+        _par_got_node(&nb);
+        jnt_social_node_drop(&nb);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialEdge::to_json") == 1 || _par_eq(fp, fl, "soorat::SocialEdge::debug") == 1) {
+        var ea: JntSocialEdge;
+        if (_par_edge_in(&ea, 0) < 0) { return 0 - 1; }
+        var re = 0;
+        if (_par_eq(fp, fl, "soorat::SocialEdge::to_json") == 1) {
+            re = _par_soorat_json(&jnt_social_edge_to_json, &ea);
+        } else {
+            re = _par_soorat_debug(&jnt_social_edge_debug, &ea);
+        }
+        jnt_social_edge_drop(&ea);
+        return re;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialEdge::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var eb: JntSocialEdge;
+        var t7, e7 = jnt_social_edge_from_json(dp, dn, &eb);
+        if (is_err_result(t7) == 1) {
+            _par_got_err(e7);
+            return 1;
+        }
+        _par_got_edge(&eb);
+        jnt_social_edge_drop(&eb);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialGraph::to_json") == 1 || _par_eq(fp, fl, "soorat::SocialGraph::debug") == 1) {
+        var ga: JntSocialGraph;
+        if (_par_graph_in(&ga, 0) < 0) { return 0 - 1; }
+        var rg = 0;
+        if (_par_eq(fp, fl, "soorat::SocialGraph::to_json") == 1) {
+            rg = _par_soorat_json(&jnt_social_graph_to_json, &ga);
+        } else {
+            rg = _par_soorat_debug(&jnt_social_graph_debug, &ga);
+        }
+        jnt_social_graph_drop(&ga);
+        return rg;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialGraph::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var gb: JntSocialGraph;
+        var t8, e8 = jnt_social_graph_from_json(dp, dn, &gb);
+        if (is_err_result(t8) == 1) {
+            _par_got_err(e8);
+            return 1;
+        }
+        _par_got_i(gb.nodes_len);
+        var q = 0;
+        while (q < gb.nodes_len) {
+            _par_got_node(gb.nodes + q);
+            q = q + 1;
+        }
+        _par_got_i(gb.edges_len);
+        q = 0;
+        while (q < gb.edges_len) {
+            _par_got_edge(gb.edges + q);
+            q = q + 1;
+        }
+        jnt_social_graph_drop(&gb);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SwarmField::to_json") == 1 || _par_eq(fp, fl, "soorat::SwarmField::debug") == 1) {
+        var sa: JntSwarmField;
+        _par_swarm_in(&sa, 0);
+        var rs = 0;
+        if (_par_eq(fp, fl, "soorat::SwarmField::to_json") == 1) {
+            rs = _par_soorat_json(&jnt_swarm_field_to_json, &sa);
+        } else {
+            rs = _par_soorat_debug(&jnt_swarm_field_debug, &sa);
+        }
+        jnt_swarm_field_drop(&sa);
+        return rs;
+    }
+    if (_par_eq(fp, fl, "soorat::SwarmField::from_json") == 1) {
+        if (_par_doc_in(&dp, &dn) == 0) { return 0 - 1; }
+        var sb2: JntSwarmField;
+        var t9, e9 = jnt_swarm_field_from_json(dp, dn, &sb2);
+        if (is_err_result(t9) == 1) {
+            _par_got_err(e9);
+            return 1;
+        }
+        _par_got_swarm(&sb2);
+        jnt_swarm_field_drop(&sb2);
+        return 1;
+    }
+    return 0;
+}
+
 # One `soorat` row (src/soorat.cyr).
 fn _par_soorat(fp, fl): i64 {
+    var cr = _par_soorat_codec(fp, fl);
+    if (cr != 0) { return cr; }
     var eqr = _par_soorat_eq(fp, fl);
     if (eqr != 0) { return eqr; }
     if (_par_eq(fp, fl, "soorat::SwarmField::from_agents") == 1) {

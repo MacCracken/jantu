@@ -75,6 +75,10 @@ bw=$(grep -i warning "$OUT/step.out" | grep -viE "$KNOWN" | wc -l)
 echo "jantu warning lines (build): $bw"
 [ "$bw" -eq 0 ] || FAILED+=("cyrius build ($bw warning lines)")
 PAT='current|stale|differ|error|checked' TAILN=6 run cyrius distlib --check
+if [ -f scripts/dce_check.py ]; then
+    # D5: soorat is in every bundle, and a consumer that never calls it carries none of it (M6 part 3).
+    PAT='dce:' run python3 -I -B scripts/dce_check.py .
+fi
 skip "the examples docs/examples/*.cyr (M7)"
 
 # ── 3. The parity corpus on every target, one at a time: ELF, ELF --bounds, PE (wine), aarch64 (qemu) ─────────────

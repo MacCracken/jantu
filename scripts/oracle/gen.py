@@ -5717,7 +5717,173 @@ def soorat_rows():
         row(pos, vel, mn, mx, cell)
 
     soorat_eq_rows(m)
+    soorat_codec_rows(m)
     return m
+
+
+# soorat's values for the equality, JSON and Debug rows (M6 parts 2 and 3), at the f32 tier. An AgentViz is (position,
+# heading, state bytes, speed, alertness); a TerritoryRegion (center x, center z, radius, owner word, strength); a
+# SocialNode (id, x, z, rank, role bytes), its id as given (saturated on construction); a SocialEdge (from, to,
+# relation bytes, strength); a MigrationPath (waypoints, timestamps, label bytes); an AgentField, a TerritoryMap a list;
+# a SocialGraph (nodes, edges); a SwarmField (density, velocity pairs, (nx, nz) words, cell size, max density).
+SO_FIELDS = {"AgentField": ["agents"], "AgentViz": ["position", "heading", "state", "speed", "alertness"],
+             "TerritoryMap": ["territories"], "TerritoryRegion": ["center", "radius", "owner_id", "strength"],
+             "MigrationPath": ["waypoints", "timestamps", "label"], "SocialGraph": ["nodes", "edges"],
+             "SocialNode": ["id", "position", "rank", "role"], "SocialEdge": ["from", "to", "relation", "strength"],
+             "SwarmField": ["density", "velocity", "dimensions", "cell_size", "max_density"]}
+U64_MASK = (1 << 64) - 1
+
+
+def so_fields_checked():
+    """SO_FIELDS against the spec's struct declarations."""
+    src = rs.module_src("integration/soorat")
+    for ty, names in SO_FIELDS.items():
+        if rs.struct_names(src, ty) != names:
+            raise SystemExit(f"gen: soorat's {ty} fields changed")
+
+
+def so_viz(px, py, pz, hx, hy, hz, state, speed, alert):
+    R = T32.rnd
+    return (tuple(R(x) for x in (px, py, pz)), tuple(R(x) for x in (hx, hy, hz)), state, R(speed), R(alert))
+
+
+def so_region(cx, cz, r, owner, st):
+    R = T32.rnd
+    return (R(cx), R(cz), R(r), owner, R(st))
+
+
+def so_node(i, px, pz, rank, role):
+    R = T32.rnd
+    return (i, R(px), R(pz), R(rank), role)
+
+
+def so_edge(f, t, rel, st):
+    return (f, t, rel, T32.rnd(st))
+
+
+def so_path(wps, ts, label):
+    R = T32.rnd
+    return ([tuple(R(x) for x in w) for w in wps], [R(t) for t in ts], label)
+
+
+def so_list_toks(xs, item_toks):
+    return [g.i(len(xs))] + [t for x in xs for t in item_toks(x)]
+
+
+def so_viz_toks(v):
+    tok = T32.tok
+    return [tok(x) for x in v[0] + v[1]] + [g.sb(v[2]), tok(v[3]), tok(v[4])]
+
+
+def so_region_toks(r):
+    tok = T32.tok
+    return [tok(r[0]), tok(r[1]), tok(r[2]), g.i(r[3]), tok(r[4])]
+
+
+def so_node_toks(n):
+    tok = T32.tok
+    return [g.i(n[0]), tok(n[1]), tok(n[2]), tok(n[3]), g.sb(n[4])]
+
+
+def so_edge_toks(e):
+    return [g.i(e[0]), g.i(e[1]), g.sb(e[2]), T32.tok(e[3])]
+
+
+def so_path_toks(pth):
+    tok = T32.tok
+    wps, ts, label = pth
+    return [g.i(len(wps))] + [tok(x) for w in wps for x in w] + [g.i(len(ts))] + [tok(x) for x in ts] + [g.sb(label)]
+
+
+def so_graph_toks(gr):
+    return so_list_toks(gr[0], so_node_toks) + so_list_toks(gr[1], so_edge_toks)
+
+
+def so_swarm_toks(sf):
+    tok = T32.tok
+    d, vel, dims, cs, md = sf
+    return ([g.i(dims[0]), g.i(dims[1]), tok(cs), tok(md), g.i(len(d))] + [tok(x) for x in d] + [g.i(len(vel))]
+            + [tok(x) for p in vel for x in p])
+
+
+def so_feq(a, b):
+    return all(x == y for x, y in zip(a, b))
+
+
+def so_viz_eq(a, b):
+    return so_feq(a[0], b[0]) and so_feq(a[1], b[1]) and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+
+
+def so_region_eq(a, b):
+    return a[0] == b[0] and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+
+
+def so_node_eq(a, b):
+    return sat_u32(a[0]) == sat_u32(b[0]) and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+
+
+def so_edge_eq(a, b):
+    return sat_u32(a[0]) == sat_u32(b[0]) and sat_u32(a[1]) == sat_u32(b[1]) and a[2] == b[2] and a[3] == b[3]
+
+
+def so_list_eq(a, b, item_eq):
+    return len(a) == len(b) and all(item_eq(x, y) for x, y in zip(a, b))
+
+
+def so_path_eq(a, b):
+    return so_list_eq(a[0], b[0], so_feq) and so_list_eq(a[1], b[1], lambda x, y: x == y) and a[2] == b[2]
+
+
+def so_graph_eq(a, b):
+    return so_list_eq(a[0], b[0], so_node_eq) and so_list_eq(a[1], b[1], so_edge_eq)
+
+
+def so_values():
+    """The values the equality and codec rows share, by type."""
+    R, up = T32.rnd, T32.next_up
+    v0 = so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
+    v4 = so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Fleeing", 1.5, 0.3)
+    v3 = so_viz(NAN, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
+    vizs = [v0, so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3),
+            so_viz(1.0, 0.0, 2.0, 1.0, -0.0, 0.0, b"Foraging", 1.5, 0.3), v3, v4,
+            so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"", 1.5, 0.3),
+            so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Forag\xc3\xa9", 1.5, 0.3),
+            so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"\xff\xfe", 1.5, 0.3),
+            so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", up(R(1.5)), 0.3),
+            so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, NAN)]
+    fields = [[], [v0], [v0, v4], [v4, v0], [v3], [v0, v0]]
+    r0 = so_region(50.0, 50.0, 20.0, 0, 0.8)
+    r3 = so_region(50.0, 50.0, 20.0, 7, 0.8)
+    r4 = so_region(50.0, 50.0, NAN, 0, 0.8)
+    regions = [r0, so_region(50.0, 50.0, 20.0, 0, 0.8), so_region(50.0, 50.0, 20.0, u64_word((1 << 64) - 1), 0.8), r3,
+               r4, so_region(-0.0, 50.0, 20.0, 0, 0.8), so_region(0.0, 50.0, 20.0, 0, 0.8),
+               so_region(50.0, 50.0, 20.0, 0, up(R(0.8)))]
+    maps = [[], [r0], [r0, r3], [r3, r0], [r4]]
+    wp = [(0.0, 0.0, 0.0), (100.0, 0.0, 50.0)]
+    paths = [so_path(wp, [0.0, 0.5], b"caribou"), so_path(wp, [0.0, 0.5], b"caribou"),
+             so_path(wp, [0.0, 0.5], b"arctic tern"), so_path(wp, [0.0], b"caribou"),
+             so_path([(NAN, 0.0, 0.0)], [0.0], b"caribou"), so_path([], [], b""),
+             so_path([(-0.0, 0.0, 0.0), (100.0, 0.0, 50.0)], [0.0, 0.5], b"caribou")]
+    n0 = so_node(0, 0.0, 0.0, 1.0, b"Alpha")
+    n1 = so_node(1, 1.0, 0.0, 0.5, b"Beta")
+    n5 = so_node(0, 0.0, 0.0, NAN, b"Alpha")
+    nodes = [n0, n1, so_node(1 << 40, 0.0, 0.0, 1.0, b"Alpha"), so_node(U32_MAX, 0.0, 0.0, 1.0, b"Alpha"),
+             so_node(-1, 0.0, 0.0, 1.0, b"Alpha"), n5, so_node(0, 0.0, 0.0, 1.0, b"")]
+    e0 = so_edge(0, 1, b"Dominance", 0.9)
+    edges = [e0, so_edge(1, 2, b"Affiliation", 0.5), so_edge(0, 1, b"Dominance", NAN),
+             so_edge(1 << 33, 1, b"Dominance", 0.9), so_edge(U32_MAX, 1, b"Dominance", 0.9), so_edge(0, 1, b"Kin", 0.9)]
+    graphs = [([n0, n1], [e0]), ([n0, n1], [e0]), ([n0, n1], []), ([n1, n0], [e0]), ([n5], [])]
+    return {"AgentViz": vizs, "AgentField": fields, "TerritoryRegion": regions, "TerritoryMap": maps,
+            "MigrationPath": paths, "SocialNode": nodes, "SocialEdge": edges, "SocialGraph": graphs}
+
+
+SO_TOKS = {"AgentViz": so_viz_toks, "AgentField": lambda xs: so_list_toks(xs, so_viz_toks),
+           "TerritoryRegion": so_region_toks, "TerritoryMap": lambda xs: so_list_toks(xs, so_region_toks),
+           "MigrationPath": so_path_toks, "SocialNode": so_node_toks, "SocialEdge": so_edge_toks,
+           "SocialGraph": so_graph_toks, "SwarmField": so_swarm_toks}
+SO_EQ = {"AgentViz": so_viz_eq, "AgentField": lambda a, b: so_list_eq(a, b, so_viz_eq),
+         "TerritoryRegion": so_region_eq, "TerritoryMap": lambda a, b: so_list_eq(a, b, so_region_eq),
+         "MigrationPath": so_path_eq, "SocialNode": so_node_eq, "SocialEdge": so_edge_eq, "SocialGraph": so_graph_eq}
 
 
 def soorat_eq_rows(m):
@@ -5729,116 +5895,289 @@ def soorat_eq_rows(m):
     speed and alertness; TerritoryRegion its center's two, radius, `i:` owner word and strength; SocialNode `i:` id,
     position's two, rank, `s:` role; SocialEdge `i:` from and to, `s:` relation, strength; a list `i:` its count then
     its items; MigrationPath its waypoints (a count, three each), its timestamps (a count, one each) and `s:` label."""
-    tok, R = T32.tok, T32.rnd
-    up = T32.next_up
-
-    def feq(a, b):
-        return all(x == y for x, y in zip(a, b))
-
-    def viz(px, py, pz, hx, hy, hz, state, speed, alert):
-        return (tuple(R(x) for x in (px, py, pz)), tuple(R(x) for x in (hx, hy, hz)), state, R(speed), R(alert))
-
-    def viz_toks(v):
-        return [tok(x) for x in v[0] + v[1]] + [g.sb(v[2]), tok(v[3]), tok(v[4])]
-
-    def viz_eq(a, b):
-        return feq(a[0], b[0]) and feq(a[1], b[1]) and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
-
-    def region(cx, cz, r, owner, st):
-        return (R(cx), R(cz), R(r), owner, R(st))
-
-    def region_toks(t):
-        return [tok(t[0]), tok(t[1]), tok(t[2]), g.i(t[3]), tok(t[4])]
-
-    def region_eq(a, b):
-        return a[0] == b[0] and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
-
-    def node(i, px, pz, rank, role):
-        return (i, R(px), R(pz), R(rank), role)
-
-    def node_toks(n):
-        return [g.i(n[0]), tok(n[1]), tok(n[2]), tok(n[3]), g.sb(n[4])]
-
-    def node_eq(a, b):
-        return sat_u32(a[0]) == sat_u32(b[0]) and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
-
-    def edge(f, t, rel, st):
-        return (f, t, rel, R(st))
-
-    def edge_toks(e):
-        return [g.i(e[0]), g.i(e[1]), g.sb(e[2]), tok(e[3])]
-
-    def edge_eq(a, b):
-        return sat_u32(a[0]) == sat_u32(b[0]) and sat_u32(a[1]) == sat_u32(b[1]) and a[2] == b[2] and a[3] == b[3]
-
-    def list_toks(xs, item_toks):
-        return [g.i(len(xs))] + [t for x in xs for t in item_toks(x)]
-
-    def list_eq(a, b, item_eq):
-        return len(a) == len(b) and all(item_eq(x, y) for x, y in zip(a, b))
-
-    def path_toks(pth):
-        wps, ts, label = pth
-        return ([g.i(len(wps))] + [tok(x) for w in wps for x in w] + [g.i(len(ts))] + [tok(x) for x in ts]
-                + [g.sb(label)])
-
-    def path_eq(a, b):
-        return list_eq(a[0], b[0], feq) and list_eq(a[1], b[1], lambda x, y: x == y) and a[2] == b[2]
-
-    def graph_toks(gr):
-        return list_toks(gr[0], node_toks) + list_toks(gr[1], edge_toks)
-
-    def graph_eq(a, b):
-        return list_eq(a[0], b[0], node_eq) and list_eq(a[1], b[1], edge_eq)
-
-    def pairs(name, values, toks, eq):
-        for a in values:
-            for b in values:
+    values = so_values()
+    for name in ("AgentViz", "AgentField", "TerritoryRegion", "TerritoryMap", "MigrationPath", "SocialNode",
+                 "SocialEdge", "SocialGraph"):
+        toks, eq = SO_TOKS[name], SO_EQ[name]
+        for a in values[name]:
+            for b in values[name]:
                 m.row(f"soorat::{name}::eq", "A", toks(a) + toks(b), [g.i(1 if eq(a, b) else 0)])
 
-    v0 = viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
-    v4 = viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Fleeing", 1.5, 0.3)
-    v3 = viz(NAN, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
-    vizs = [v0, viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3),
-            viz(1.0, 0.0, 2.0, 1.0, -0.0, 0.0, b"Foraging", 1.5, 0.3), v3, v4,
-            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"", 1.5, 0.3),
-            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Forag\xc3\xa9", 1.5, 0.3),
-            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"\xff\xfe", 1.5, 0.3),
-            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", up(R(1.5)), 0.3),
-            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, NAN)]
-    pairs("AgentViz", vizs, viz_toks, viz_eq)
-    pairs("AgentField", [[], [v0], [v0, v4], [v4, v0], [v3], [v0, v0]],
-          lambda xs: list_toks(xs, viz_toks), lambda a, b: list_eq(a, b, viz_eq))
 
-    r0 = region(50.0, 50.0, 20.0, 0, 0.8)
-    r3 = region(50.0, 50.0, 20.0, 7, 0.8)
-    r4 = region(50.0, 50.0, NAN, 0, 0.8)
-    regions = [r0, region(50.0, 50.0, 20.0, 0, 0.8), region(50.0, 50.0, 20.0, u64_word((1 << 64) - 1), 0.8), r3, r4,
-               region(-0.0, 50.0, 20.0, 0, 0.8), region(0.0, 50.0, 20.0, 0, 0.8),
-               region(50.0, 50.0, 20.0, 0, up(R(0.8)))]
-    pairs("TerritoryRegion", regions, region_toks, region_eq)
-    pairs("TerritoryMap", [[], [r0], [r0, r3], [r3, r0], [r4]],
-          lambda xs: list_toks(xs, region_toks), lambda a, b: list_eq(a, b, region_eq))
+# ── soorat's JSON and Debug (M6 part 3) ──
 
-    wp = [(0.0, 0.0, 0.0), (100.0, 0.0, 50.0)]
-    paths = [(wp, [0.0, 0.5], b"caribou"), ([tuple(R(x) for x in w) for w in wp], [0.0, R(0.5)], b"caribou"),
-             (wp, [0.0, 0.5], b"arctic tern"), (wp, [0.0], b"caribou"), ([(NAN, 0.0, 0.0)], [0.0], b"caribou"),
-             ([], [], b""), ([(-0.0, 0.0, 0.0), (100.0, 0.0, 50.0)], [0.0, 0.5], b"caribou")]
-    paths = [([tuple(R(x) for x in w) for w in wps], [R(t) for t in ts], lab) for wps, ts, lab in paths]
-    pairs("MigrationPath", paths, path_toks, path_eq)
 
-    n0 = node(0, 0.0, 0.0, 1.0, b"Alpha")
-    n1 = node(1, 1.0, 0.0, 0.5, b"Beta")
-    n5 = node(0, 0.0, 0.0, NAN, b"Alpha")
-    nodes = [n0, n1, node(1 << 40, 0.0, 0.0, 1.0, b"Alpha"), node(U32_MAX, 0.0, 0.0, 1.0, b"Alpha"),
-             node(-1, 0.0, 0.0, 1.0, b"Alpha"), n5, node(0, 0.0, 0.0, 1.0, b"")]
-    pairs("SocialNode", nodes, node_toks, node_eq)
-    e0 = edge(0, 1, b"Dominance", 0.9)
-    edges = [e0, edge(1, 2, b"Affiliation", 0.5), edge(0, 1, b"Dominance", NAN), edge(1 << 33, 1, b"Dominance", 0.9),
-             edge(U32_MAX, 1, b"Dominance", 0.9), edge(0, 1, b"Kin", 0.9)]
-    pairs("SocialEdge", edges, edge_toks, edge_eq)
-    pairs("SocialGraph", [([n0, n1], [e0]), ([n0, n1], [e0]), ([n0, n1], []), ([n1, n0], [e0]), ([n5], [])],
-          graph_toks, graph_eq)
+def so_jf(x):
+    return rs.json_float(x, 32)
+
+
+def so_jarr(xs):
+    return "[" + ",".join(so_jf(x) for x in xs) + "]"
+
+
+def so_jtext(raw):
+    return json_str(rs.from_utf8_lossy(raw))
+
+
+def so_json(name, v):
+    """serde_json's text of a soorat value."""
+    if name == "AgentViz":
+        return (f'{{"position":{so_jarr(v[0])},"heading":{so_jarr(v[1])},"state":{so_jtext(v[2])},'
+                f'"speed":{so_jf(v[3])},"alertness":{so_jf(v[4])}}}')
+    if name == "AgentField":
+        return '{"agents":[' + ",".join(so_json("AgentViz", x) for x in v) + "]}"
+    if name == "TerritoryRegion":
+        return (f'{{"center":{so_jarr(v[:2])},"radius":{so_jf(v[2])},"owner_id":{v[3] & U64_MASK},'
+                f'"strength":{so_jf(v[4])}}}')
+    if name == "TerritoryMap":
+        return '{"territories":[' + ",".join(so_json("TerritoryRegion", x) for x in v) + "]}"
+    if name == "MigrationPath":
+        return ('{"waypoints":[' + ",".join(so_jarr(w) for w in v[0]) + '],"timestamps":' + so_jarr(v[1])
+                + ',"label":' + so_jtext(v[2]) + "}")
+    if name == "SocialNode":
+        return (f'{{"id":{sat_u32(v[0])},"position":{so_jarr(v[1:3])},"rank":{so_jf(v[3])},'
+                f'"role":{so_jtext(v[4])}}}')
+    if name == "SocialEdge":
+        return (f'{{"from":{sat_u32(v[0])},"to":{sat_u32(v[1])},"relation":{so_jtext(v[2])},'
+                f'"strength":{so_jf(v[3])}}}')
+    if name == "SocialGraph":
+        return ('{"nodes":[' + ",".join(so_json("SocialNode", x) for x in v[0]) + '],"edges":['
+                + ",".join(so_json("SocialEdge", x) for x in v[1]) + "]}")
+    d, vel, dims, cs, md = v
+    return ('{"density":' + so_jarr(d) + ',"velocity":[' + ",".join(so_jarr(p) for p in vel) + ']'
+            + f',"dimensions":[{dims[0] & U64_MASK},{dims[1] & U64_MASK}],"cell_size":{so_jf(cs)},'
+            + f'"max_density":{so_jf(md)}}}')
+
+
+def so_dbg_floats(xs):
+    return ("list", [("f32", x) for x in xs])
+
+
+def so_debug_value(name, v):
+    """rs.debug_render's description of a soorat value: Rust's derived Debug of it."""
+    def text(raw):
+        return ("str", rs.from_utf8_lossy(raw))
+    if name == "AgentViz":
+        return ("struct", name, [("position", so_dbg_floats(v[0])), ("heading", so_dbg_floats(v[1])),
+                                 ("state", text(v[2])), ("speed", ("f32", v[3])), ("alertness", ("f32", v[4]))])
+    if name == "AgentField":
+        return ("struct", name, [("agents", ("list", [so_debug_value("AgentViz", x) for x in v]))])
+    if name == "TerritoryRegion":
+        return ("struct", name, [("center", so_dbg_floats(v[:2])), ("radius", ("f32", v[2])),
+                                 ("owner_id", ("int", v[3] & U64_MASK)), ("strength", ("f32", v[4]))])
+    if name == "TerritoryMap":
+        return ("struct", name, [("territories", ("list", [so_debug_value("TerritoryRegion", x) for x in v]))])
+    if name == "MigrationPath":
+        return ("struct", name, [("waypoints", ("list", [so_dbg_floats(w) for w in v[0]])),
+                                 ("timestamps", so_dbg_floats(v[1])), ("label", text(v[2]))])
+    if name == "SocialNode":
+        return ("struct", name, [("id", ("int", sat_u32(v[0]))), ("position", so_dbg_floats(v[1:3])),
+                                 ("rank", ("f32", v[3])), ("role", text(v[4]))])
+    if name == "SocialEdge":
+        return ("struct", name, [("from", ("int", sat_u32(v[0]))), ("to", ("int", sat_u32(v[1]))),
+                                 ("relation", text(v[2])), ("strength", ("f32", v[3]))])
+    if name == "SocialGraph":
+        return ("struct", name, [("nodes", ("list", [so_debug_value("SocialNode", x) for x in v[0]])),
+                                 ("edges", ("list", [so_debug_value("SocialEdge", x) for x in v[1]]))])
+    d, vel, dims, cs, md = v
+    return ("struct", name, [("density", so_dbg_floats(d)), ("velocity", ("list", [so_dbg_floats(p) for p in vel])),
+                             ("dimensions", ("list", [("int", dims[0] & U64_MASK), ("int", dims[1] & U64_MASK)])),
+                             ("cell_size", ("f32", cs)), ("max_density", ("f32", md))])
+
+
+def so_read(name, node):
+    """A soorat value read from a document's node by serde's derive (json_value's tree), or None; texts as UTF-8 bytes,
+    ids and owner as read (in range), the owner and dimensions as u64 words."""
+    def floats(x, n=None):
+        if not isinstance(x, list) or (n is not None and len(x) != n):
+            return None
+        xs = [json_node_float(e, 32) for e in x]
+        return None if None in xs else xs
+
+    def text(x):
+        return x.encode("utf-8") if isinstance(x, str) and is_utf8_text(x) else None
+
+    def items(x, item):
+        if not isinstance(x, list):
+            return None
+        out = [item(e) for e in x]
+        return None if any(e is None for e in out) else out
+
+    nodes = serde_struct(node, SO_FIELDS[name])
+    if nodes is None:
+        return None
+    if name == "AgentViz":
+        pos, head, st = floats(nodes[0], 3), floats(nodes[1], 3), text(nodes[2])
+        sp, al = json_node_float(nodes[3], 32), json_node_float(nodes[4], 32)
+        if None in (pos, head, st, sp, al):
+            return None
+        return (tuple(pos), tuple(head), st, sp, al)
+    if name in ("AgentField", "TerritoryMap"):
+        return items(nodes[0], lambda e: so_read("AgentViz" if name == "AgentField" else "TerritoryRegion", e))
+    if name == "TerritoryRegion":
+        c, r, o, st = floats(nodes[0], 2), json_node_float(nodes[1], 32), json_node_uint(nodes[2], 64), \
+            json_node_float(nodes[3], 32)
+        if None in (c, r, o, st):
+            return None
+        return (c[0], c[1], r, u64_word(o), st)
+    if name == "MigrationPath":
+        wps, ts, lab = items(nodes[0], lambda e: floats(e, 3)), floats(nodes[1]), text(nodes[2])
+        if None in (wps, ts, lab):
+            return None
+        return ([tuple(w) for w in wps], ts, lab)
+    if name == "SocialNode":
+        i, pos, rank, role = json_node_uint(nodes[0], 32), floats(nodes[1], 2), json_node_float(nodes[2], 32), \
+            text(nodes[3])
+        if None in (i, pos, rank, role):
+            return None
+        return (i, pos[0], pos[1], rank, role)
+    if name == "SocialEdge":
+        f, t, rel, st = json_node_uint(nodes[0], 32), json_node_uint(nodes[1], 32), text(nodes[2]), \
+            json_node_float(nodes[3], 32)
+        if None in (f, t, rel, st):
+            return None
+        return (f, t, rel, st)
+    if name == "SocialGraph":
+        ns, es = items(nodes[0], lambda e: so_read("SocialNode", e)), items(nodes[1], lambda e: so_read("SocialEdge", e))
+        if ns is None or es is None:
+            return None
+        return (ns, es)
+    d, vel = floats(nodes[0]), items(nodes[1], lambda e: floats(e, 2))
+    dims = nodes[2] if isinstance(nodes[2], list) and len(nodes[2]) == 2 else None
+    dims = None if dims is None else [json_node_uint(e, 64) for e in dims]
+    cs, md = json_node_float(nodes[3], 32), json_node_float(nodes[4], 32)
+    if d is None or vel is None or dims is None or None in dims or cs is None or md is None:
+        return None
+    return (d, [tuple(p) for p in vel], (u64_word(dims[0]), u64_word(dims[1])), cs, md)
+
+
+def so_finite(x):
+    """1 when every float of a value is finite (its document then reads back), recursively."""
+    if isinstance(x, float):
+        return x == x and not math.isinf(x)
+    if isinstance(x, (list, tuple)):
+        return all(so_finite(e) for e in x)
+    return True
+
+
+def so_canon(name, v):
+    """A value as the port stores it: ids saturated into u32's range (the read value's normal form)."""
+    if name == "SocialNode":
+        return (sat_u32(v[0]),) + tuple(v[1:])
+    if name == "SocialEdge":
+        return (sat_u32(v[0]), sat_u32(v[1])) + tuple(v[2:])
+    if name == "SocialGraph":
+        return ([so_canon("SocialNode", n) for n in v[0]], [so_canon("SocialEdge", e) for e in v[1]])
+    return v
+
+
+def soorat_codec_rows(m):
+    """M6 part 3, appended: each of the nine types' serde_json text (`to_json`), Rust's derived Debug in both forms
+    (`debug`: `{:?}` then `{:#?}`), and serde's read (`from_json`) of documents: every finite value's own text (each
+    reads back to the same value), its sequence form, unknown members, and refusals (a missing field, a wrong type, a
+    null float, an array of the wrong length, an id past u32 or negative or a float, a text that is not a string).
+    Values as the equality rows', plus texts over every escaping branch (JSON and Debug), non-finite floats (written
+    `null`, which no reader takes back, as in Rust) and SwarmFields built raw, their dimensions not matching their
+    lists (Rust's derive does not check them either). A from_json row's output is the value's tokens, ids saturated."""
+    so_fields_checked()
+    R = T32.rnd
+    values = so_values()
+    texts = [b'say "hi" \\ there', b"tab\there\nnewline\r\x01\x1f\x7f", "café ́ \U0001f600 ‍  ".encode(),
+             b"Forag\xff\xc0\xe2\x82 bad", b"", b"\xf0\x9f\x98"]
+    values["AgentViz"] = values["AgentViz"] + [
+        so_viz(INF, -INF, 1e-7, 3e38, F32_SUB, -0.0, t, 1e-5, 123456.75) for t in texts]
+    values["SocialNode"] = values["SocialNode"] + [so_node(5, 0.25, -0.25, 0.5, t) for t in texts[:3]]
+    values["SocialEdge"] = values["SocialEdge"] + [so_edge(3, 4, t, INF) for t in texts[:3]]
+    values["TerritoryRegion"] = values["TerritoryRegion"] + [so_region(1e-7, 1e16, INF, u64_word(1 << 63), -0.0)]
+    sm = SooratModel(T32)
+
+    def built(pos, vel, gmin, gmax, cell):
+        nx, nz, cs, maxd, occ = sm.from_agents([(R(a), R(b)) for a, b in pos], [(R(a), R(b)) for a, b in vel],
+                                               (R(gmin[0]), R(gmin[1])), (R(gmax[0]), R(gmax[1])), R(cell))
+        d, v = [0.0] * (nx * nz), [(0.0, 0.0)] * (nx * nz)
+        for idx, dd, vx, vz in occ:
+            d[idx], v[idx] = dd, (vx, vz)
+        return (d, v, (nx, nz), cs, maxd)
+
+    values["SwarmField"] = [
+        built([(1.0, 1.0), (1.5, 0.5), (3.0, 3.0)], [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)], (0.0, 0.0), (4.0, 4.0), 2.0),
+        built([(1.0, 1.0)], [(0.5, -0.5)], (0.0, 0.0), (4.0, 4.0), 2.0),
+        built([], [], (0.0, 0.0), (10.0, 10.0), 0.0), built([], [], (0.0, 0.0), (10.0, 10.0), NAN),
+        built([(0.5, 0.5), (1.5, 1.5)], [(2.0, 0.0), (0.0, 4.0)], (0.0, 0.0), (0.0, 4.0), 2.0),
+        ([R(1.0), R(2.0), R(0.5)], [(R(0.1), NAN)], (5, 7), R(2.0), R(2.0)),
+        ([], [], (u64_word(U64_MASK), 0), INF, -0.0)]
+    for name in ("AgentViz", "AgentField", "TerritoryRegion", "TerritoryMap", "MigrationPath", "SocialNode",
+                 "SocialEdge", "SocialGraph", "SwarmField"):
+        toks = SO_TOKS[name]
+        docs = []
+        for v in values[name]:
+            doc = so_json(name, v)
+            m.row(f"soorat::{name}::to_json", "A", toks(v), [g.s(doc)])
+            dv = so_debug_value(name, v)
+            m.row(f"soorat::{name}::debug", "A", toks(v), [g.s(rs.debug_render(dv, False)),
+                                                           g.s(rs.debug_render(dv, True))])
+            if so_finite(v) and doc.encode() not in docs:
+                docs.append(doc.encode())
+        docs += SO_DOCS[name]
+        for doc in docs:
+            try:
+                got = so_read(name, json_value(doc))
+            except JsonRefused:
+                got = None
+            m.row(f"soorat::{name}::from_json", "A", [g.sb(doc)],
+                  [g.err("Deserialize")] if got is None else toks(so_canon(name, got)))
+
+
+# Hand-written documents per type: the sequence form, members in another order, unknown members, and refusals.
+SO_DOCS = {
+    "AgentViz": [b'[[1,0,2],[1,0,0],"Foraging",1.5,0.3]',
+                 b'{"state":"Resting","alertness":0,"speed":0,"heading":[0,0,1],"position":[0,0,0],"x":[1,2]}',
+                 b'{"position":[1,0],"heading":[1,0,0],"state":"a","speed":1,"alertness":1}',
+                 b'{"position":[1,0,2],"heading":[1,0,0],"state":7,"speed":1,"alertness":1}',
+                 b'{"position":[1,0,2],"heading":[1,0,0],"state":"a","speed":null,"alertness":1}',
+                 b'{"position":[1,0,2],"heading":[1,0,0],"state":"a","speed":1}',
+                 b'{"position":[1,0,2],"heading":[1,0,0],"state":"\\u00e9\\n\\ud83d\\ude00","speed":1e39,"alertness":-1}',
+                 b'{"position":[1,0,2],"heading":[1,0,0],"state":"a","speed":1,"alertness":1,"speed":2}', b"null",
+                 b"[]"],
+    "AgentField": [b'{"agents":[]}', b'[[]]', b'{"agents":[[[1,0,2],[1,0,0],"Foraging",1.5,0.3]]}', b'{"agents":{}}',
+                   b'{"agents":[{"position":[1,0,2]}]}', b'{"agents":null}', b"{}", b'{"agents":[],"extra":true}'],
+    "TerritoryRegion": [b'[[50,50],20,0,0.8]', b'{"center":[1,2],"radius":3,"owner_id":18446744073709551615,"strength":1}',
+                        b'{"center":[1,2],"radius":3,"owner_id":18446744073709551616,"strength":1}',
+                        b'{"center":[1,2],"radius":3,"owner_id":-1,"strength":1}',
+                        b'{"center":[1,2],"radius":3,"owner_id":1.0,"strength":1}',
+                        b'{"center":[1,2,3],"radius":3,"owner_id":1,"strength":1}',
+                        b'{"center":[1,2],"radius":"3","owner_id":1,"strength":1}'],
+    "TerritoryMap": [b'{"territories":[]}', b'{"territories":[[[0,0],1,2,0.5],{"center":[1,1],"radius":1,"owner_id":0,'
+                     b'"strength":1}]}', b'{"territories":[[0,0]]}', b'{"territories":7}'],
+    "MigrationPath": [b'{"waypoints":[],"timestamps":[],"label":""}', b'[[[1,2,3]],[0.5,0.75],"tern"]',
+                      b'{"waypoints":[[1,2]],"timestamps":[],"label":"x"}',
+                      b'{"waypoints":[[1,2,3]],"timestamps":[null],"label":"x"}',
+                      b'{"waypoints":[[1,2,3]],"timestamps":[0],"label":["x"]}',
+                      b'{"label":"\\"q\\"","timestamps":[1e-45],"waypoints":[[0,-0,1e38]]}',
+                      b'{"waypoints":[[1,2,3]],"timestamps":[0]}'],
+    "SocialNode": [b'[0,[0,0],1,"Alpha"]', b'{"id":4294967295,"position":[1,2],"rank":0.5,"role":"Beta"}',
+                   b'{"id":4294967296,"position":[1,2],"rank":0.5,"role":"Beta"}',
+                   b'{"id":-1,"position":[1,2],"rank":0.5,"role":"Beta"}',
+                   b'{"id":1e3,"position":[1,2],"rank":0.5,"role":"Beta"}',
+                   b'{"id":1,"position":[1,2],"rank":0.5,"role":null}'],
+    "SocialEdge": [b'[0,1,"Dominance",0.9]', b'{"from":4294967295,"to":0,"relation":"Kin","strength":0}',
+                   b'{"from":0,"to":4294967296,"relation":"Kin","strength":0}',
+                   b'{"to":1,"from":0,"strength":1,"relation":"","unused":{"a":[1,2]}}',
+                   b'{"from":0,"to":1,"relation":"Kin"}'],
+    "SocialGraph": [b'{"nodes":[],"edges":[]}', b'[[[0,[0,0],1,"Alpha"]],[[0,0,"Self",1]]]',
+                    b'{"nodes":[[0,[0,0],1,"Alpha"]],"edges":[[0,1,"Kin"]]}', b'{"nodes":[],"edges":{}}',
+                    b'{"edges":[],"nodes":[]}'],
+    "SwarmField": [b'{"density":[],"velocity":[],"dimensions":[0,0],"cell_size":2,"max_density":0}',
+                   b'{"density":[1,2,3],"velocity":[[0,0]],"dimensions":[9,9],"cell_size":1,"max_density":3}',
+                   b'[[1],[[0.5,-0.5]],[1,1],2,1]',
+                   b'{"density":[1],"velocity":[[0,0,0]],"dimensions":[1,1],"cell_size":1,"max_density":1}',
+                   b'{"density":[1],"velocity":[[0,0]],"dimensions":[1],"cell_size":1,"max_density":1}',
+                   b'{"density":[1],"velocity":[[0,0]],"dimensions":[18446744073709551615,1],"cell_size":1,'
+                   b'"max_density":1}',
+                   b'{"density":[1],"velocity":[[0,0]],"dimensions":[-1,1],"cell_size":1,"max_density":1}',
+                   b'{"density":[null],"velocity":[],"dimensions":[1,1],"cell_size":1,"max_density":1}',
+                   b'{"density":[],"velocity":[],"dimensions":[0,0],"cell_size":null,"max_density":0}'],
+}
 
 
 # ── the M3 exit: reference scenarios ──

@@ -22,14 +22,18 @@
 # argument two consecutive values (ADR 002 row 4). No change from 1.2.0. The model is scripts/oracle/gen.py's, and
 # tests/golden/soorat.tsv pins it.
 
-# A swarm's density and velocity field on a grid, for heatmap and flow rendering. density holds dimensions_x ×
-# dimensions_z values row-major (`density[z · nx + x]`) and velocity as many pairs (vx, vz), both freelist buffers the
-# field owns (0 for an empty field); cell_size is the cell's side in metres and max_density the highest density, for
-# normalization. Rust: `SwarmField`, its `dimensions: [usize; 2]` two fields and its 8-byte fields first (Cyrius packs
-# with no padding).
+# A swarm's density and velocity field on a grid, for heatmap and flow rendering. density holds density_len values
+# row-major (`density[z · nx + x]`) and velocity velocity_len pairs (vx, vz), both freelist buffers the field owns (0
+# when empty); dimensions_x and dimensions_z are the grid's (nx, nz), cell_size the cell's side in metres and
+# max_density the highest density, for normalization. A field from_agents builds holds nx · nz of each; one read from
+# JSON holds what its document holds, since 1.2.0's derive checks no agreement between the three (its fields are
+# public). Rust: `SwarmField`, its `dimensions: [usize; 2]` two fields (usize words) and its 8-byte fields first
+# (Cyrius packs with no padding).
 struct JntSwarmField {
     density: i64;
     velocity: i64;
+    density_len: i64;
+    velocity_len: i64;
     dimensions_x: i64;
     dimensions_z: i64;
     cell_size: f32;
@@ -55,6 +59,8 @@ fn _jnt_axis_cells(lo: f32, hi: f32, cell_size: f32): i64 {
 fn _jnt_swarm_field_empty(out: *JntSwarmField, cell_size: f32): Result {
     out.density = 0;
     out.velocity = 0;
+    out.density_len = 0;
+    out.velocity_len = 0;
     out.dimensions_x = 0;
     out.dimensions_z = 0;
     out.cell_size = cell_size;
@@ -139,6 +145,8 @@ fn jnt_swarm_field_from_agents(out: *JntSwarmField, positions, n_positions, velo
     }
     out.density = density;
     out.velocity = vel;
+    out.density_len = count;
+    out.velocity_len = count;
     out.dimensions_x = nx;
     out.dimensions_z = nz;
     out.cell_size = cell_size;
@@ -153,16 +161,24 @@ fn jnt_swarm_field_drop(p: *JntSwarmField): i64 {
     fl_free(p.velocity);
     p.density = 0;
     p.velocity = 0;
+    p.density_len = 0;
+    p.velocity_len = 0;
     p.dimensions_x = 0;
     p.dimensions_z = 0;
     p.max_density = f32_from(0.0);
     return 0;
 }
 
-# The number of cells, dimensions_x × dimensions_z (Rust's `density.len()`).
+# The number of density values (Rust's `density.len()`): dimensions_x × dimensions_z for a field from_agents built.
 #must_use
 fn jnt_swarm_field_cells(p: *JntSwarmField): i64 {
-    return p.dimensions_x * p.dimensions_z;
+    return p.density_len;
+}
+
+# The number of velocity pairs (Rust's `velocity.len()`).
+#must_use
+fn jnt_swarm_field_velocity_len(p: *JntSwarmField): i64 {
+    return p.velocity_len;
 }
 
 # The density of cell i (z · dimensions_x + x); NaN for an index outside the field. Returns the bits.
@@ -181,7 +197,7 @@ fn jnt_swarm_field_density_at(p: *JntSwarmField, i): i64 {  # f32
 # the bits.
 #must_use
 fn jnt_swarm_field_velocity_at(p: *JntSwarmField, i, axis): i64 {  # f32
-    if (i < 0 || i >= jnt_swarm_field_cells(p) || axis < 0 || axis > 1) {
+    if (i < 0 || i >= p.velocity_len || axis < 0 || axis > 1) {
         var zero: f32 = f32_from(0.0);
         var nan: f32 = zero / zero;
         return nan;
@@ -190,13 +206,14 @@ fn jnt_swarm_field_velocity_at(p: *JntSwarmField, i, axis): i64 {  # f32
     return v;
 }
 
-# 1 when the fields are equal as Rust's derived PartialEq compares them: the same dimensions, and every density,
-# velocity component, the cell size and max_density equal as floats (so a NaN anywhere makes them unequal, and −0
-# equals +0); else 0. Rust: `SwarmField: PartialEq`.
+# 1 when the fields are equal as Rust's derived PartialEq compares them: the same lengths and dimensions, and every
+# density, velocity component, the cell size and max_density equal as floats (so a NaN anywhere makes them unequal,
+# and −0 equals +0); else 0. Rust: `SwarmField: PartialEq`.
 #must_use
 fn jnt_swarm_field_eq(a: *JntSwarmField, b: *JntSwarmField): i64 {
     if (a.dimensions_x != b.dimensions_x || a.dimensions_z != b.dimensions_z) { return 0; }
-    var n = jnt_swarm_field_cells(a);
+    if (a.density_len != b.density_len || a.velocity_len != b.velocity_len) { return 0; }
+    var n = a.density_len;
     var k = 0;
     while (k < n) {
         var da: f32 = _jnt_at(a.density, k);
@@ -205,7 +222,7 @@ fn jnt_swarm_field_eq(a: *JntSwarmField, b: *JntSwarmField): i64 {
         k = k + 1;
     }
     k = 0;
-    while (k < 2 * n) {
+    while (k < 2 * a.velocity_len) {
         var va: f32 = _jnt_at(a.velocity, k);
         var vb: f32 = _jnt_at(b.velocity, k);
         if (va != vb) { return 0; }
@@ -817,4 +834,827 @@ fn jnt_social_graph_eq(a: *JntSocialGraph, b: *JntSocialGraph): i64 {
         i = i + 1;
     }
     return 1;
+}
+
+# ── JSON and Debug (M6 part 3) ──
+# serde_json's text and serde's derive on read (D6, ADR 004), Rust's derived Debug (D13), for all nine types. A writer
+# appends to a builder on the caller's buffer and returns the whole text's length (src/json.cyr's contract); a text
+# field is written as `String::from_utf8_lossy` reads its bytes, a non-finite float as `null` (which no reader takes
+# back, as in 1.2.0). A reader builds its value in the caller's storage, with blocks of its own as `_new` and `_push`
+# make them: Ok(0); Err(JNT_ERR_DESERIALIZE) where serde refuses the document, or Err(JNT_ERR_OUT_OF_MEMORY), with *out
+# untouched and nothing kept. A struct reads as an object (unknown members skipped) or an array of its fields; a text
+# must be a JSON string; an id a u32's integer, the owner and the dimensions a u64's; a Vec a JSON array; a fixed array
+# an array of exactly its length.
+
+# Appends the agent as serde_json writes it: `{"position":[1.0,0.0,2.0],"heading":[1.0,0.0,0.0],"state":"Foraging",
+# "speed":1.5,"alertness":0.3}`. Returns its length. Rust: `serde_json::to_string(&viz)`.
+fn jnt_agent_viz_to_json(sb, p: *JntAgentViz): i64 {
+    var pos: f32[3];
+    var head: f32[3];
+    var px: f32 = p.position_x;
+    var py: f32 = p.position_y;
+    var pz: f32 = p.position_z;
+    var hx: f32 = p.heading_x;
+    var hy: f32 = p.heading_y;
+    var hz: f32 = p.heading_z;
+    pos[0] = px;
+    pos[1] = py;
+    pos[2] = pz;
+    head[0] = hx;
+    head[1] = hy;
+    head[2] = hz;
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "position", 1);
+    w = w + _jnt_jw_nums(sb, &pos, 3);
+    w = w + _jnt_jw_key(sb, "heading", 0);
+    w = w + _jnt_jw_nums(sb, &head, 3);
+    w = w + _jnt_jw_key(sb, "state", 0);
+    w = w + _jnt_jw_str(sb, p.state, p.state_len);
+    w = w + _jnt_jw_key(sb, "speed", 0);
+    var sp: f32 = p.speed;
+    w = w + _jnt_jw_num(sb, sp);
+    w = w + _jnt_jw_key(sb, "alertness", 0);
+    var al: f32 = p.alertness;
+    w = w + _jnt_jw_num(sb, al);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads an agent from the node v of the open document doc into *out (its state a block of its own): 1; 0 where serde
+# refuses it; -1 out of memory. *out is untouched unless 1.
+#must_use
+fn _jnt_agent_viz_read(doc, v, out: *JntAgentViz): i64 {
+    var slots[40];
+    if (_jnt_jr_struct(v, _JNT_AGENT_VIZ_FIELDS, 5, &slots) == 0) { return 0; }
+    var pos: f32[3];
+    var head: f32[3];
+    if (_jnt_jr_nums(doc, load64(&slots), &pos, 3) == 0) { return 0; }
+    if (_jnt_jr_nums(doc, load64(&slots + 8), &head, 3) == 0) { return 0; }
+    var tp = 0;
+    var tl = 0;
+    if (_jnt_jr_str(load64(&slots + 16), &tp, &tl) == 0) { return 0; }
+    var sp: f32 = f32_from(0.0);
+    var al: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 24), &sp) == 0) { return 0; }
+    if (_jnt_jr_num(doc, load64(&slots + 32), &al) == 0) { return 0; }
+    var t, e = jnt_agent_viz_new(out, &pos, &head, tp, tl, sp, al);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    return 1;
+}
+
+# Reads an AgentViz document, the n bytes at text, into *out (the header's rules). Rust:
+# `serde_json::from_slice::<AgentViz>(text)`.
+fn jnt_agent_viz_from_json(text, n, out: *JntAgentViz): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_agent_viz_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the agent as Rust's derived Debug writes it at depth: `AgentViz { position: [1.0, 0.0, 2.0], heading: […],
+# state: "Foraging", speed: 1.5, alertness: 0.3 }`, or with alt 1 one field a line. Returns its length.
+fn jnt_agent_viz_debug(sb, p: *JntAgentViz, alt, depth): i64 {
+    var pos: f32[3];
+    var head: f32[3];
+    var px: f32 = p.position_x;
+    var py: f32 = p.position_y;
+    var pz: f32 = p.position_z;
+    var hx: f32 = p.heading_x;
+    var hy: f32 = p.heading_y;
+    var hz: f32 = p.heading_z;
+    pos[0] = px;
+    pos[1] = py;
+    pos[2] = pz;
+    head[0] = hx;
+    head[1] = hy;
+    head[2] = hz;
+    var w = _jnt_dbg_text(sb, "AgentViz");
+    w = w + _jnt_dbg_field(sb, alt, depth, "position", 1);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, &pos, 3);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "heading", 0);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, &head, 3);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "state", 0);
+    w = w + _jnt_debug_str(sb, p.state, p.state_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "speed", 0);
+    var sp: f32 = p.speed;
+    w = w + _jnt_dbg_num(sb, sp);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "alertness", 0);
+    var al: f32 = p.alertness;
+    w = w + _jnt_dbg_num(sb, al);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 5);
+}
+
+# Appends the field as serde_json writes it: `{"agents":[…]}`. Returns its length. Rust: `serde_json::to_string`.
+fn jnt_agent_field_to_json(sb, p: *JntAgentField): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "agents", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.agents_len) {
+        w = w + _jnt_soorat_jw_sep(sb, i);
+        w = w + jnt_agent_viz_to_json(sb, p.agents + i);
+        i = i + 1;
+    }
+    w = w + _jnt_sb_byte(sb, 93);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a field from the node v into *out: 1, 0 or -1 as _jnt_agent_viz_read; nothing kept unless 1.
+#must_use
+fn _jnt_agent_field_read(doc, v, out: *JntAgentField): i64 {
+    var slots[8];
+    if (_jnt_jr_struct(v, _JNT_AGENT_FIELD_FIELDS, 1, &slots) == 0) { return 0; }
+    var arr = load64(&slots);
+    var n = _jnt_jr_len(arr);
+    if (n < 0) { return 0; }
+    var f: JntAgentField;
+    jnt_agent_field_new(&f);
+    var t, e = jnt_agent_field_reserve(&f, n);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    var i = 0;
+    while (i < n) {
+        var a: JntAgentViz;
+        var r = _jnt_agent_viz_read(doc, bayan_json_v_arr_get(arr, i), &a);
+        if (r != 1) {
+            jnt_agent_field_drop(&f);
+            return r;
+        }
+        var t2, e2 = jnt_agent_field_push(&f, &a);
+        i = i + 1;
+    }
+    _jnt_soorat_copy(out, &f, sizeof(JntAgentField));
+    return 1;
+}
+
+# Reads an AgentField document into *out. Rust: `serde_json::from_slice::<AgentField>(text)`.
+fn jnt_agent_field_from_json(text, n, out: *JntAgentField): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_agent_field_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the field as Rust's derived Debug writes it at depth: `AgentField { agents: [AgentViz { … }] }`. Returns its
+# length.
+fn jnt_agent_field_debug(sb, p: *JntAgentField, alt, depth): i64 {
+    var w = _jnt_dbg_text(sb, "AgentField");
+    w = w + _jnt_dbg_field(sb, alt, depth, "agents", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.agents_len) {
+        var first = 0;
+        if (i == 0) { first = 1; }
+        w = w + _jnt_dbg_item(sb, alt, depth + 1, first);
+        w = w + jnt_agent_viz_debug(sb, p.agents + i, alt, depth + 2);
+        w = w + _jnt_dbg_next(sb, alt);
+        i = i + 1;
+    }
+    w = w + _jnt_dbg_list_end(sb, alt, depth + 1, p.agents_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 1);
+}
+
+# Appends the region as serde_json writes it: `{"center":[50.0,50.0],"radius":20.0,"owner_id":0,"strength":0.8}` (the
+# owner unsigned). Returns its length. Rust: `serde_json::to_string`.
+fn jnt_territory_region_to_json(sb, p: *JntTerritoryRegion): i64 {
+    var c: f32[2];
+    var cx: f32 = p.center_x;
+    var cz: f32 = p.center_z;
+    c[0] = cx;
+    c[1] = cz;
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "center", 1);
+    w = w + _jnt_jw_nums(sb, &c, 2);
+    w = w + _jnt_jw_key(sb, "radius", 0);
+    var r: f32 = p.radius;
+    w = w + _jnt_jw_num(sb, r);
+    w = w + _jnt_jw_key(sb, "owner_id", 0);
+    w = w + _jnt_jw_u64(sb, p.owner_id);
+    w = w + _jnt_jw_key(sb, "strength", 0);
+    var st: f32 = p.strength;
+    w = w + _jnt_jw_num(sb, st);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a region from the node v into *out: 1, or 0 where serde refuses it (*out untouched).
+#must_use
+fn _jnt_territory_region_read(doc, v, out: *JntTerritoryRegion): i64 {
+    var slots[32];
+    if (_jnt_jr_struct(v, _JNT_TERRITORY_REGION_FIELDS, 4, &slots) == 0) { return 0; }
+    var c: f32[2];
+    if (_jnt_jr_nums(doc, load64(&slots), &c, 2) == 0) { return 0; }
+    var r: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 8), &r) == 0) { return 0; }
+    var owner = 0;
+    if (_jnt_jr_uint(load64(&slots + 16), 0 - 1, &owner) == 0) { return 0; }
+    var st: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 24), &st) == 0) { return 0; }
+    jnt_territory_region_new(out, &c, r, owner, st);
+    return 1;
+}
+
+# Reads a TerritoryRegion document into *out. Rust: `serde_json::from_slice::<TerritoryRegion>(text)`.
+fn jnt_territory_region_from_json(text, n, out: *JntTerritoryRegion): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_territory_region_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the region as Rust's derived Debug writes it at depth: `TerritoryRegion { center: [50.0, 50.0], radius:
+# 20.0, owner_id: 0, strength: 0.8 }`. Returns its length.
+fn jnt_territory_region_debug(sb, p: *JntTerritoryRegion, alt, depth): i64 {
+    var c: f32[2];
+    var cx: f32 = p.center_x;
+    var cz: f32 = p.center_z;
+    c[0] = cx;
+    c[1] = cz;
+    var w = _jnt_dbg_text(sb, "TerritoryRegion");
+    w = w + _jnt_dbg_field(sb, alt, depth, "center", 1);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, &c, 2);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "radius", 0);
+    var r: f32 = p.radius;
+    w = w + _jnt_dbg_num(sb, r);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "owner_id", 0);
+    w = w + _jnt_dbg_u64(sb, p.owner_id);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "strength", 0);
+    var st: f32 = p.strength;
+    w = w + _jnt_dbg_num(sb, st);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 4);
+}
+
+# Appends the map as serde_json writes it: `{"territories":[…]}`. Returns its length. Rust: `serde_json::to_string`.
+fn jnt_territory_map_to_json(sb, p: *JntTerritoryMap): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "territories", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.territories_len) {
+        w = w + _jnt_soorat_jw_sep(sb, i);
+        w = w + jnt_territory_region_to_json(sb, p.territories + i);
+        i = i + 1;
+    }
+    w = w + _jnt_sb_byte(sb, 93);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a map from the node v into *out: 1, 0 or -1; nothing kept unless 1.
+#must_use
+fn _jnt_territory_map_read(doc, v, out: *JntTerritoryMap): i64 {
+    var slots[8];
+    if (_jnt_jr_struct(v, _JNT_TERRITORY_MAP_FIELDS, 1, &slots) == 0) { return 0; }
+    var arr = load64(&slots);
+    var n = _jnt_jr_len(arr);
+    if (n < 0) { return 0; }
+    var m: JntTerritoryMap;
+    jnt_territory_map_new(&m);
+    var t, e = jnt_territory_map_reserve(&m, n);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    var i = 0;
+    while (i < n) {
+        var r: JntTerritoryRegion;
+        if (_jnt_territory_region_read(doc, bayan_json_v_arr_get(arr, i), &r) == 0) {
+            jnt_territory_map_drop(&m);
+            return 0;
+        }
+        var t2, e2 = jnt_territory_map_push(&m, &r);
+        i = i + 1;
+    }
+    _jnt_soorat_copy(out, &m, sizeof(JntTerritoryMap));
+    return 1;
+}
+
+# Reads a TerritoryMap document into *out. Rust: `serde_json::from_slice::<TerritoryMap>(text)`.
+fn jnt_territory_map_from_json(text, n, out: *JntTerritoryMap): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_territory_map_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the map as Rust's derived Debug writes it at depth: `TerritoryMap { territories: [TerritoryRegion { … }] }`.
+# Returns its length.
+fn jnt_territory_map_debug(sb, p: *JntTerritoryMap, alt, depth): i64 {
+    var w = _jnt_dbg_text(sb, "TerritoryMap");
+    w = w + _jnt_dbg_field(sb, alt, depth, "territories", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.territories_len) {
+        var first = 0;
+        if (i == 0) { first = 1; }
+        w = w + _jnt_dbg_item(sb, alt, depth + 1, first);
+        w = w + jnt_territory_region_debug(sb, p.territories + i, alt, depth + 2);
+        w = w + _jnt_dbg_next(sb, alt);
+        i = i + 1;
+    }
+    w = w + _jnt_dbg_list_end(sb, alt, depth + 1, p.territories_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 1);
+}
+
+# Appends the path as serde_json writes it: `{"waypoints":[[0.0,0.0,0.0],…],"timestamps":[0.0,0.5],
+# "label":"caribou"}`. Returns its length. Rust: `serde_json::to_string`.
+fn jnt_migration_path_to_json(sb, p: *JntMigrationPath): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "waypoints", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.waypoints_len) {
+        w = w + _jnt_soorat_jw_sep(sb, i);
+        w = w + _jnt_jw_nums(sb, p.waypoints + 3 * i * sizeof(f32), 3);
+        i = i + 1;
+    }
+    w = w + _jnt_sb_byte(sb, 93);
+    w = w + _jnt_jw_key(sb, "timestamps", 0);
+    w = w + _jnt_jw_nums(sb, p.timestamps, p.timestamps_len);
+    w = w + _jnt_jw_key(sb, "label", 0);
+    w = w + _jnt_jw_str(sb, p.label, p.label_len);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a path from the node v into *out: 1, 0 or -1; nothing kept unless 1.
+#must_use
+fn _jnt_migration_path_read(doc, v, out: *JntMigrationPath): i64 {
+    var slots[24];
+    if (_jnt_jr_struct(v, _JNT_MIGRATION_PATH_FIELDS, 3, &slots) == 0) { return 0; }
+    var wn = load64(&slots);
+    var tn = load64(&slots + 8);
+    var nw = _jnt_jr_len(wn);
+    var nt = _jnt_jr_len(tn);
+    if (nw < 0 || nt < 0) { return 0; }
+    var tp = 0;
+    var tl = 0;
+    if (_jnt_jr_str(load64(&slots + 16), &tp, &tl) == 0) { return 0; }
+    var path: JntMigrationPath;
+    var t, e = jnt_migration_path_new(&path, tp, tl);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    var t2, e2 = jnt_migration_path_reserve(&path, nw, nt);
+    if (is_err_result(t2) == 1) {
+        jnt_migration_path_drop(&path);
+        return 0 - 1;
+    }
+    var i = 0;
+    while (i < nw) {
+        var wp: f32[3];
+        if (_jnt_jr_nums(doc, bayan_json_v_arr_get(wn, i), &wp, 3) == 0) {
+            jnt_migration_path_drop(&path);
+            return 0;
+        }
+        var t3, e3 = jnt_migration_path_push_waypoint(&path, &wp);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < nt) {
+        var ts: f32 = f32_from(0.0);
+        if (_jnt_jr_num(doc, bayan_json_v_arr_get(tn, i), &ts) == 0) {
+            jnt_migration_path_drop(&path);
+            return 0;
+        }
+        var t4, e4 = jnt_migration_path_push_timestamp(&path, ts);
+        i = i + 1;
+    }
+    _jnt_soorat_copy(out, &path, sizeof(JntMigrationPath));
+    return 1;
+}
+
+# Reads a MigrationPath document into *out. Rust: `serde_json::from_slice::<MigrationPath>(text)`.
+fn jnt_migration_path_from_json(text, n, out: *JntMigrationPath): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_migration_path_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the path as Rust's derived Debug writes it at depth: `MigrationPath { waypoints: [[0.0, 0.0, 0.0], …],
+# timestamps: [0.0, 0.5], label: "caribou" }`. Returns its length.
+fn jnt_migration_path_debug(sb, p: *JntMigrationPath, alt, depth): i64 {
+    var w = _jnt_dbg_text(sb, "MigrationPath");
+    w = w + _jnt_dbg_field(sb, alt, depth, "waypoints", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.waypoints_len) {
+        var first = 0;
+        if (i == 0) { first = 1; }
+        w = w + _jnt_dbg_item(sb, alt, depth + 1, first);
+        w = w + _jnt_dbg_nums(sb, alt, depth + 2, p.waypoints + 3 * i * sizeof(f32), 3);
+        w = w + _jnt_dbg_next(sb, alt);
+        i = i + 1;
+    }
+    w = w + _jnt_dbg_list_end(sb, alt, depth + 1, p.waypoints_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "timestamps", 0);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, p.timestamps, p.timestamps_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "label", 0);
+    w = w + _jnt_debug_str(sb, p.label, p.label_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 3);
+}
+
+# Appends the node as serde_json writes it: `{"id":0,"position":[0.0,0.0],"rank":1.0,"role":"Alpha"}`. Returns its
+# length. Rust: `serde_json::to_string`.
+fn jnt_social_node_to_json(sb, p: *JntSocialNode): i64 {
+    var pos: f32[2];
+    var px: f32 = p.position_x;
+    var pz: f32 = p.position_z;
+    pos[0] = px;
+    pos[1] = pz;
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "id", 1);
+    w = w + _jnt_jw_u64(sb, p.id);
+    w = w + _jnt_jw_key(sb, "position", 0);
+    w = w + _jnt_jw_nums(sb, &pos, 2);
+    w = w + _jnt_jw_key(sb, "rank", 0);
+    var rank: f32 = p.rank;
+    w = w + _jnt_jw_num(sb, rank);
+    w = w + _jnt_jw_key(sb, "role", 0);
+    w = w + _jnt_jw_str(sb, p.role, p.role_len);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a node from the node v into *out (its role a block of its own): 1, 0 or -1; *out untouched unless 1.
+#must_use
+fn _jnt_social_node_read(doc, v, out: *JntSocialNode): i64 {
+    var slots[32];
+    if (_jnt_jr_struct(v, _JNT_SOCIAL_NODE_FIELDS, 4, &slots) == 0) { return 0; }
+    var id = 0;
+    if (_jnt_jr_uint(load64(&slots), _JNT_U32_MAX, &id) == 0) { return 0; }
+    var pos: f32[2];
+    if (_jnt_jr_nums(doc, load64(&slots + 8), &pos, 2) == 0) { return 0; }
+    var rank: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 16), &rank) == 0) { return 0; }
+    var tp = 0;
+    var tl = 0;
+    if (_jnt_jr_str(load64(&slots + 24), &tp, &tl) == 0) { return 0; }
+    var t, e = jnt_social_node_new(out, id, &pos, rank, tp, tl);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    return 1;
+}
+
+# Reads a SocialNode document into *out. Rust: `serde_json::from_slice::<SocialNode>(text)`.
+fn jnt_social_node_from_json(text, n, out: *JntSocialNode): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_social_node_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the node as Rust's derived Debug writes it at depth: `SocialNode { id: 0, position: [0.0, 0.0], rank: 1.0,
+# role: "Alpha" }`. Returns its length.
+fn jnt_social_node_debug(sb, p: *JntSocialNode, alt, depth): i64 {
+    var pos: f32[2];
+    var px: f32 = p.position_x;
+    var pz: f32 = p.position_z;
+    pos[0] = px;
+    pos[1] = pz;
+    var w = _jnt_dbg_text(sb, "SocialNode");
+    w = w + _jnt_dbg_field(sb, alt, depth, "id", 1);
+    w = w + _jnt_dbg_u64(sb, p.id);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "position", 0);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, &pos, 2);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "rank", 0);
+    var rank: f32 = p.rank;
+    w = w + _jnt_dbg_num(sb, rank);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "role", 0);
+    w = w + _jnt_debug_str(sb, p.role, p.role_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 4);
+}
+
+# Appends the edge as serde_json writes it: `{"from":0,"to":1,"relation":"Dominance","strength":0.9}`. Returns its
+# length. Rust: `serde_json::to_string`.
+fn jnt_social_edge_to_json(sb, p: *JntSocialEdge): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "from", 1);
+    w = w + _jnt_jw_u64(sb, p.from);
+    w = w + _jnt_jw_key(sb, "to", 0);
+    w = w + _jnt_jw_u64(sb, p.to);
+    w = w + _jnt_jw_key(sb, "relation", 0);
+    w = w + _jnt_jw_str(sb, p.relation, p.relation_len);
+    w = w + _jnt_jw_key(sb, "strength", 0);
+    var st: f32 = p.strength;
+    w = w + _jnt_jw_num(sb, st);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads an edge from the node v into *out (its relation a block of its own): 1, 0 or -1; *out untouched unless 1.
+#must_use
+fn _jnt_social_edge_read(doc, v, out: *JntSocialEdge): i64 {
+    var slots[32];
+    if (_jnt_jr_struct(v, _JNT_SOCIAL_EDGE_FIELDS, 4, &slots) == 0) { return 0; }
+    var from = 0;
+    var to = 0;
+    if (_jnt_jr_uint(load64(&slots), _JNT_U32_MAX, &from) == 0) { return 0; }
+    if (_jnt_jr_uint(load64(&slots + 8), _JNT_U32_MAX, &to) == 0) { return 0; }
+    var tp = 0;
+    var tl = 0;
+    if (_jnt_jr_str(load64(&slots + 16), &tp, &tl) == 0) { return 0; }
+    var st: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 24), &st) == 0) { return 0; }
+    var t, e = jnt_social_edge_new(out, from, to, tp, tl, st);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    return 1;
+}
+
+# Reads a SocialEdge document into *out. Rust: `serde_json::from_slice::<SocialEdge>(text)`.
+fn jnt_social_edge_from_json(text, n, out: *JntSocialEdge): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_social_edge_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the edge as Rust's derived Debug writes it at depth: `SocialEdge { from: 0, to: 1, relation: "Dominance",
+# strength: 0.9 }`. Returns its length.
+fn jnt_social_edge_debug(sb, p: *JntSocialEdge, alt, depth): i64 {
+    var w = _jnt_dbg_text(sb, "SocialEdge");
+    w = w + _jnt_dbg_field(sb, alt, depth, "from", 1);
+    w = w + _jnt_dbg_u64(sb, p.from);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "to", 0);
+    w = w + _jnt_dbg_u64(sb, p.to);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "relation", 0);
+    w = w + _jnt_debug_str(sb, p.relation, p.relation_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "strength", 0);
+    var st: f32 = p.strength;
+    w = w + _jnt_dbg_num(sb, st);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 4);
+}
+
+# Appends the graph as serde_json writes it: `{"nodes":[…],"edges":[…]}`. Returns its length. Rust:
+# `serde_json::to_string`.
+fn jnt_social_graph_to_json(sb, p: *JntSocialGraph): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "nodes", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.nodes_len) {
+        w = w + _jnt_soorat_jw_sep(sb, i);
+        w = w + jnt_social_node_to_json(sb, p.nodes + i);
+        i = i + 1;
+    }
+    w = w + _jnt_sb_byte(sb, 93);
+    w = w + _jnt_jw_key(sb, "edges", 0);
+    w = w + _jnt_sb_byte(sb, 91);
+    i = 0;
+    while (i < p.edges_len) {
+        w = w + _jnt_soorat_jw_sep(sb, i);
+        w = w + jnt_social_edge_to_json(sb, p.edges + i);
+        i = i + 1;
+    }
+    w = w + _jnt_sb_byte(sb, 93);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a graph from the node v into *out: 1, 0 or -1; nothing kept unless 1.
+#must_use
+fn _jnt_social_graph_read(doc, v, out: *JntSocialGraph): i64 {
+    var slots[16];
+    if (_jnt_jr_struct(v, _JNT_SOCIAL_GRAPH_FIELDS, 2, &slots) == 0) { return 0; }
+    var na = load64(&slots);
+    var ea = load64(&slots + 8);
+    var nn = _jnt_jr_len(na);
+    var ne = _jnt_jr_len(ea);
+    if (nn < 0 || ne < 0) { return 0; }
+    var gr: JntSocialGraph;
+    jnt_social_graph_new(&gr);
+    var t, e = jnt_social_graph_reserve(&gr, nn, ne);
+    if (is_err_result(t) == 1) {
+        jnt_social_graph_drop(&gr);
+        return 0 - 1;
+    }
+    var i = 0;
+    while (i < nn) {
+        var nd: JntSocialNode;
+        var r = _jnt_social_node_read(doc, bayan_json_v_arr_get(na, i), &nd);
+        if (r != 1) {
+            jnt_social_graph_drop(&gr);
+            return r;
+        }
+        var t2, e2 = jnt_social_graph_push_node(&gr, &nd);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < ne) {
+        var ed: JntSocialEdge;
+        var r2 = _jnt_social_edge_read(doc, bayan_json_v_arr_get(ea, i), &ed);
+        if (r2 != 1) {
+            jnt_social_graph_drop(&gr);
+            return r2;
+        }
+        var t3, e3 = jnt_social_graph_push_edge(&gr, &ed);
+        i = i + 1;
+    }
+    _jnt_soorat_copy(out, &gr, sizeof(JntSocialGraph));
+    return 1;
+}
+
+# Reads a SocialGraph document into *out. Rust: `serde_json::from_slice::<SocialGraph>(text)`.
+fn jnt_social_graph_from_json(text, n, out: *JntSocialGraph): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_social_graph_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the graph as Rust's derived Debug writes it at depth: `SocialGraph { nodes: [SocialNode { … }], edges:
+# [SocialEdge { … }] }`. Returns its length.
+fn jnt_social_graph_debug(sb, p: *JntSocialGraph, alt, depth): i64 {
+    var w = _jnt_dbg_text(sb, "SocialGraph");
+    w = w + _jnt_dbg_field(sb, alt, depth, "nodes", 1);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.nodes_len) {
+        var first = 0;
+        if (i == 0) { first = 1; }
+        w = w + _jnt_dbg_item(sb, alt, depth + 1, first);
+        w = w + jnt_social_node_debug(sb, p.nodes + i, alt, depth + 2);
+        w = w + _jnt_dbg_next(sb, alt);
+        i = i + 1;
+    }
+    w = w + _jnt_dbg_list_end(sb, alt, depth + 1, p.nodes_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "edges", 0);
+    w = w + _jnt_sb_byte(sb, 91);
+    i = 0;
+    while (i < p.edges_len) {
+        var first_e = 0;
+        if (i == 0) { first_e = 1; }
+        w = w + _jnt_dbg_item(sb, alt, depth + 1, first_e);
+        w = w + jnt_social_edge_debug(sb, p.edges + i, alt, depth + 2);
+        w = w + _jnt_dbg_next(sb, alt);
+        i = i + 1;
+    }
+    w = w + _jnt_dbg_list_end(sb, alt, depth + 1, p.edges_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 2);
+}
+
+# Appends the field as serde_json writes it: `{"density":[…],"velocity":[[vx,vz],…],"dimensions":[nx,nz],
+# "cell_size":2.0,"max_density":2.0}`. Returns its length. Rust: `serde_json::to_string`.
+fn jnt_swarm_field_to_json(sb, p: *JntSwarmField): i64 {
+    var w = _jnt_sb_byte(sb, 123);
+    w = w + _jnt_jw_key(sb, "density", 1);
+    w = w + _jnt_jw_nums(sb, p.density, p.density_len);
+    w = w + _jnt_jw_key(sb, "velocity", 0);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.velocity_len) {
+        w = w + _jnt_soorat_jw_sep(sb, i);
+        w = w + _jnt_jw_nums(sb, p.velocity + 2 * i * sizeof(f32), 2);
+        i = i + 1;
+    }
+    w = w + _jnt_sb_byte(sb, 93);
+    w = w + _jnt_jw_key(sb, "dimensions", 0);
+    w = w + _jnt_soorat_jw_words(sb, p.dimensions_x, p.dimensions_z);
+    w = w + _jnt_jw_key(sb, "cell_size", 0);
+    var cs: f32 = p.cell_size;
+    w = w + _jnt_jw_num(sb, cs);
+    w = w + _jnt_jw_key(sb, "max_density", 0);
+    var md: f32 = p.max_density;
+    w = w + _jnt_jw_num(sb, md);
+    return w + _jnt_sb_byte(sb, 125);
+}
+
+# Reads a field from the node v into *out (two blocks of its own, or none when its lists are empty): 1, 0 or -1;
+# nothing kept unless 1. The dimensions and the lists' lengths are taken as written, as serde's derive takes them.
+#must_use
+fn _jnt_swarm_field_read(doc, v, out: *JntSwarmField): i64 {
+    var slots[40];
+    if (_jnt_jr_struct(v, _JNT_SWARM_FIELD_FIELDS, 5, &slots) == 0) { return 0; }
+    var dn = load64(&slots);
+    var vn = load64(&slots + 8);
+    var nd = _jnt_jr_len(dn);
+    var nv = _jnt_jr_len(vn);
+    var dims = load64(&slots + 16);
+    if (nd < 0 || nv < 0 || _jnt_jr_len(dims) != 2) { return 0; }
+    var nx = 0;
+    var nz = 0;
+    if (_jnt_jr_uint(bayan_json_v_arr_get(dims, 0), 0 - 1, &nx) == 0) { return 0; }
+    if (_jnt_jr_uint(bayan_json_v_arr_get(dims, 1), 0 - 1, &nz) == 0) { return 0; }
+    var cs: f32 = f32_from(0.0);
+    var md: f32 = f32_from(0.0);
+    if (_jnt_jr_num(doc, load64(&slots + 24), &cs) == 0) { return 0; }
+    if (_jnt_jr_num(doc, load64(&slots + 32), &md) == 0) { return 0; }
+    var density = 0;
+    var vel = 0;
+    if (nd > 0) {
+        density = fl_calloc(nd * sizeof(f32));
+        if (density == 0) { return 0 - 1; }
+    }
+    if (nv > 0) {
+        vel = fl_calloc(2 * nv * sizeof(f32));
+        if (vel == 0) {
+            fl_free(density);
+            return 0 - 1;
+        }
+    }
+    var i = 0;
+    while (i < nd) {
+        var x: f32 = f32_from(0.0);
+        if (_jnt_jr_num(doc, bayan_json_v_arr_get(dn, i), &x) == 0) {
+            fl_free(density);
+            fl_free(vel);
+            return 0;
+        }
+        _jnt_put(density, i, x);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < nv) {
+        var pr: f32[2];
+        if (_jnt_jr_nums(doc, bayan_json_v_arr_get(vn, i), &pr, 2) == 0) {
+            fl_free(density);
+            fl_free(vel);
+            return 0;
+        }
+        var a: f32 = _jnt_at(&pr, 0);
+        var b: f32 = _jnt_at(&pr, 1);
+        _jnt_put(vel, 2 * i, a);
+        _jnt_put(vel, 2 * i + 1, b);
+        i = i + 1;
+    }
+    out.density = density;
+    out.velocity = vel;
+    out.density_len = nd;
+    out.velocity_len = nv;
+    out.dimensions_x = nx;
+    out.dimensions_z = nz;
+    out.cell_size = cs;
+    out.max_density = md;
+    return 1;
+}
+
+# Reads a SwarmField document into *out. Rust: `serde_json::from_slice::<SwarmField>(text)`.
+fn jnt_swarm_field_from_json(text, n, out: *JntSwarmField): Result {
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, text, n);
+    if (e == JNT_ERR_NONE) { e = _jnt_soorat_read_code(_jnt_swarm_field_read(&doc, _jnt_json_root(&doc), out)); }
+    _jnt_json_close(&doc);
+    if (e != JNT_ERR_NONE) { return Err(e); }
+    return Ok(0);
+}
+
+# Appends the field as Rust's derived Debug writes it at depth: `SwarmField { density: […], velocity: [[vx, vz], …],
+# dimensions: [nx, nz], cell_size: 2.0, max_density: 2.0 }`. Returns its length.
+fn jnt_swarm_field_debug(sb, p: *JntSwarmField, alt, depth): i64 {
+    var w = _jnt_dbg_text(sb, "SwarmField");
+    w = w + _jnt_dbg_field(sb, alt, depth, "density", 1);
+    w = w + _jnt_dbg_nums(sb, alt, depth + 1, p.density, p.density_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "velocity", 0);
+    w = w + _jnt_sb_byte(sb, 91);
+    var i = 0;
+    while (i < p.velocity_len) {
+        var first = 0;
+        if (i == 0) { first = 1; }
+        w = w + _jnt_dbg_item(sb, alt, depth + 1, first);
+        w = w + _jnt_dbg_nums(sb, alt, depth + 2, p.velocity + 2 * i * sizeof(f32), 2);
+        w = w + _jnt_dbg_next(sb, alt);
+        i = i + 1;
+    }
+    w = w + _jnt_dbg_list_end(sb, alt, depth + 1, p.velocity_len);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "dimensions", 0);
+    w = w + _jnt_soorat_dbg_words(sb, alt, depth + 1, p.dimensions_x, p.dimensions_z);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "cell_size", 0);
+    var cs: f32 = p.cell_size;
+    w = w + _jnt_dbg_num(sb, cs);
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "max_density", 0);
+    var md: f32 = p.max_density;
+    w = w + _jnt_dbg_num(sb, md);
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 5);
 }

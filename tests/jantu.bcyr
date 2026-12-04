@@ -1575,6 +1575,53 @@ fn bench_soorat_structures(): i64 {
     return 0;
 }
 
+# soorat's JSON (M6 part 3; 1.2.0 has no bench for it, so this measures the Cyrius form on its own): an AgentField of
+# 100 agents written as serde_json writes it (about 9 KiB), and that text read back into a new field, then dropped.
+# 100 round trips a batch, 100 batches. Returns 0.
+fn bench_soorat_json(): i64 {
+    var pos: f32[3];
+    var head: f32[3];
+    _jnt_put(&pos, 0, f32_from(12.5));
+    _jnt_put(&pos, 1, f32_from(0.0));
+    _jnt_put(&pos, 2, f32_from(-3.25));
+    _jnt_put(&head, 0, f32_from(0.6));
+    _jnt_put(&head, 1, f32_from(0.0));
+    _jnt_put(&head, 2, f32_from(0.8));
+    var field: JntAgentField;
+    jnt_agent_field_new(&field);
+    var v: JntAgentViz;
+    var a = 0;
+    while (a < 100) {
+        jnt_agent_viz_new(&v, &pos, &head, "Foraging", 8, f32_from(1.5), f32_from(0.3));
+        jnt_agent_field_push(&field, &v);
+        a = a + 1;
+    }
+    var buf = alloc(16384);
+    var hdr[24];
+    var total = 0;
+    var w = bench_new("soorat/agent_field_100_json_roundtrip (Cyrius only)");
+    var k = 0;
+    while (k < 100) {
+        bench_batch_start(w);
+        var i = 0;
+        while (i < 100) {
+            var sb = jnt_sb_on(&hdr, buf, 16384);
+            var n = jnt_agent_field_to_json(sb, &field);
+            var back: JntAgentField;
+            var t, e = jnt_agent_field_from_json(buf, n, &back);
+            total = total + jnt_agent_field_len(&back);
+            jnt_agent_field_drop(&back);
+            i = i + 1;
+        }
+        bench_batch_stop(w, 100);
+        k = k + 1;
+    }
+    bench_report(w);
+    jnt_agent_field_drop(&field);
+    if (total == 7) { println("bench: unreachable"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1786,6 +1833,7 @@ fn main(): i64 {
     bench_bridge();
     bench_soorat();
     bench_soorat_structures();
+    bench_soorat_json();
     return 0;
 }
 

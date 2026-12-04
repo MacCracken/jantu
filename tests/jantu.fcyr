@@ -9,8 +9,8 @@
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
 # territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), M5's
 # (migration), with a round trip on what they take; bridge's conversions, which read no text, on the input's
-# bits. M6: SwarmField::from_agents on the input's bits as bounds, cell size and agents, and the other structures
-# built from its bytes.
+# bits. M6: SwarmField::from_agents on the input's bits as bounds, cell size and agents, the other structures built
+# from its bytes, and every soorat reader on the input as a document, with a round trip on what it takes.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -384,6 +384,7 @@ fn fuzz_modules(data, len) {
     fuzz_bridge(data, len);
     fuzz_soorat(data, len);
     fuzz_soorat_structures(data, len);
+    fuzz_soorat_json(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -1506,6 +1507,118 @@ fn fuzz_soorat_structures(data, len) {
     return 0;
 }
 
+# The input as a document of each soorat type. A value read writes back (to_json) to a text that reads to an equal
+# value when its numbers are finite (a NaN would make it unequal to itself, and an infinity writes `null`), its Debug
+# texts are whole, and its drop leaves nothing; a refusal leaves *out untouched. The readers allocate, so the drops are
+# what keep 50,000 inputs from growing the heap.
+fn fuzz_soorat_json(data, len) {
+    var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+    var bad = 0;
+    var fa: JntAgentField;
+    var t1, e1 = jnt_agent_field_from_json(data, len, &fa);
+    if (is_err_result(t1) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        var w1 = jnt_agent_field_to_json(sb, &fa);
+        if (w1 <= 8192) {
+            var fb: JntAgentField;
+            var t1b, e1b = jnt_agent_field_from_json(_fz_json_out, w1, &fb);
+            if (is_err_result(t1b) == 0) {
+                if (jnt_agent_field_len(&fb) != jnt_agent_field_len(&fa)) { bad = 1; }
+                jnt_agent_field_drop(&fb);
+            }
+        }
+        sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var d1 = jnt_agent_field_debug(sb, &fa, 1, 0);
+        if (d1 <= 8192 && d1 != load64(sb + 8)) { bad = 1; }
+        jnt_agent_field_drop(&fa);
+    }
+    var ma: JntTerritoryMap;
+    var t2, e2 = jnt_territory_map_from_json(data, len, &ma);
+    if (is_err_result(t2) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w2 = jnt_territory_map_to_json(sb, &ma);
+        if (w2 <= 8192) {
+            var mb: JntTerritoryMap;
+            var t2b, e2b = jnt_territory_map_from_json(_fz_json_out, w2, &mb);
+            if (is_err_result(t2b) == 0) {
+                if (jnt_territory_map_len(&mb) != jnt_territory_map_len(&ma)) { bad = 1; }
+                jnt_territory_map_drop(&mb);
+            }
+        }
+        jnt_territory_map_drop(&ma);
+    }
+    var pa: JntMigrationPath;
+    var t3, e3 = jnt_migration_path_from_json(data, len, &pa);
+    if (is_err_result(t3) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w3 = jnt_migration_path_to_json(sb, &pa);
+        if (w3 <= 8192) {
+            var pb: JntMigrationPath;
+            var t3b, e3b = jnt_migration_path_from_json(_fz_json_out, w3, &pb);
+            if (is_err_result(t3b) == 0) {
+                if (jnt_migration_path_eq(&pa, &pb) == 0 && jnt_migration_path_eq(&pa, &pa) == 1) { bad = 1; }
+                jnt_migration_path_drop(&pb);
+            }
+        }
+        jnt_migration_path_drop(&pa);
+    }
+    var ga: JntSocialGraph;
+    var t4, e4 = jnt_social_graph_from_json(data, len, &ga);
+    if (is_err_result(t4) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w4 = jnt_social_graph_to_json(sb, &ga);
+        if (w4 <= 8192) {
+            var gb: JntSocialGraph;
+            var t4b, e4b = jnt_social_graph_from_json(_fz_json_out, w4, &gb);
+            if (is_err_result(t4b) == 0) {
+                if (jnt_social_graph_eq(&ga, &gb) == 0 && jnt_social_graph_eq(&ga, &ga) == 1) { bad = 1; }
+                jnt_social_graph_drop(&gb);
+            }
+        }
+        jnt_social_graph_drop(&ga);
+    }
+    var sa: JntSwarmField;
+    var t5, e5 = jnt_swarm_field_from_json(data, len, &sa);
+    if (is_err_result(t5) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w5 = jnt_swarm_field_to_json(sb, &sa);
+        if (w5 <= 8192) {
+            var sb2: JntSwarmField;
+            var t5b, e5b = jnt_swarm_field_from_json(_fz_json_out, w5, &sb2);
+            if (is_err_result(t5b) == 0) {
+                if (jnt_swarm_field_eq(&sa, &sb2) == 0 && jnt_swarm_field_eq(&sa, &sa) == 1) { bad = 1; }
+                jnt_swarm_field_drop(&sb2);
+            }
+        }
+        jnt_swarm_field_drop(&sa);
+    } else {
+        if (e5 != JNT_ERR_DESERIALIZE) { bad = 1; }
+    }
+    var va: JntAgentViz;
+    va.state = 0;
+    va.state_len = 0;
+    var t6, e6 = jnt_agent_viz_from_json(data, len, &va);
+    if (is_err_result(t6) == 1 && va.state != 0) { bad = 1; }
+    jnt_agent_viz_drop(&va);
+    var na: JntSocialNode;
+    var t7, e7 = jnt_social_node_from_json(data, len, &na);
+    if (is_err_result(t7) == 0) {
+        if (na.id < 0 || na.id > 4294967295) { bad = 1; }
+        jnt_social_node_drop(&na);
+    }
+    var ea: JntSocialEdge;
+    var t8, e8 = jnt_social_edge_from_json(data, len, &ea);
+    if (is_err_result(t8) == 0) { jnt_social_edge_drop(&ea); }
+    var ra: JntTerritoryRegion;
+    var t9, e9 = jnt_territory_region_from_json(data, len, &ra);
+    _fz_bad = _fz_bad + bad;
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -1514,7 +1627,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 76;
+    var nseeds = 81;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -1592,6 +1705,11 @@ fn main() {
     store64(seeds + 584, "{\"Facultative\":null}");
     store64(seeds + 592, "\"Overwintering\"");
     store64(seeds + 600, "{\"Magnetoreception\":null}");
+    store64(seeds + 608, "{\"agents\":[[[1,0,2],[1,0,0],\"Foraging\",1.5,0.3]]}");
+    store64(seeds + 616, "{\"territories\":[{\"center\":[5,5],\"radius\":2,\"owner_id\":7,\"strength\":0.4}]}");
+    store64(seeds + 624, "{\"waypoints\":[[0,0,0],[1,2,3]],\"timestamps\":[0,1],\"label\":\"arctic tern\"}");
+    store64(seeds + 632, "[[[1,[0,1],0.8,\"Sentinel\"]],[[1,2,\"Affiliation\",0.5]]]");
+    store64(seeds + 640, "[[1,0],[[0.5,-0.5],[0,0]],[2,1],2,1]");
     var i = 0;
     while (i < 50000) {
         var n = 0;
