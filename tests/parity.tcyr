@@ -89,6 +89,9 @@
 # - `migration` rows (M5 part 2): src/migration.cyr, the f32 tier: migratory_urge and migration_energy_cost (class C;
 #   the day and the flight flag `i:` tokens, the day saturated into u16's range), season_from_day, and the codecs and
 #   Debug of MigrationStrategy, Season, MigrationPhase and NavigationMethod;
+# - `bridge` rows (M5 part 3): src/bridge.cyr, the f32 tier: the eight conversions, target_to_direction on two arrays
+#   built here (its three components the outputs), the arrival radius's group size an `i:` token saturated into u32's
+#   range, temperature_to_activity_scale (class C, its `expf` at 0 ulp), and the footstep pair as two outputs;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -154,6 +157,7 @@ include "src/circadian_shared.cyr"
 include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
+include "src/bridge.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2869,6 +2873,70 @@ fn _par_migration(fp, fl): i64 {
       &jnt_navigation_method_from_json);
 }
 
+# ── bridge rows ─────────────────────────────────────────────────────────────────────
+
+# One `bridge` row (src/bridge.cyr).
+fn _par_bridge(fp, fl): i64 {
+    if (_par_eq(fp, fl, "bridge::target_to_direction") == 1) {
+        var pos: f32[3];
+        var tgt: f32[3];
+        var dir: f32[3];
+        var k = 0;
+        while (k < 3) {
+            var a: f32 = _par_in(k);
+            var b: f32 = _par_in(k + 3);
+            _jnt_put(&pos, k, a);
+            _jnt_put(&tgt, k, b);
+            k = k + 1;
+        }
+        jnt_target_to_direction(&pos, &tgt, &dir);
+        k = 0;
+        while (k < 3) {
+            _par_got_g(_jnt_at(&dir, k));
+            k = k + 1;
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::group_spread_to_arrival_radius") == 1) {
+        var spread: f32 = _par_in(0);
+        _par_got_g(jnt_group_spread_to_arrival_radius(spread, _par_in(1)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::locomotion_to_footstep_params") == 1) {
+        var speed: f32 = _par_in(0);
+        var body: f32 = _par_in(1);
+        var fs: JntFootstepParams;
+        jnt_locomotion_to_footstep_params(speed, body, &fs);
+        var rate: f32 = fs.step_rate_hz;
+        var impact: f32 = fs.impact_force_normalized;
+        _par_got_g(load32(&rate));
+        _par_got_g(load32(&impact));
+        return 1;
+    }
+    var x: f32 = _par_in(0);
+    if (_par_eq(fp, fl, "bridge::canopy_to_concealment") == 1) {
+        _par_got_g(jnt_canopy_to_concealment(x));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::food_to_foraging_weight") == 1) {
+        _par_got_g(jnt_food_to_foraging_weight(x));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::temperature_to_activity_scale") == 1) {
+        _par_got_g(jnt_temperature_to_activity_scale(x));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::precipitation_to_shelter_urgency") == 1) {
+        _par_got_g(jnt_precipitation_to_shelter_urgency(x));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::threat_to_alarm_intensity") == 1) {
+        _par_got_g(jnt_threat_to_alarm_intensity(x));
+        return 1;
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -3158,6 +3226,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "lifecycle") == 1) { return _par_lifecycle(fp, fl); }
     if (_par_eq(mp, ml, "circadian") == 1) { return _par_circadian(fp, fl); }
     if (_par_eq(mp, ml, "migration") == 1) { return _par_migration(fp, fl); }
+    if (_par_eq(mp, ml, "bridge") == 1) { return _par_bridge(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -3258,6 +3327,7 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "bhava::flow::circadian_alertness") == 1) { return 0; }
     if (_par_eq(fp, fl, "migration::migratory_urge") == 1) { return 0; }
     if (_par_eq(fp, fl, "migration::migration_energy_cost") == 1) { return 0; }
+    if (_par_eq(fp, fl, "bridge::temperature_to_activity_scale") == 1) { return 0; }
     return 0 - 1;
 }
 

@@ -550,3 +550,20 @@ food and temperature clamps, which only the condition strategies read, now run a
 and that took it to 72 ns with the same bits (every row still at 0 ulp). The cost is one correctly rounded `powf` at
 −0.3 on its fast path (92 ns at `math/powf (70, 0.75)` in the same rounds; P14 scanned the exponent), a clamp and four
 operations. Rust's are glibc's or libm's `sinf` and `powf`, not correctly rounded.
+
+## M5 part 3: bridge (2026-12-03)
+
+1.2.0's criterion group `bridge`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned to
+core 5 (memory's `reinforce` at 21–22 ns and `math/expf` at 25–27 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `bridge/temperature_to_activity_scale` (18) | 3 ns | 46 ns |
+| `bridge/precipitation_to_shelter_urgency` (7.5) | 0 ns | 9 ns |
+| `bridge/locomotion_to_footstep_params` (3, 1.2) | 1 ns | 13 ns |
+
+**Findings.** The activity scale is one correctly rounded `expf` on its fast path (25–27 ns) and the range test and
+six operations around it. The urgency is a comparison, a division and the clamp call. The footsteps write a record on
+the caller's stack through an out-pointer: a comparison, two multiplications or divisions, a division and the clamp.
+Rust's numbers come with its inlining and constant folding (0 ns for the urgency means the call was folded into the
+loop, and 2·15·15 is one constant there); Cyrius makes each call and computes each step.

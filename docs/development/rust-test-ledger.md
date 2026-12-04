@@ -7,11 +7,11 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 336 ported; 11 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 347 ported; 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
-| `src/bridge.rs` | 11 | 0 | 0 | 0 | 0 | 11 (M5) |
+| `src/bridge.rs` | 11 | 0 | 11 | 0 | 0 | — |
 | `src/circadian.rs` | 15 | 4 | 19 | 0 | 0 | — |
 | `src/coevolution.rs` | 13 | 7 | 20 | 0 | 0 | — |
 | `src/contagion.rs` | 10 | 5 | 15 | 0 | 0 | — |
@@ -38,12 +38,23 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 6 | 0 | 0 | — |
-| **Total** | **258** | **105** | **336** | **0** | **0** | |
+| **Total** | **258** | **105** | **347** | **0** | **0** | |
 
 ## Where each is ported
 
 | Rust test | Cyrius test |
 |---|---|
+| `src/bridge.rs` `alarm_intensity_scales` | `tests/bridge.tcyr` `alarm_intensity_scales` |
+| `src/bridge.rs` `canopy_concealment` | `tests/bridge.tcyr` `canopy_concealment` |
+| `src/bridge.rs` `food_foraging_weight` | `tests/bridge.tcyr` `food_foraging_weight` |
+| `src/bridge.rs` `footstep_params_basic` | `tests/bridge.tcyr` `footstep_params_basic` |
+| `src/bridge.rs` `footstep_params_zero_size` | `tests/bridge.tcyr` `footstep_params_zero_size` |
+| `src/bridge.rs` `group_spread_basic` | `tests/bridge.tcyr` `group_spread_basic` |
+| `src/bridge.rs` `group_spread_zero` | `tests/bridge.tcyr` `group_spread_zero` |
+| `src/bridge.rs` `precipitation_shelter` | `tests/bridge.tcyr` `precipitation_shelter` |
+| `src/bridge.rs` `target_direction_basic` | `tests/bridge.tcyr` `target_direction_basic` |
+| `src/bridge.rs` `temperature_activity_extreme` | `tests/bridge.tcyr` `temperature_activity_extreme` |
+| `src/bridge.rs` `temperature_activity_optimal` | `tests/bridge.tcyr` `temperature_activity_optimal` |
 | `src/circadian.rs` `activity_within_bounds` | `tests/circadian.tcyr` `activity_within_bounds` |
 | `src/circadian.rs` `cathemeral_always_one` | `tests/circadian.tcyr` `cathemeral_always_one` |
 | `src/circadian.rs` `crepuscular_peaks_at_dawn_and_dusk` | `tests/circadian.tcyr` `crepuscular_peaks_at_dawn_and_dusk` |

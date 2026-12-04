@@ -69,6 +69,7 @@ include "src/circadian_shared.cyr"
 include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
+include "src/bridge.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -1421,6 +1422,63 @@ fn bench_migration(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `bridge` (rust-old/benches/benchmarks.rs `bench_bridge`), the same bodies: the activity scale
+# at 18 °C (one correctly rounded exp on its fast path), the shelter urgency at 7.5 mm/h, and the footstep parameters
+# at 3 m/s for a 1.2 m body (into a record on the stack). A million calls each, in batches of 1,000. Returns 0.
+fn bench_bridge(): i64 {
+    var temp: f32 = f32_from(18.0);
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("bridge/temperature_to_activity_scale");
+    var k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 1000) {
+            var a: f32 = jnt_temperature_to_activity_scale(temp);
+            acc = acc + a;
+            i = i + 1;
+        }
+        bench_batch_stop(b, 1000);
+        k = k + 1;
+    }
+    bench_report(b);
+    var rain: f32 = f32_from(7.5);
+    var p = bench_new("bridge/precipitation_to_shelter_urgency");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(p);
+        var j = 0;
+        while (j < 1000) {
+            var u: f32 = jnt_precipitation_to_shelter_urgency(rain);
+            acc = acc + u;
+            j = j + 1;
+        }
+        bench_batch_stop(p, 1000);
+        k = k + 1;
+    }
+    bench_report(p);
+    var speed: f32 = f32_from(3.0);
+    var body: f32 = f32_from(1.2);
+    var fs: JntFootstepParams;
+    var l = bench_new("bridge/locomotion_to_footstep_params");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(l);
+        var q = 0;
+        while (q < 1000) {
+            jnt_locomotion_to_footstep_params(speed, body, &fs);
+            var r: f32 = fs.step_rate_hz;
+            acc = acc + r;
+            q = q + 1;
+        }
+        bench_batch_stop(l, 1000);
+        k = k + 1;
+    }
+    bench_report(l);
+    if (acc == f32_from(-7.0)) { println("bench: unreachable"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1629,6 +1687,7 @@ fn main(): i64 {
     bench_lifecycle();
     bench_circadian();
     bench_migration();
+    bench_bridge();
     return 0;
 }
 

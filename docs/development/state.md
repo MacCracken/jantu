@@ -50,8 +50,29 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M5 part 1: circadian (ActivityPattern, CircadianClock, the activity curve on the correctly rounded `cos`, the zeitgeber's exact wrap), bhava's alertness shape | done 2026-12-03 |
 | The binary32 sin's and cos's fast path (probe P15: all 2³² arguments of each) | done 2026-12-03 |
 | M5 part 2: migration (its strategies, seasons, phases and navigation, the urge on the correctly rounded `sin`, the energy cost on `powf`) | done 2026-12-03 |
-| M5 part 3: bridge (the eight conversions to and from the engine's units) | next |
+| M5 part 3: bridge (the eight conversions to and from raasta's, vanaspati's, badal's and garjan's values) | done 2026-12-03 |
+| M5 exit: the reference scenarios (1.2.0's two-peak migration over the year, the activity waveform through the day, entrainment over days) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M5 part 3, 2026-12-03** (port-parity.md §33):
+- **`src/bridge.cyr`** (the f32 tier; no shared or data file): the eight conversions, `target_to_direction`,
+  `group_spread_to_arrival_radius` (the correctly rounded `sqrt`, the group size saturated into u32's range),
+  `canopy_to_concealment`, `food_to_foraging_weight`, `temperature_to_activity_scale` (the correctly rounded `exp`,
+  both cut-offs inclusive), `precipitation_to_shelter_urgency`, `locomotion_to_footstep_params` and
+  `threat_to_alarm_intensity`. An `[f32; 3]` is three consecutive values behind a pointer, and the footstep pair a
+  `JntFootstepParams` record through an out-pointer (ADR 002 rows 4 and 5, as built).
+- **Rows:** `bridge` has 3,488, all at 0 ulp: `temperature_to_activity_scale` 834 (C), the other seven 2,654 (B). The
+  corpus is 175,469 rows on four targets.
+- **Tests:** `tests/bridge.tcyr`, 45 assertions: bridge.rs's eleven tests, the direction into its own target, the
+  saturated size, the clamps' NaN and −0, the temperature curve's peak, symmetry and cut-offs, the rain's −0, and the
+  footsteps' edges; its f64 twin passes.
+- **Fuzz:** every conversion on the input's bits: the aliased direction, the radius at least the spread, every
+  bounded answer within [0, 1] (NaN only for a NaN input; never for the temperature), the footstep rules.
+- **Bookkeeping:** bridge has 8 of 8 items; the ledger has 347 of 363 tests ported, the 16 left all soorat's (M6).
+  M5 has all 51 of its tests and all 8 of its benches.
+- **Bench:** `temperature_to_activity_scale` 46 ns (Rust 3), `precipitation_to_shelter_urgency` 9 ns (Rust 0),
+  `locomotion_to_footstep_params` 13 ns (Rust 1).
+- **Gates:** `scripts/gates.sh` exits 0 in 545 s; coverage 438 of 441 functions (99%).
 
 **M5 part 2, 2026-12-03** (port-parity.md §32):
 - **`src/migration.cyr`** (the f32 tier) and **`src/migration_shared.cyr`** (MigrationStrategy, Season, MigrationPhase
@@ -780,7 +801,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M5 part 3: `bridge` (the eight conversions: `target_to_direction`, `group_spread_to_arrival_radius`,
-`canopy_to_concealment`, `food_to_foraging_weight`, `temperature_to_activity_scale` with its −10 °C / 50 °C cut-offs,
-`precipitation_to_shelter_urgency`, `locomotion_to_footstep_params` and `threat_to_alarm_intensity`; its 11 tests and
-3 benches). Then the M5 exit.
+The M5 exit: port plan §6.2's scenarios for M5's modules, as M3's and M4's exits did. 1.2.0's two-peak migration over
+the year (the obligate and partial urges' maxima at the passages, their minima at the solstices, at fine steps), a
+clock's activity waveform through the day for each pattern, and entrainment over days: a clock nudged each day by
+`zeitgeber_correction` towards a light cycle, as class T rows, with suite tests in both tiers. Then M6 (soorat).

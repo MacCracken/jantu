@@ -91,4 +91,5 @@ modules = [
     "src/circadian.cyr",
     "src/migration_shared.cyr",
     "src/migration.cyr",
+    "src/bridge.cyr",
 ]

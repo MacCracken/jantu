@@ -1781,3 +1781,55 @@ The fuzz harness reads every input as each of the four enums. On the input's fir
   stays within [0, 1], and is NaN only for no variant or a NaN condition;
 - the cost on any mass and headwind bits is finite and ≥ 0, and is NaN only for a NaN headwind;
 - the season of any day is a variant.
+
+## 33. bridge (M5 part 3, 2026-12-03)
+
+`src/bridge.cyr`, the f32 tier. Its f64 twin and suite are generated, and the suite passes. bridge.rs has no enum,
+struct, `Default` or `new`, so it has no shared file and no data file.
+
+**Transcribed in bridge.rs's operation order.**
+- **`target_to_direction`** is target − position, component by component. Its `[f32; 3]` arguments and answer are
+  pointers to three consecutive values (a `var v: f32[3]`), read through `_jnt_at` and written through `_jnt_put`
+  (ADR 002 row 4, as built). The answer may be written into either argument, since each component is read before it
+  is written.
+- **`group_spread_to_arrival_radius`** is 0 for an empty group, else spread·√n, with the square root correctly
+  rounded. The size, a `u32` in 1.2.0, saturates into u32's range (ADR 002 row 7) and converts once (`as f32`). An
+  empty group's radius is 0 even for a NaN spread.
+- **`canopy_to_concealment`**, **`food_to_foraging_weight`** and **`threat_to_alarm_intensity`** clamp with Rust's
+  clamp (a NaN passes, −0 stays −0), then take ·0.8, the square and the square.
+- **`temperature_to_activity_scale`** is 0 outside −10 to 50 °C, with both cut-offs inclusive (1.2.0's
+  `!(-10.0..=50.0).contains(&t)`, so a NaN is outside). Inside, it is exp(−(t − 22)² / ((2·15)·15)), with the
+  exponential correctly rounded. It is exactly 1 at 22 °C and symmetric about it wherever t − 22 is exact.
+- **`precipitation_to_shelter_urgency`** is +0 for a rate ≤ 0 (−0 included), else rate/25 clamped to [0, 1] (a NaN
+  passes).
+- **`locomotion_to_footstep_params`** is (0, 0) for a body ≤ 0. Otherwise the stride is body·2, the step rate is
+  speed/stride (0 when the stride is not positive, which only a NaN body gives), and the impact is body/2 clamped to
+  [0, 1]. Its `(f32, f32)` answer is a `JntFootstepParams { step_rate_hz; impact_force_normalized }` filled through an
+  out-pointer (ADR 002 row 5, as built), named after 1.2.0's doc comment.
+
+| Rows (`tests/golden/bridge.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `target_to_direction`: 12 edge values (NaN, ±inf, ±the largest finite, −1, ±0, the smallest subnormal, 0.5, 1, 3) paired across the components; 200 drawn; the test's | B | 345 |
+| `group_spread_to_arrival_radius`: 13 spreads at their edges × 13 sizes (−1, 0 to 4, 9, 100, 2²⁴ ± 1, u32's largest and one past, 2⁴⁰); sizes 0 to 64 at 1.5; 200 drawn; the tests' | B | 436 |
+| `canopy_to_concealment`, `food_to_foraging_weight`, `threat_to_alarm_intensity`: 17 edges (1 and the binary32 values beside it among them), [0, 1] by 256ths, 100 drawn | B | 374 each |
+| `precipitation_to_shelter_urgency`: 15 edges (25 and the values beside it among them), 0 to 30 by eighths, 100 drawn | B | 356 |
+| `temperature_to_activity_scale`: 21 edges (−10, 50 and 22 with the binary32 values beside each, −10.1, 50.1, NaN, ±inf, ±0, the smallest subnormals); −12 to 52 °C by eighths; 300 drawn | C | 834 |
+| `locomotion_to_footstep_params`: 12 speeds × 16 bodies at their edges (2 and the value above it among them); 200 drawn; the tests' (both outputs) | B | 395 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/bridge.tcyr` has 45 assertions:
+- bridge.rs's eleven tests as written (it has no doc tests);
+- the direction (3, 4, 5), written into its own target too, and inf − inf;
+- the radius: 1.5·√9 = 4.5, the saturated size, a NaN spread for no group and for one, one creature's;
+- the clamps: canopy's −0, the values at 0.5 and 2, below 0, a NaN;
+- the temperature curve's exact peak, its symmetry at ±15 °C (exp(−½)), both cut-offs, NaN and the infinities;
+- the rain's −0 (answered +0), 7.5 and 12.5 mm/h, a downpour, a NaN;
+- the footsteps' rate and impact at 3 m/s and 1.2 m, a backward speed, a saturating body, −0, a NaN body.
+
+The fuzz harness runs the conversions on the input's first 24 bytes as six words' bits. It checks:
+- the direction written into its own target is bit for bit the direction written apart;
+- the radius of a finite spread ≥ 0 is at least the spread, and NaN only for a NaN spread;
+- the clamped conversions and the rain's urgency stay within [0, 1], or are NaN for a NaN input;
+- the temperature curve stays within [0, 1] and is never NaN;
+- a footstep of a body ≤ 0 or NaN has rate 0, and its impact stays within [0, 1], or is NaN for a NaN body.

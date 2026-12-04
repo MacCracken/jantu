@@ -8,7 +8,8 @@
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
 # territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), M5's
-# (migration), with a round trip on what they take. The soorat builders' float inputs join at M6.
+# (migration), with a round trip on what they take; bridge's conversions, which read no text, on the input's
+# bits. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -70,6 +71,7 @@ include "src/circadian_shared.cyr"
 include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
+include "src/bridge.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -376,6 +378,7 @@ fn fuzz_modules(data, len) {
     fuzz_lifecycle(data, len);
     fuzz_circadian(data, len);
     fuzz_migration(data, len);
+    fuzz_bridge(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -1276,6 +1279,65 @@ fn fuzz_migration(data, len) {
         if (s < 0 || s >= JNT_SEASON_COUNT) { bad = 1; }
         _fz_bad = _fz_bad + bad;
     }
+    return 0;
+}
+
+# bridge's conversions on the input's first 24 bytes as six words' bits (and the first 8 as a group size, any i64):
+# the direction written into its own target is the direction written apart, bit for bit; the arrival radius of a
+# finite spread ≥ 0 is at least the spread (√n ≥ 1), and NaN only for a NaN spread; canopy, food and alarm stay within
+# [0, 1], or NaN for a NaN input; the temperature curve is within [0, 1] and never NaN; the rain's urgency is within
+# [0, 1], or NaN for a NaN rate; a footstep of a body ≤ 0 or NaN has rate 0, and its impact is within [0, 1], or NaN
+# for a NaN body.
+fn fuzz_bridge(data, len) {
+    if (len < 24) { return 0; }
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    var bad = 0;
+    var pos: f32[3];
+    var tgt: f32[3];
+    var dir: f32[3];
+    var k = 0;
+    while (k < 3) {
+        var a: f32 = load32(data + 4 * k) & 0xFFFFFFFF;
+        var b: f32 = load32(data + 12 + 4 * k) & 0xFFFFFFFF;
+        _jnt_put(&pos, k, a);
+        _jnt_put(&tgt, k, b);
+        k = k + 1;
+    }
+    jnt_target_to_direction(&pos, &tgt, &dir);
+    jnt_target_to_direction(&pos, &tgt, &tgt);
+    if (memeq(&dir, &tgt, 12) == 0) { bad = 1; }
+    var x: f32 = load32(data) & 0xFFFFFFFF;
+    var y: f32 = load32(data + 4) & 0xFFFFFFFF;
+    var r: f32 = jnt_group_spread_to_arrival_radius(x, load64(data + 8));
+    if (_jnt_sat_u32(load64(data + 8)) == 0) {
+        if (r != zero) { bad = 1; }
+    } else {
+        if (_jnt_is_nan(r) != _jnt_is_nan(x)) { bad = 1; }
+        if (_jnt_is_finite(x) == 1 && x >= zero && r < x) { bad = 1; }
+    }
+    var c: f32 = jnt_canopy_to_concealment(x);
+    var f: f32 = jnt_food_to_foraging_weight(x);
+    var al: f32 = jnt_threat_to_alarm_intensity(x);
+    var u: f32 = jnt_precipitation_to_shelter_urgency(x);
+    if (_jnt_is_nan(x) == 1) {
+        if (_jnt_is_nan(c) == 0 || _jnt_is_nan(f) == 0 || _jnt_is_nan(al) == 0 || _jnt_is_nan(u) == 0) { bad = 1; }
+    } else {
+        if (c < zero || c > one || f < zero || f > one || al < zero || al > one || u < zero || u > one) { bad = 1; }
+    }
+    var t: f32 = jnt_temperature_to_activity_scale(x);
+    if (_jnt_is_nan(t) == 1 || t < zero || t > one) { bad = 1; }
+    var fs: JntFootstepParams;
+    jnt_locomotion_to_footstep_params(y, x, &fs);
+    var rate: f32 = fs.step_rate_hz;
+    var impact: f32 = fs.impact_force_normalized;
+    if ((_jnt_is_nan(x) == 1 || x <= zero) && rate != zero) { bad = 1; }
+    if (_jnt_is_nan(x) == 1) {
+        if (_jnt_is_nan(impact) == 0) { bad = 1; }
+    } else {
+        if (impact < zero || impact > one) { bad = 1; }
+    }
+    _fz_bad = _fz_bad + bad;
     return 0;
 }
 

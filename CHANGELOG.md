@@ -225,6 +225,15 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   bits, and the obligate bench goes from 83–84 to 72 ns (Rust: 6 ns). Its 2,964 rows pass at 0 ulp, the 2,482 class-C rows among them.
   `tests/migration.tcyr` holds migration.rs's 15 tests and 6 doc tests (83 assertions), and its f64 twin passes. The
   fuzz harness reads each enum and bounds the urge, the cost and the season on the input's bits.
+- **bridge** (M5 part 3, `src/bridge.cyr`; port-parity.md §33): bridge.rs's eight conversions to and from raasta's,
+  vanaspati's, badal's and garjan's plain values: `target_to_direction`, `group_spread_to_arrival_radius` (the
+  correctly rounded `sqrt`, the group size saturated into u32's range), `canopy_to_concealment`,
+  `food_to_foraging_weight`, `temperature_to_activity_scale` (the correctly rounded `exp`, both cut-offs inclusive),
+  `precipitation_to_shelter_urgency`, `locomotion_to_footstep_params` and `threat_to_alarm_intensity`. An `[f32; 3]`
+  is three consecutive values behind a pointer, and the footstep pair a `JntFootstepParams` record filled through an
+  out-pointer (ADR 002 rows 4 and 5, as built). Its 3,488 rows pass at 0 ulp, the 834 class-C rows among them.
+  `tests/bridge.tcyr` holds bridge.rs's 11 tests (45 assertions), and its f64 twin passes. The fuzz harness bounds
+  every conversion on the input's bits.
 - **Reference scenarios, M4 exit part 2** (port-parity.md §30), the foraging group, as part 1's:
   - optimal diet (MacArthur & Pianka 1966; Charnov 1976): the diet narrows as the best prey grows common, an excluded
     prey stays out however common (the zero-one rule), and the diet chosen has the best rate of any ranked prefix;
@@ -272,7 +281,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,734; `landscape`, 2,241; `gametheory`,
   3,573; `coevolution`, 4,003; `mating`, 2,487; `genetics`, 3,532; `lifecycle`, 3,002; `circadian`, 4,870; `migration`,
-  2,964; `bhava`, 2,454. The corpus is 171,981 rows, all ok on four targets.
+  2,964; `bridge`, 3,488; `bhava`, 2,454. The corpus is 175,469 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

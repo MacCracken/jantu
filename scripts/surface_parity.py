@@ -38,10 +38,9 @@ root = Path(sys.argv[1]).resolve()
 PORTED = ["math", "error", "logging", "stress", "instinct", "survival", "habituation", "memory", "social",
           "contagion", "kin", "pack", "swarm", "territory", "signals", "foraging",
           "landscape", "gametheory", "coevolution", "mating", "genetics", "lifecycle", "circadian",
-          "migration"]
+          "migration", "bridge"]
 # The rest, with their milestone (port plan §4.1).
 SCHEDULED = {
-    "bridge": "M5",
     "integration/soorat": "M6",
 }
 WIRING = {

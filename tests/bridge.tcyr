@@ -1,0 +1,355 @@
+# jantu — src/bridge.cyr: Rust 1.2.0's bridge tests, ported, and the Cyrius surface
+# Stdlib auto-included via cyrius.cyml
+#
+# bridge.rs's eleven #[test]s run here as they are written (it has no doc tests). tests/golden/bridge.tsv pins every
+# conversion against the model at 0 ulp, the correctly rounded square roots and exponentials among them. Beside them:
+# the direction component by component and into one of its own arguments, the group size saturated into u32's range,
+# the clamps with their NaN and −0 rules, the temperature curve's peak, symmetry and inclusive cut-offs, the rain's
+# zero, and the footstep pair's edges. (Comments here name no precision: the f64 transform rewrites the word in
+# comments too.)
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/bridge.cyr"
+
+# |a - b| < tol.
+fn near(a: f32, b: f32, tol: f32): i64 {
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < tol) { return 1; }
+    return 0;
+}
+
+# 1 when x is +0 (its reciprocal +inf), else 0.
+fn plus_zero(x: f32): i64 {
+    var zero: f32 = f32_from(0.0);
+    if (x != zero) { return 0; }
+    var inv: f32 = f32_from(1.0) / x;
+    if (inv > zero) { return 1; }
+    return 0;
+}
+
+# Fills the three values at v with x, y and z. Returns 0.
+fn vec3(v, x: f32, y: f32, z: f32): i64 {
+    _jnt_put(v, 0, x);
+    _jnt_put(v, 1, y);
+    _jnt_put(v, 2, z);
+    return 0;
+}
+
+# The direction from the origin to (1, 0, 0) is (1, 0, 0).
+# rust src/bridge.rs: target_direction_basic
+fn target_direction_basic() {
+    test_group("bridge: target_direction_basic");
+    var zero: f32 = f32_from(0.0);
+    var pos: f32[3];
+    var tgt: f32[3];
+    var d: f32[3];
+    vec3(&pos, zero, zero, zero);
+    vec3(&tgt, f32_from(1.0), zero, zero);
+    jnt_target_to_direction(&pos, &tgt, &d);
+    var d0: f32 = _jnt_at(&d, 0);
+    assert(near(d0, f32_from(1.0), f32_from(0.001)), "assert!((d[0] - 1.0).abs() < 0.001)");
+    return 0;
+}
+
+# A spread of 2 over four creatures: 2·√4 = 4.
+# rust src/bridge.rs: group_spread_basic
+fn group_spread_basic() {
+    test_group("bridge: group_spread_basic");
+    var r: f32 = jnt_group_spread_to_arrival_radius(f32_from(2.0), 4);
+    assert(near(r, f32_from(4.0), f32_from(0.01)), "assert!((r - 4.0).abs() < 0.01)");
+    return 0;
+}
+
+# An empty group has no radius.
+# rust src/bridge.rs: group_spread_zero
+fn group_spread_zero() {
+    test_group("bridge: group_spread_zero");
+    var r: f32 = jnt_group_spread_to_arrival_radius(f32_from(1.0), 0);
+    assert(near(r, f32_from(0.0), f32_from(0.001)), "assert!((group_spread_to_arrival_radius(1.0, 0)).abs() < 0.001)");
+    return 0;
+}
+
+# A full canopy conceals 80%, none nothing.
+# rust src/bridge.rs: canopy_concealment
+fn canopy_concealment() {
+    test_group("bridge: canopy_concealment");
+    var full: f32 = jnt_canopy_to_concealment(f32_from(1.0));
+    var none: f32 = jnt_canopy_to_concealment(f32_from(0.0));
+    assert(near(full, f32_from(0.8), f32_from(0.01)), "assert!((canopy_to_concealment(1.0) - 0.8).abs() < 0.01)");
+    assert(near(none, f32_from(0.0), f32_from(0.001)), "assert!((canopy_to_concealment(0.0)).abs() < 0.001)");
+    return 0;
+}
+
+# Full food pulls fully, none not at all.
+# rust src/bridge.rs: food_foraging_weight
+fn food_foraging_weight() {
+    test_group("bridge: food_foraging_weight");
+    var full: f32 = jnt_food_to_foraging_weight(f32_from(1.0));
+    var none: f32 = jnt_food_to_foraging_weight(f32_from(0.0));
+    assert(near(full, f32_from(1.0), f32_from(0.01)), "assert!((food_to_foraging_weight(1.0) - 1.0).abs() < 0.01)");
+    assert(near(none, f32_from(0.0), f32_from(0.001)), "assert!((food_to_foraging_weight(0.0)).abs() < 0.001)");
+    return 0;
+}
+
+# 22 °C, the optimum, gives high activity.
+# rust src/bridge.rs: temperature_activity_optimal
+fn temperature_activity_optimal() {
+    test_group("bridge: temperature_activity_optimal");
+    var a: f32 = jnt_temperature_to_activity_scale(f32_from(22.0));
+    assert(a > f32_from(0.9), "optimal temp should give high activity");
+    return 0;
+}
+
+# Past 50 °C or below −10 °C there is no activity.
+# rust src/bridge.rs: temperature_activity_extreme
+fn temperature_activity_extreme() {
+    test_group("bridge: temperature_activity_extreme");
+    var hot: f32 = jnt_temperature_to_activity_scale(f32_from(50.1));
+    var cold: f32 = jnt_temperature_to_activity_scale(f32_from(-10.1));
+    var milli: f32 = f32_from(0.001);
+    var zero: f32 = f32_from(0.0);
+    assert(near(hot, zero, milli), "assert!((temperature_to_activity_scale(50.1)).abs() < 0.001)");
+    assert(near(cold, zero, milli), "assert!((temperature_to_activity_scale(-10.1)).abs() < 0.001)");
+    return 0;
+}
+
+# No rain, no urgency; 25 mm/h, the most.
+# rust src/bridge.rs: precipitation_shelter
+fn precipitation_shelter() {
+    test_group("bridge: precipitation_shelter");
+    var dry: f32 = jnt_precipitation_to_shelter_urgency(f32_from(0.0));
+    var storm: f32 = jnt_precipitation_to_shelter_urgency(f32_from(25.0));
+    assert(near(dry, f32_from(0.0), f32_from(0.001)), "assert!((precipitation_to_shelter_urgency(0.0)).abs() < 0.001)");
+    var cent: f32 = f32_from(0.01);
+    assert(near(storm, f32_from(1.0), cent), "assert!((precipitation_to_shelter_urgency(25.0) - 1.0).abs() < 0.01)");
+    return 0;
+}
+
+# A walker of 1 m at 2 m/s steps and lands.
+# rust src/bridge.rs: footstep_params_basic
+fn footstep_params_basic() {
+    test_group("bridge: footstep_params_basic");
+    var fs: JntFootstepParams;
+    jnt_locomotion_to_footstep_params(f32_from(2.0), f32_from(1.0), &fs);
+    var rate: f32 = fs.step_rate_hz;
+    var impact: f32 = fs.impact_force_normalized;
+    var zero: f32 = f32_from(0.0);
+    assert(rate > zero, "assert!(rate > 0.0)");
+    assert(impact > zero && impact <= f32_from(1.0), "assert!(impact > 0.0 && impact <= 1.0)");
+    return 0;
+}
+
+# A body of size 0 makes no footsteps.
+# rust src/bridge.rs: footstep_params_zero_size
+fn footstep_params_zero_size() {
+    test_group("bridge: footstep_params_zero_size");
+    var fs: JntFootstepParams;
+    jnt_locomotion_to_footstep_params(f32_from(2.0), f32_from(0.0), &fs);
+    var rate: f32 = fs.step_rate_hz;
+    var impact: f32 = fs.impact_force_normalized;
+    var zero: f32 = f32_from(0.0);
+    var milli: f32 = f32_from(0.001);
+    assert(near(rate, zero, milli), "assert!((rate).abs() < 0.001)");
+    assert(near(impact, zero, milli), "assert!((impact).abs() < 0.001)");
+    return 0;
+}
+
+# A greater threat calls louder.
+# rust src/bridge.rs: alarm_intensity_scales
+fn alarm_intensity_scales() {
+    test_group("bridge: alarm_intensity_scales");
+    var low: f32 = jnt_threat_to_alarm_intensity(f32_from(0.2));
+    var high: f32 = jnt_threat_to_alarm_intensity(f32_from(0.8));
+    assert(high > low, "assert!(high > low)");
+    return 0;
+}
+
+# The direction: (1, 2, 3) to (4, 6, 8) is (3, 4, 5); written into the target itself, the same; infinities that meet
+# give NaN.
+fn direction_surface() {
+    test_group("bridge: the direction");
+    var pos: f32[3];
+    var tgt: f32[3];
+    var d: f32[3];
+    vec3(&pos, f32_from(1.0), f32_from(2.0), f32_from(3.0));
+    vec3(&tgt, f32_from(4.0), f32_from(6.0), f32_from(8.0));
+    jnt_target_to_direction(&pos, &tgt, &d);
+    var d0: f32 = _jnt_at(&d, 0);
+    var d1: f32 = _jnt_at(&d, 1);
+    var d2: f32 = _jnt_at(&d, 2);
+    assert(d0 == f32_from(3.0) && d1 == f32_from(4.0) && d2 == f32_from(5.0), "(3, 4, 5)");
+    jnt_target_to_direction(&pos, &tgt, &tgt);
+    var t0: f32 = _jnt_at(&tgt, 0);
+    var t1: f32 = _jnt_at(&tgt, 1);
+    var t2: f32 = _jnt_at(&tgt, 2);
+    assert(t0 == d0 && t1 == d1 && t2 == d2, "into the target itself: the same");
+    var zero: f32 = f32_from(0.0);
+    var inf: f32 = f32_from(1.0) / zero;
+    vec3(&pos, inf, zero, zero);
+    vec3(&tgt, inf, zero, zero);
+    jnt_target_to_direction(&pos, &tgt, &d);
+    var n0: f32 = _jnt_at(&d, 0);
+    assert_eq(_jnt_is_nan(n0), 1, "inf − inf: NaN");
+    return 0;
+}
+
+# The radius: 1.5·√9 = 4.5; a negative size is 0 and 2^40 is u32's largest; an empty group's radius is 0 even for a
+# NaN spread, and one creature's is the spread itself.
+fn radius_surface() {
+    test_group("bridge: the arrival radius");
+    var r9: f32 = jnt_group_spread_to_arrival_radius(f32_from(1.5), 9);
+    assert(r9 == f32_from(4.5), "1.5·√9 = 4.5");
+    var one: f32 = f32_from(1.0);
+    var rneg: f32 = jnt_group_spread_to_arrival_radius(one, 0 - 1);
+    assert(rneg == f32_from(0.0), "a negative size is 0");
+    var rhuge: f32 = jnt_group_spread_to_arrival_radius(one, 1099511627776);
+    var rmax: f32 = jnt_group_spread_to_arrival_radius(one, 4294967295);
+    assert(rhuge == rmax && rmax > f32_from(65535.0), "2^40 saturates to u32's largest");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    var rn0: f32 = jnt_group_spread_to_arrival_radius(nan, 0);
+    var rn1: f32 = jnt_group_spread_to_arrival_radius(nan, 1);
+    assert(rn0 == zero && _jnt_is_nan(rn1) == 1, "a NaN spread: 0 for no group, NaN for one");
+    var s: f32 = f32_from(7.25);
+    var r1: f32 = jnt_group_spread_to_arrival_radius(s, 1);
+    assert(r1 == s, "one creature: the spread");
+    return 0;
+}
+
+# The clamped conversions: canopy 0.5 conceals 0.4 and −0 keeps its sign (Rust's clamp keeps −0); food 0.5 pulls 0.25
+# and 2 clamps to 1; threat 0.5 calls at 0.25; below 0, nothing; a NaN passes through each.
+fn clamp_surface() {
+    test_group("bridge: canopy, food and alarm");
+    var zero: f32 = f32_from(0.0);
+    var half: f32 = f32_from(0.5);
+    var c: f32 = jnt_canopy_to_concealment(half);
+    var c2: f32 = jnt_canopy_to_concealment(f32_from(2.0));
+    assert(c == f32_from(0.4) && c2 == f32_from(0.8), "canopy 0.5 and 2: 0.4 and 0.8");
+    var mz: f32 = -zero;
+    var cz: f32 = jnt_canopy_to_concealment(mz);
+    assert(cz == zero && plus_zero(cz) == 0, "canopy −0: −0");
+    var f: f32 = jnt_food_to_foraging_weight(half);
+    var f2: f32 = jnt_food_to_foraging_weight(f32_from(2.0));
+    assert(f == f32_from(0.25) && f2 == f32_from(1.0), "food 0.5 and 2: 0.25 and 1");
+    var a: f32 = jnt_threat_to_alarm_intensity(half);
+    var a2: f32 = jnt_threat_to_alarm_intensity(f32_from(1.5));
+    assert(a == f32_from(0.25) && a2 == f32_from(1.0), "threat 0.5 and 1.5: 0.25 and 1");
+    var m1: f32 = f32_from(-1.0);
+    var cm: f32 = jnt_canopy_to_concealment(m1);
+    var fm: f32 = jnt_food_to_foraging_weight(m1);
+    var am: f32 = jnt_threat_to_alarm_intensity(m1);
+    assert(cm == zero && fm == zero && am == zero, "below 0: nothing");
+    var nan: f32 = zero / zero;
+    var cn: f32 = jnt_canopy_to_concealment(nan);
+    var fn1: f32 = jnt_food_to_foraging_weight(nan);
+    var an: f32 = jnt_threat_to_alarm_intensity(nan);
+    assert(_jnt_is_nan(cn) == 1 && _jnt_is_nan(fn1) == 1 && _jnt_is_nan(an) == 1, "a NaN passes");
+    return 0;
+}
+
+# The temperature curve: exactly 1 at 22 °C; the same 15 °C either side (7 and 37); the cut-offs inclusive (−10 and
+# 50 °C still active); 0 for a NaN and for either infinity.
+fn temperature_surface() {
+    test_group("bridge: the temperature curve");
+    var peak: f32 = jnt_temperature_to_activity_scale(f32_from(22.0));
+    assert(peak == f32_from(1.0), "exactly 1 at 22 °C");
+    var t7: f32 = jnt_temperature_to_activity_scale(f32_from(7.0));
+    var t37: f32 = jnt_temperature_to_activity_scale(f32_from(37.0));
+    assert(t7 == t37 && near(t7, f32_from(0.6065307), f32_from(0.000001)), "symmetric: exp(−1/2) at ±15 °C");
+    var cold: f32 = jnt_temperature_to_activity_scale(f32_from(-10.0));
+    var hot: f32 = jnt_temperature_to_activity_scale(f32_from(50.0));
+    assert(near(cold, f32_from(0.1027398), f32_from(0.000001)), "−10 °C: exp(−1024/450)");
+    assert(near(hot, f32_from(0.1751308), f32_from(0.000001)), "50 °C: exp(−784/450)");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    var inf: f32 = f32_from(1.0) / zero;
+    var ninf: f32 = -inf;
+    var tn: f32 = jnt_temperature_to_activity_scale(nan);
+    var ti: f32 = jnt_temperature_to_activity_scale(inf);
+    var tm: f32 = jnt_temperature_to_activity_scale(ninf);
+    assert(tn == zero && ti == zero && tm == zero, "NaN and the infinities: 0");
+    return 0;
+}
+
+# The rain: −0 is no rain (+0 returned); 7.5 mm/h is 0.3 and 12.5 half; 100 mm/h and an infinite rate clamp to 1; a
+# NaN rate passes.
+fn rain_surface() {
+    test_group("bridge: the rain");
+    var zero: f32 = f32_from(0.0);
+    var mz: f32 = -zero;
+    var u0: f32 = jnt_precipitation_to_shelter_urgency(mz);
+    assert_eq(plus_zero(u0), 1, "−0: +0");
+    var u7: f32 = jnt_precipitation_to_shelter_urgency(f32_from(7.5));
+    var u12: f32 = jnt_precipitation_to_shelter_urgency(f32_from(12.5));
+    assert(u7 == f32_from(0.3) && u12 == f32_from(0.5), "7.5 and 12.5 mm/h: 0.3 and 0.5");
+    var inf: f32 = f32_from(1.0) / zero;
+    var u100: f32 = jnt_precipitation_to_shelter_urgency(f32_from(100.0));
+    var ui: f32 = jnt_precipitation_to_shelter_urgency(inf);
+    assert(u100 == f32_from(1.0) && ui == f32_from(1.0), "a downpour: 1");
+    var nan: f32 = zero / zero;
+    var un: f32 = jnt_precipitation_to_shelter_urgency(nan);
+    assert_eq(_jnt_is_nan(un), 1, "a NaN rate passes");
+    return 0;
+}
+
+# The footsteps: 3 m/s at 1.2 m steps at 1.25 Hz with an impact of 0.6; a backward speed steps backward; a 4 m body
+# saturates the impact; −0 is no body; a NaN body has no stride (rate 0) and a NaN impact.
+fn footstep_surface() {
+    test_group("bridge: the footsteps");
+    var fs: JntFootstepParams;
+    jnt_locomotion_to_footstep_params(f32_from(3.0), f32_from(1.2), &fs);
+    var r: f32 = fs.step_rate_hz;
+    var i: f32 = fs.impact_force_normalized;
+    assert(r == f32_from(1.25) && i == f32_from(0.6), "3 m/s, 1.2 m: 1.25 Hz, 0.6");
+    jnt_locomotion_to_footstep_params(f32_from(-2.0), f32_from(1.0), &fs);
+    var rb: f32 = fs.step_rate_hz;
+    assert(rb == f32_from(-1.0), "backward: −1 Hz");
+    jnt_locomotion_to_footstep_params(f32_from(2.0), f32_from(4.0), &fs);
+    var r4: f32 = fs.step_rate_hz;
+    var i4: f32 = fs.impact_force_normalized;
+    assert(r4 == f32_from(0.25) && i4 == f32_from(1.0), "a 4 m body: 0.25 Hz, impact 1");
+    var zero: f32 = f32_from(0.0);
+    var mz: f32 = -zero;
+    jnt_locomotion_to_footstep_params(f32_from(2.0), mz, &fs);
+    var rz: f32 = fs.step_rate_hz;
+    var iz: f32 = fs.impact_force_normalized;
+    assert(rz == zero && iz == zero, "−0: no body");
+    var nan: f32 = zero / zero;
+    jnt_locomotion_to_footstep_params(f32_from(2.0), nan, &fs);
+    var rn: f32 = fs.step_rate_hz;
+    var in1: f32 = fs.impact_force_normalized;
+    assert(rn == zero && _jnt_is_nan(in1) == 1, "a NaN body: rate 0, impact NaN");
+    return 0;
+}
+
+# Runs every group; returns the number of failed assertions.
+fn main() {
+    alloc_init();
+    target_direction_basic();
+    group_spread_basic();
+    group_spread_zero();
+    canopy_concealment();
+    food_foraging_weight();
+    temperature_activity_optimal();
+    temperature_activity_extreme();
+    precipitation_shelter();
+    footstep_params_basic();
+    footstep_params_zero_size();
+    alarm_intensity_scales();
+    direction_surface();
+    radius_surface();
+    clamp_surface();
+    temperature_surface();
+    rain_surface();
+    footstep_surface();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

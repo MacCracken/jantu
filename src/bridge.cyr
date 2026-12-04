@@ -1,0 +1,131 @@
+# bridge.cyr — cross-crate bridges: plain values from other AGNOS science crates (raasta's navigation, vanaspati's
+# botany, badal's weather, garjan's sound synthesis) converted into jantu's behaviour parameters and back (Rust 1.2.0's
+# `bridge.rs`), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/bridge.cyr. Like 1.2.0's, it depends on
+# none of those crates.
+#
+# Each function is transcribed in bridge.rs's operation order: the arrival radius's square root and the temperature
+# curve's exponential are correctly rounded, and the group size, a u32 in 1.2.0, is an i64 saturated into u32's range
+# (ADR 002 row 7). Two Cyrius forms (ADR 002 rows 4 and 5, as built): target_to_direction's `[f32; 3]` arguments and
+# answer are three consecutive values (a `var v: f32[3]`) read through _jnt_at and written through _jnt_put, and
+# locomotion_to_footstep_params's `(f32, f32)` is a JntFootstepParams record filled through an out-pointer. No change
+# from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/bridge.tsv pins it.
+
+# locomotion_to_footstep_params's answer: the step rate in Hz and the impact force normalized to [0, 1]. Rust: the
+# `(step_rate_hz, impact_force_normalized)` tuple.
+struct JntFootstepParams { step_rate_hz: f32; impact_force_normalized: f32; }
+
+# ── raasta (navigation) ──
+
+# Fills the three values at out with the unnormalized direction from the position to the target, target − position
+# component by component; position, target and out each point at three consecutive values. out may be either argument:
+# each component is read before it is written. Returns 0. Rust: `target_to_direction`.
+fn jnt_target_to_direction(position, target, out): i64 {
+    var i = 0;
+    while (i < 3) {
+        var t: f32 = _jnt_at(target, i);
+        var p: f32 = _jnt_at(position, i);
+        var d: f32 = t - p;
+        _jnt_put(out, i, d);
+        i = i + 1;
+    }
+    return 0;
+}
+
+# The radius within which a group has arrived: the spread times √(group size), or 0 for an empty group. The size, a
+# u32 in 1.2.0, saturates into u32's range (ADR 002 row 7) and converts once (`as f32`). Returns the bits. Rust:
+# `group_spread_to_arrival_radius`.
+#must_use
+fn jnt_group_spread_to_arrival_radius(spread_m: f32, group_size): i64 {  # f32
+    var n = _jnt_sat_u32(group_size);
+    if (n == 0) { return f32_from(0.0); }
+    var nf: f32 = _jnt_of_int(n);
+    var root: f32 = _jnt_sqrt(nf);
+    var r: f32 = spread_m * root;
+    return r;
+}
+
+# ── vanaspati (botany) ──
+
+# The concealment a canopy gives prey and predator alike: its density clamped to [0, 1] by Rust's clamp (a NaN
+# passes), times 0.8 (at most 80%). Returns the bits. Rust: `canopy_to_concealment`.
+#must_use
+fn jnt_canopy_to_concealment(canopy_density: f32): i64 {  # f32
+    var c: f32 = _jnt_clamp(canopy_density, f32_from(0.0), f32_from(1.0));
+    var r: f32 = c * f32_from(0.8);
+    return r;
+}
+
+# A food source's foraging pull: its availability clamped to [0, 1] (a NaN passes), squared, so marginal food pulls
+# less. Returns the bits. Rust: `food_to_foraging_weight`.
+#must_use
+fn jnt_food_to_foraging_weight(food_availability: f32): i64 {  # f32
+    var f: f32 = _jnt_clamp(food_availability, f32_from(0.0), f32_from(1.0));
+    var r: f32 = f * f;
+    return r;
+}
+
+# ── badal (weather) ──
+
+# The activity scale at a temperature in °C: 0 outside −10 to 50 °C (a NaN included), else the bell curve
+# exp(−(t − 22)² / (2·15·15)), 1 at 22 °C. Returns the bits. Rust: `temperature_to_activity_scale`.
+#must_use
+fn jnt_temperature_to_activity_scale(temperature_celsius: f32): i64 {  # f32
+    var lo: f32 = f32_from(-10.0);
+    var hi: f32 = f32_from(50.0);
+    var inside = 0;
+    if (temperature_celsius >= lo && temperature_celsius <= hi) { inside = 1; }
+    if (inside == 0) { return f32_from(0.0); }
+    var optimal: f32 = f32_from(22.0);
+    var sigma: f32 = f32_from(15.0);
+    var diff: f32 = temperature_celsius - optimal;
+    var sq: f32 = diff * diff;
+    var neg: f32 = -sq;
+    var two_sigma: f32 = f32_from(2.0) * sigma;
+    var den: f32 = two_sigma * sigma;
+    var q: f32 = neg / den;
+    var r: f32 = _jnt_cr_expf(q);
+    return r;
+}
+
+# Shelter-seeking urgency under rain of the given rate in mm/h: 0 for a rate ≤ 0, else rate/25 clamped to [0, 1]
+# (25 mm/h is the most urgent; a NaN passes). Returns the bits. Rust: `precipitation_to_shelter_urgency`.
+#must_use
+fn jnt_precipitation_to_shelter_urgency(rate_mm_hr: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    if (rate_mm_hr <= zero) { return zero; }
+    var u: f32 = rate_mm_hr / f32_from(25.0);
+    var r: f32 = _jnt_clamp(u, zero, f32_from(1.0));
+    return r;
+}
+
+# ── garjan (sound synthesis) ──
+
+# Fills *out with the footstep parameters of a creature moving at speed_ms (m/s) with body size body_size_m (m): the
+# step rate speed/stride, the stride twice the body size (0 when the stride is not positive: a NaN size), and the
+# impact body/2 clamped to [0, 1] (a 2 m body saturates; a NaN passes); both 0 for a size ≤ 0. Returns 0. Rust:
+# `locomotion_to_footstep_params`.
+fn jnt_locomotion_to_footstep_params(speed_ms: f32, body_size_m: f32, out: *JntFootstepParams): i64 {
+    var zero: f32 = f32_from(0.0);
+    if (body_size_m <= zero) {
+        out.step_rate_hz = zero;
+        out.impact_force_normalized = zero;
+        return 0;
+    }
+    var stride: f32 = body_size_m * f32_from(2.0);
+    var rate: f32 = zero;
+    if (stride > zero) { rate = speed_ms / stride; }
+    var half: f32 = body_size_m / f32_from(2.0);
+    var impact: f32 = _jnt_clamp(half, zero, f32_from(1.0));
+    out.step_rate_hz = rate;
+    out.impact_force_normalized = impact;
+    return 0;
+}
+
+# An alarm call's synthesis intensity at a threat level: the level clamped to [0, 1] (a NaN passes), squared, so small
+# threats are barely audible. Returns the bits. Rust: `threat_to_alarm_intensity`.
+#must_use
+fn jnt_threat_to_alarm_intensity(threat_level: f32): i64 {  # f32
+    var t: f32 = _jnt_clamp(threat_level, f32_from(0.0), f32_from(1.0));
+    var r: f32 = t * t;
+    return r;
+}

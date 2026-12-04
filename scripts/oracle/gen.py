@@ -5379,6 +5379,140 @@ def migration_rows():
     return m
 
 
+# ── bridge (M5 part 3) ──
+#
+# bridge.rs's eight conversions between other AGNOS crates' plain values and jantu's: a direction, an arrival radius
+# (`sqrt`, correctly rounded, so class B), the canopy's concealment, food's pull, the temperature's bell curve (`exp`,
+# class C), the rain's shelter urgency, the footstep parameters (a pair) and the alarm's intensity.
+
+
+class BridgeModel:
+    """bridge.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def direction(self, pos, tgt):
+        return [self.R(tgt[i] - pos[i]) for i in range(3)]
+
+    def radius(self, spread, size):
+        R = self.R
+        n = sat_u32(size)
+        if n == 0:
+            return 0.0
+        return R(spread * R(math.sqrt(R(float(n)))))
+
+    def concealment(self, c):
+        return self.R(rclamp(c, 0.0, 1.0) * self.L("0.8"))
+
+    def foraging_weight(self, food):
+        f = rclamp(food, 0.0, 1.0)
+        return self.R(f * f)
+
+    def activity_scale(self, temp):
+        R, L = self.R, self.L
+        if not (L("-10.0") <= temp <= L("50.0")):
+            return 0.0
+        diff = R(temp - L("22.0"))
+        sigma = L("15.0")
+        return self.t.exp(R(-R(diff * diff) / R(R(L("2.0") * sigma) * sigma)))
+
+    def shelter_urgency(self, rate):
+        if rate <= 0.0:
+            return 0.0
+        return rclamp(self.R(rate / self.L("25.0")), 0.0, 1.0)
+
+    def footstep(self, speed, body):
+        R, L = self.R, self.L
+        if body <= 0.0:
+            return 0.0, 0.0
+        stride = R(body * L("2.0"))
+        rate = R(speed / stride) if stride > 0.0 else 0.0
+        return rate, rclamp(R(body / L("2.0")), 0.0, 1.0)
+
+    def alarm_intensity(self, threat):
+        t = rclamp(threat, 0.0, 1.0)
+        return self.R(t * t)
+
+
+def bridge_rows():
+    """bridge.rs (M5 part 3), the f32 tier: every conversion over its inputs' edges (NaN, ±inf, ±0, the smallest
+    subnormal, the largest finite value, each cut-off and the binary32 values beside it), a sweep through its working
+    range and draws; target_to_direction's three components each over the edge pairs; the arrival radius's group size
+    an `i:` token, saturated into u32's range; temperature_to_activity_scale (C, exp) through −12 to 52 °C by eighths;
+    the footstep pair as two outputs."""
+    m = g.Module("bridge")
+    rng = Rng(0x62726467)  # "brdg"
+    bm = BridgeModel(T32)
+    tok, R, L = T32.tok, bm.R, bm.L
+    up, down = T32.next_up, T32.next_down
+
+    edges = [NAN, -INF, -F32_MAX, R(-1.0), -0.0, 0.0, F32_SUB, R(0.5), R(1.0), R(3.0), F32_MAX, INF]
+    for a in edges:
+        for b in edges:
+            pos, tgt = [a, b, a], [b, a, a]
+            m.row("bridge::target_to_direction", "B", [tok(x) for x in pos + tgt],
+                  [tok(x) for x in bm.direction(pos, tgt)])
+    draws = [[R(rng.uniform(-100.0, 100.0)) for _ in range(6)] for _ in range(200)]
+    for v in draws + [[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]]:
+        m.row("bridge::target_to_direction", "B", [tok(x) for x in v], [tok(x) for x in bm.direction(v[:3], v[3:])])
+
+    def radius_row(spread, size):
+        m.row("bridge::group_spread_to_arrival_radius", "B", [tok(spread), g.i(size)], [tok(bm.radius(spread, size))])
+
+    spreads = [NAN, -INF, R(-1.0), -0.0, 0.0, F32_SUB, R(0.5), R(1.0), R(2.0), R(10.0), R(1e30), F32_MAX, INF]
+    sizes = [-1, 0, 1, 2, 3, 4, 9, 100, (1 << 24) - 1, (1 << 24) + 1, U32_MAX, U32_MAX + 1, 1 << 40]
+    for spread in spreads:
+        for size in sizes:
+            radius_row(spread, size)
+    for size in range(65):
+        radius_row(R(1.5), size)
+    for _ in range(200):
+        radius_row(R(rng.uniform(0.0, 50.0)), rng.int(0, 10000))
+    radius_row(R(2.0), 4)
+    radius_row(R(1.0), 0)
+
+    unit_edges = [NAN, -INF, -F32_MAX, R(-1.0), -0.0, 0.0, F32_SUB, R(0.1), R(0.2), R(0.5), R(0.8), down(R(1.0)),
+                  R(1.0), up(R(1.0)), R(2.0), F32_MAX, INF]
+    sweep = [R(k / 256.0) for k in range(257)]
+    for fn, f in (("canopy_to_concealment", bm.concealment), ("food_to_foraging_weight", bm.foraging_weight),
+                  ("threat_to_alarm_intensity", bm.alarm_intensity)):
+        for x in unit_edges + sweep + [R(rng.unit()) for _ in range(100)]:
+            m.row(f"bridge::{fn}", "B", [tok(x)], [tok(f(x))])
+
+    rain = [NAN, -INF, R(-1.0), -0.0, 0.0, F32_SUB, R(0.1), R(7.5), down(R(25.0)), R(25.0), up(R(25.0)), R(26.0),
+            R(100.0), F32_MAX, INF]
+    for x in rain + [R(k / 8.0) for k in range(241)] + [R(rng.uniform(0.0, 40.0)) for _ in range(100)]:
+        m.row("bridge::precipitation_to_shelter_urgency", "B", [tok(x)], [tok(bm.shelter_urgency(x))])
+
+    lo, hi, mid = L("-10.0"), L("50.0"), L("22.0")
+    temps = [NAN, -INF, -F32_MAX, -0.0, 0.0, F32_SUB, -F32_SUB, lo, down(lo), up(lo), hi, down(hi), up(hi), mid,
+             down(mid), up(mid), L("-10.1"), L("50.1"), L("18.0"), F32_MAX, INF]
+    for x in temps + [R(k / 8.0) for k in range(-96, 417)] + [R(rng.uniform(-15.0, 55.0)) for _ in range(300)]:
+        m.row("bridge::temperature_to_activity_scale", "C", [tok(x)], [tok(bm.activity_scale(x))])
+
+    def footstep_row(speed, body):
+        rate, impact = bm.footstep(speed, body)
+        m.row("bridge::locomotion_to_footstep_params", "B", [tok(speed), tok(body)], [tok(rate), tok(impact)])
+
+    speeds = [NAN, -INF, R(-1.0), -0.0, 0.0, F32_SUB, R(0.5), R(2.0), R(3.0), R(100.0), F32_MAX, INF]
+    bodies = [NAN, -INF, R(-1.0), -0.0, 0.0, F32_SUB, R(1e-30), R(0.1), R(1.0), R(1.2), R(2.0), up(R(2.0)), R(3.0),
+              R(1e30), F32_MAX, INF]
+    for speed in speeds:
+        for body in bodies:
+            footstep_row(speed, body)
+    for _ in range(200):
+        footstep_row(R(rng.uniform(0.0, 20.0)), R(rng.uniform(0.0, 4.0)))
+    for speed, body in ((2.0, 1.0), (2.0, 0.0), (3.0, 1.2)):
+        footstep_row(R(speed), R(body))
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -6020,7 +6154,7 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("gametheory", gametheory_rows), ("coevolution", coevolution_rows),
            ("mating", mating_rows), ("genetics", genetics_rows),
            ("lifecycle", lifecycle_rows), ("circadian", circadian_rows),
-           ("migration", migration_rows), ("bhava", bhava_rows)]
+           ("migration", migration_rows), ("bridge", bridge_rows), ("bhava", bhava_rows)]
 
 
 def outputs():
