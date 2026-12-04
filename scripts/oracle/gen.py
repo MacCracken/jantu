@@ -5217,6 +5217,168 @@ def circadian_rows():
     return m
 
 
+# ── migration (M5 part 2) ──
+#
+# migration.rs read as text: migratory_urge clamps food and temperature (Rust's clamp, a NaN passing), then by
+# strategy: Sedentary 0; Obligate pulse·0.8 + 0.2; Facultative (1 − food)·0.6 + (1 − temperature)·0.4, clamped; Partial
+# pulse·0.4 + ((1 − food)·0.3 + (1 − temperature)·0.3), clamped; Nomadic 1 − food, clamped; the pulse |sin(TAU·day /
+# 365)|, sin correctly rounded (MPFR), TAU Rust's constant of the tier; a strategy that is no variant gives NaN (the
+# port's rule for a match with no `_` arm). migration_energy_cost is 0 for a NaN or non-positive mass, else
+# powf(mass, −0.3)·(0.4 if flying else 1)·(1 + headwind·0.5), the headwind clamped. season_from_day maps day % 365 to
+# Winter (0–79), Spring (80–171), Summer (172–263), Autumn (264–354) and Winter. The day, a u16 in 1.2.0, is an i64
+# saturated into u16's range (ADR 002 row 7). No D11 change.
+
+MIGRATION_STRATEGIES = ["Obligate", "Facultative", "Partial", "Sedentary", "Nomadic"]
+SEASONS = ["Spring", "Summer", "Autumn", "Winter"]
+MIGRATION_PHASES = ["Resident", "PreMigration", "EnRoute", "Overwintering", "Returning"]
+NAVIGATION_METHODS = ["SolarCompass", "StellarCompass", "Magnetoreception", "Landmarks", "SocialLearning"]
+U16_MAX = 65535
+
+
+def sat_u16(n):
+    """A u16 held in an i64 (ADR 002 row 7): a value outside the range saturates into it."""
+    return min(max(n, 0), U16_MAX)
+
+
+class MigrationModel:
+    """migration.rs at one precision tier."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+
+    def L(self, text):
+        return rs.decimal_to(text, self.w)
+
+    def pulse(self, day):
+        R = self.R
+        phase = R(R(R(2.0 * math.pi) * R(float(day))) / self.L("365.0"))
+        return abs(self.t.sin(phase))
+
+    def urge(self, day, food, temp, k):
+        R, L = self.R, self.L
+        day = sat_u16(day)
+        food, temp = rclamp(food, 0.0, 1.0), rclamp(temp, 0.0, 1.0)
+        if k == 3:
+            return 0.0
+        if k == 0:
+            return R(R(self.pulse(day) * L("0.8")) + L("0.2"))
+        if k == 1:
+            fs, cs = R(L("1.0") - food), R(L("1.0") - temp)
+            return rclamp(R(R(fs * L("0.6")) + R(cs * L("0.4"))), 0.0, 1.0)
+        if k == 2:
+            seasonal = R(self.pulse(day) * L("0.4"))
+            cond = R(R(R(L("1.0") - food) * L("0.3")) + R(R(L("1.0") - temp) * L("0.3")))
+            return rclamp(R(seasonal + cond), 0.0, 1.0)
+        if k == 4:
+            return rclamp(R(L("1.0") - food), 0.0, 1.0)
+        return NAN
+
+    def cost(self, mass, flight, headwind):
+        R, L = self.R, self.L
+        if mass != mass or mass <= 0.0:
+            return 0.0
+        hw = rclamp(headwind, 0.0, 1.0)
+        base = self.t.pow(mass, L("-0.3"))
+        loc = L("0.4") if flight else L("1.0")
+        return R(R(base * loc) * R(L("1.0") + R(hw * L("0.5"))))
+
+    def season(self, day):
+        d = sat_u16(day) % 365
+        if d <= 79:
+            return 3
+        if d <= 171:
+            return 0
+        if d <= 263:
+            return 1
+        if d <= 354:
+            return 2
+        return 3
+
+
+def migration_rows():
+    """migration.rs (M5 part 2), the f32 tier: migratory_urge (C, sin) for every strategy over the whole year, days past
+    it and outside u16's range (saturated), food and temperature at their edges (NaN, ±inf, ±0, past [0, 1]) and draws;
+    migration_energy_cost (C, powf) over masses, flight and headwinds at their edges; season_from_day (A) over every day
+    and past the year; the serde codecs and Debug of MigrationStrategy, Season, MigrationPhase and NavigationMethod
+    (A)."""
+    m = g.Module("migration")
+    rng = Rng(0x6D696772)  # "migr"
+    mm = MigrationModel(T32)
+    tok, R, L = T32.tok, mm.R, mm.L
+    enums = {"MigrationStrategy": MIGRATION_STRATEGIES, "Season": SEASONS, "MigrationPhase": MIGRATION_PHASES,
+             "NavigationMethod": NAVIGATION_METHODS}
+    for name, want in enums.items():
+        if enum_variants("migration", name) != want:
+            raise SystemExit(f"gen: migration's {name} changed")
+
+    def urge_row(day, food, temp, k):
+        m.row("migration::migratory_urge", "C", [g.i(day), tok(food), tok(temp), g.e("MigrationStrategy",
+              MIGRATION_STRATEGIES[k])], [tok(mm.urge(day, food, temp, k))])
+
+    half = R(0.5)
+    for k in (0, 2):
+        for day in range(366):
+            urge_row(day, half, half, k)
+    for day in range(0, 366, 7):
+        for k in (1, 3, 4):
+            urge_row(day, half, half, k)
+    edays = [-1, 0, 91, 182, 274, 364, 365, 366, 730, 1000, U16_MAX, U16_MAX + 1, 1 << 40]
+    for day in edays:
+        for k in range(5):
+            urge_row(day, R(1.0), R(1.0), k)
+            urge_row(day, R(0.1), R(0.2), k)
+    unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.2, 0.5, 0.8, 0.9, 1.0, 2.0, INF)]
+    for i, food in enumerate(unit):
+        for j, temp in enumerate(unit):
+            for k in (1, 2, 4):
+                urge_row(edays[(i + j + k) % len(edays)], food, temp, k)
+    for _ in range(300):
+        urge_row(rng.int(0, 400), R(rng.unit()), R(rng.unit()), rng.int(0, 4))
+    for day, food, temp, k in ((180, "0.9", "0.8", 1), (180, "0.1", "0.2", 1), (0, "0.9", "0.5", 4), (0, "0.1", "0.5", 4),
+                               (270, "0.5", "0.3", 0)):
+        urge_row(day, L(food), L(temp), k)
+
+    def cost_row(mass, flight, hw):
+        m.row("migration::migration_energy_cost", "C", [tok(mass), g.i(flight), tok(hw)], [tok(mm.cost(mass, flight, hw))])
+
+    masses = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-30, 0.02, 0.5, 1.0, 5.0, 70.0, 5000.0, 1e30, 3e38, INF)]
+    hws = [R(x) for x in (NAN, -1.0, -0.0, 0.0, 0.3, 0.8, 1.0, 2.0, INF)]
+    for i, mass in enumerate(masses):
+        for j, hw in enumerate(hws):
+            cost_row(mass, (i + j) % 2, hw)
+        cost_row(mass, 7, R(0.3))
+    for k in range(-40, 61):
+        for flight in (0, 1):
+            cost_row(R(2.0 ** (k / 2.0)), flight, R(0.3))
+    for _ in range(200):
+        cost_row(R(10.0 ** rng.uniform(-3.0, 4.0)), rng.int(0, 1), R(rng.unit()))
+    for mass, flight, hw in ((1.0, 1, 0.0), (1.0, 0, 0.0), (1.0, 1, 0.8), (0.0, 1, 0.0), (5.0, 1, 0.3)):
+        cost_row(R(mass), flight, R(hw))
+    cost_row(NAN, 1, R(0.0))
+
+    for day in list(range(366)) + [-1, 366, 444, 729, 730, U16_MAX, U16_MAX + 1, 1 << 40]:
+        m.row("migration::season_from_day", "A", [g.i(day)], [g.e("Season", SEASONS[mm.season(day)])])
+
+    # serde and Debug.
+    for name, values in enums.items():
+        for n in values:
+            m.row(f"migration::{name}::to_json", "A", [g.e(name, n)], [g.s(f'"{n}"')])
+            m.row(f"migration::{name}::debug", "A", [g.e(name, n)], [g.s(n)])
+        docs = [f'"{n}"'.encode() for n in values] + [f'{{"{n}":null}}'.encode() for n in values]
+        docs += [f'"{values[0].lower()}"'.encode(), b"0", f'{{"{values[1]}":0}}'.encode(), b"null",
+                 f'["{values[2]}"]'.encode(), f' "{values[-1]}" '.encode(), b'"Unknown"', b'""']
+        for doc in docs:
+            try:
+                k = serde_unit(json_value(doc), values)
+            except JsonRefused:
+                k = None
+            m.row(f"migration::{name}::from_json", "A", [g.sb(doc)],
+                  [g.err("Deserialize") if k is None else g.e(name, values[k])])
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -5857,7 +6019,8 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("foraging", foraging_rows), ("landscape", landscape_rows),
            ("gametheory", gametheory_rows), ("coevolution", coevolution_rows),
            ("mating", mating_rows), ("genetics", genetics_rows),
-           ("lifecycle", lifecycle_rows), ("circadian", circadian_rows), ("bhava", bhava_rows)]
+           ("lifecycle", lifecycle_rows), ("circadian", circadian_rows),
+           ("migration", migration_rows), ("bhava", bhava_rows)]
 
 
 def outputs():

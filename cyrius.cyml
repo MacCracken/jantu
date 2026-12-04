@@ -89,4 +89,6 @@ modules = [
     "src/circadian_data.cyr",
     "src/circadian_shared.cyr",
     "src/circadian.cyr",
+    "src/migration_shared.cyr",
+    "src/migration.cyr",
 ]

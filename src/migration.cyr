@@ -1,0 +1,91 @@
+# migration.cyr — seasonal migration: the migratory urge by strategy and season, and the energetic cost of moving
+# (Rust 1.2.0's `migration.rs`), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/migration.cyr; the four
+# enums and season_from_day are shared (src/migration_shared.cyr).
+#
+# Each function is transcribed in migration.rs's operation order: the seasonal pulse's sine and the cost's power are
+# correctly rounded, and TAU is Rust's constant of the tier, the nearest 2π. The day of the year, a u16 in 1.2.0, is an
+# i64 saturated into u16's range (ADR 002 row 7). One reordering, of pure steps only: the urge clamps the food and the
+# temperature after the sedentary and obligate arms, which never read them, so those arms skip two calls (the obligate
+# bench, 83 → 72 ns) and every answer keeps its bits. No change from 1.2.0. The model is scripts/oracle/gen.py's, and
+# tests/golden/migration.tsv pins it.
+
+# The photoperiod pulse in [0, 1], |sin(TAU·day/365)|: two peaks a year, at the spring (day ~91) and autumn (~274)
+# passages, and zero at the solstices. day is already saturated. Returns the bits. Rust: `seasonal_pulse`.
+#must_use
+fn _jnt_seasonal_pulse(day): i64 {  # f32
+    var tau: f32 = f32_from(6.283185307179586);
+    var df: f32 = _jnt_of_int(day);
+    var turns: f32 = tau * df;
+    var phase: f32 = turns / f32_from(365.0);
+    var sn: f32 = _jnt_cr_sinf(phase);
+    var r: f32 = _jnt_abs(sn);
+    return r;
+}
+
+# The urge to migrate, 0 to 1, on a day of the year for a strategy (a JNT_MIGRATION_STRATEGY_* value), the food
+# availability and the relative temperature each clamped to [0, 1] by Rust's clamp (a NaN passing): sedentary 0;
+# obligate the pulse·0.8 + 0.2 (never quite 0); facultative (1 − food)·0.6 + (1 − temperature)·0.4, clamped; partial
+# the pulse·0.4 + (1 − food)·0.3 + (1 − temperature)·0.3, clamped; nomadic 1 − food, clamped; NaN for a strategy that
+# is no variant. Returns the bits. Rust: `migratory_urge`.
+#must_use
+fn jnt_migratory_urge(day_of_year, food_availability: f32, temperature: f32, strategy): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (strategy == JNT_MIGRATION_STRATEGY_SEDENTARY) { return zero; }
+    var day = _jnt_sat_u16(day_of_year);
+    if (strategy == JNT_MIGRATION_STRATEGY_OBLIGATE) {
+        var p: f32 = _jnt_seasonal_pulse(day);
+        var p8: f32 = p * f32_from(0.8);
+        var r: f32 = p8 + f32_from(0.2);
+        return r;
+    }
+    var food: f32 = _jnt_clamp(food_availability, zero, one);
+    var temp: f32 = _jnt_clamp(temperature, zero, one);
+    if (strategy == JNT_MIGRATION_STRATEGY_FACULTATIVE) {
+        var food_stress: f32 = one - food;
+        var cold_stress: f32 = one - temp;
+        var fs: f32 = food_stress * f32_from(0.6);
+        var cs: f32 = cold_stress * f32_from(0.4);
+        var sum: f32 = fs + cs;
+        var rf: f32 = _jnt_clamp(sum, zero, one);
+        return rf;
+    }
+    if (strategy == JNT_MIGRATION_STRATEGY_PARTIAL) {
+        var pp: f32 = _jnt_seasonal_pulse(day);
+        var seasonal: f32 = pp * f32_from(0.4);
+        var lack: f32 = one - food;
+        var cold: f32 = one - temp;
+        var l3: f32 = lack * f32_from(0.3);
+        var c3: f32 = cold * f32_from(0.3);
+        var condition: f32 = l3 + c3;
+        var both: f32 = seasonal + condition;
+        var rp: f32 = _jnt_clamp(both, zero, one);
+        return rp;
+    }
+    if (strategy == JNT_MIGRATION_STRATEGY_NOMADIC) {
+        var scarce: f32 = one - food;
+        var rn: f32 = _jnt_clamp(scarce, zero, one);
+        return rn;
+    }
+    var nan: f32 = zero / zero;
+    return nan;
+}
+
+# The energy cost of migrating per unit distance, relative to a baseline of 1: mass^−0.3 (larger animals pay less per
+# kilogram), times 0.4 for a flyer (flight_capable any nonzero value) or 1 for a walker, times 1 + headwind·0.5 (the
+# headwind clamped to [0, 1]); 0 for a NaN or non-positive mass. Returns the bits. Rust: `migration_energy_cost`.
+#must_use
+fn jnt_migration_energy_cost(body_mass_kg: f32, flight_capable, headwind: f32): i64 {  # f32
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (_jnt_is_nan(body_mass_kg) == 1 || body_mass_kg <= zero) { return zero; }
+    var hw: f32 = _jnt_clamp(headwind, zero, one);
+    var base: f32 = _jnt_cr_powf(body_mass_kg, f32_from(-0.3));
+    var locomotion: f32 = one;
+    if (flight_capable != 0) { locomotion = f32_from(0.4); }
+    var bl: f32 = base * locomotion;
+    var hh: f32 = hw * f32_from(0.5);
+    var drag: f32 = one + hh;
+    var r: f32 = bl * drag;
+    return r;
+}

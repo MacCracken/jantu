@@ -1,0 +1,153 @@
+# migration_shared.cyr — migration.rs's precision-free part, shared by both tiers (ADR 005, as built):
+# MigrationStrategy, Season, MigrationPhase and NavigationMethod, with their JSON codecs and Debug, and
+# season_from_day, which takes an integer and returns a Season. src/migration.cyr (the f32 tier) and its generated f64
+# twin both use them; scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]` defines them
+# once.
+
+# How a species migrates. Rust: `MigrationStrategy`. Append-only: the Cyrius form of #[non_exhaustive].
+enum JntMigrationStrategy {
+    JNT_MIGRATION_STRATEGY_OBLIGATE = 0;
+    JNT_MIGRATION_STRATEGY_FACULTATIVE = 1;
+    JNT_MIGRATION_STRATEGY_PARTIAL = 2;
+    JNT_MIGRATION_STRATEGY_SEDENTARY = 3;
+    JNT_MIGRATION_STRATEGY_NOMADIC = 4;
+}
+
+# The number of MigrationStrategy variants: every value is in 0 .. JNT_MIGRATION_STRATEGY_COUNT - 1.
+const JNT_MIGRATION_STRATEGY_COUNT = 5;
+
+# MigrationStrategy's variants in declaration order, as serde and Debug name them.
+var _JNT_MIGRATION_STRATEGY_NAMES = "Obligate\0Facultative\0Partial\0Sedentary\0Nomadic\0";
+
+# A season of the year (Northern Hemisphere convention). Rust: `Season`. Append-only.
+enum JntSeason {
+    JNT_SEASON_SPRING = 0;
+    JNT_SEASON_SUMMER = 1;
+    JNT_SEASON_AUTUMN = 2;
+    JNT_SEASON_WINTER = 3;
+}
+
+# The number of Season variants: every value is in 0 .. JNT_SEASON_COUNT - 1.
+const JNT_SEASON_COUNT = 4;
+
+# Season's variants in declaration order, as serde and Debug name them.
+var _JNT_SEASON_NAMES = "Spring\0Summer\0Autumn\0Winter\0";
+
+# A migration cycle's phase. Rust: `MigrationPhase`. Append-only.
+enum JntMigrationPhase {
+    JNT_MIGRATION_PHASE_RESIDENT = 0;
+    JNT_MIGRATION_PHASE_PRE_MIGRATION = 1;
+    JNT_MIGRATION_PHASE_EN_ROUTE = 2;
+    JNT_MIGRATION_PHASE_OVERWINTERING = 3;
+    JNT_MIGRATION_PHASE_RETURNING = 4;
+}
+
+# The number of MigrationPhase variants: every value is in 0 .. JNT_MIGRATION_PHASE_COUNT - 1.
+const JNT_MIGRATION_PHASE_COUNT = 5;
+
+# MigrationPhase's variants in declaration order, as serde and Debug name them.
+var _JNT_MIGRATION_PHASE_NAMES = "Resident\0PreMigration\0EnRoute\0Overwintering\0Returning\0";
+
+# How a migrant navigates. Rust: `NavigationMethod`. Append-only.
+enum JntNavigationMethod {
+    JNT_NAVIGATION_METHOD_SOLAR_COMPASS = 0;
+    JNT_NAVIGATION_METHOD_STELLAR_COMPASS = 1;
+    JNT_NAVIGATION_METHOD_MAGNETORECEPTION = 2;
+    JNT_NAVIGATION_METHOD_LANDMARKS = 3;
+    JNT_NAVIGATION_METHOD_SOCIAL_LEARNING = 4;
+}
+
+# The number of NavigationMethod variants: every value is in 0 .. JNT_NAVIGATION_METHOD_COUNT - 1.
+const JNT_NAVIGATION_METHOD_COUNT = 5;
+
+# NavigationMethod's variants in declaration order, as serde and Debug name them.
+var _JNT_NAVIGATION_METHOD_NAMES = "SolarCompass\0StellarCompass\0Magnetoreception\0Landmarks\0SocialLearning\0";
+
+# The season of a day of the year: day % 365 in 0–79 Winter, 80–171 Spring, 172–263 Summer, 264–354 Autumn, 355–364
+# Winter. The day, a u16 in 1.2.0, saturates into u16's range (ADR 002 row 7). Returns a JNT_SEASON_* value. Rust:
+# `season_from_day`.
+#must_use
+fn jnt_season_from_day(day_of_year): i64 {
+    var d = _jnt_sat_u16(day_of_year) % 365;
+    if (d <= 79) { return JNT_SEASON_WINTER; }
+    if (d <= 171) { return JNT_SEASON_SPRING; }
+    if (d <= 263) { return JNT_SEASON_SUMMER; }
+    if (d <= 354) { return JNT_SEASON_AUTUMN; }
+    return JNT_SEASON_WINTER;
+}
+
+# Appends the strategy k as serde_json writes it: its name in quotes (`"Obligate"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&s)`.
+fn jnt_migration_strategy_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_MIGRATION_STRATEGY_NAMES, JNT_MIGRATION_STRATEGY_COUNT, k);
+}
+
+# Reads a MigrationStrategy document, the n bytes at text (`"Partial"`, or serde's map form `{"Partial":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<MigrationStrategy>(text)`.
+fn jnt_migration_strategy_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_MIGRATION_STRATEGY_NAMES, JNT_MIGRATION_STRATEGY_COUNT);
+}
+
+# Appends the strategy k as Rust's derived Debug writes it: its name (`Obligate`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_migration_strategy_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_MIGRATION_STRATEGY_NAMES, JNT_MIGRATION_STRATEGY_COUNT, k);
+}
+
+# Appends the season k as serde_json writes it: its name in quotes (`"Autumn"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&s)`.
+fn jnt_season_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_SEASON_NAMES, JNT_SEASON_COUNT, k);
+}
+
+# Reads a Season document, the n bytes at text (`"Winter"`, or serde's map form `{"Winter":null}`): Ok(the variant);
+# Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had. Rust:
+# `serde_json::from_slice::<Season>(text)`.
+fn jnt_season_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_SEASON_NAMES, JNT_SEASON_COUNT);
+}
+
+# Appends the season k as Rust's derived Debug writes it: its name (`Autumn`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_season_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_SEASON_NAMES, JNT_SEASON_COUNT, k);
+}
+
+# Appends the phase k as serde_json writes it: its name in quotes (`"EnRoute"`). Returns its length; -1, writing
+# nothing, for a value that is no variant. Rust: `serde_json::to_string(&p)`.
+fn jnt_migration_phase_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_MIGRATION_PHASE_NAMES, JNT_MIGRATION_PHASE_COUNT, k);
+}
+
+# Reads a MigrationPhase document, the n bytes at text (`"Returning"`, or serde's map form `{"Returning":null}`): Ok(the
+# variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be had.
+# Rust: `serde_json::from_slice::<MigrationPhase>(text)`.
+fn jnt_migration_phase_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_MIGRATION_PHASE_NAMES, JNT_MIGRATION_PHASE_COUNT);
+}
+
+# Appends the phase k as Rust's derived Debug writes it: its name (`EnRoute`, in both forms). Returns its length; -1,
+# writing nothing, for a value that is no variant.
+fn jnt_migration_phase_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_MIGRATION_PHASE_NAMES, JNT_MIGRATION_PHASE_COUNT, k);
+}
+
+# Appends the method k as serde_json writes it: its name in quotes (`"Magnetoreception"`). Returns its length; -1,
+# writing nothing, for a value that is no variant. Rust: `serde_json::to_string(&m)`.
+fn jnt_navigation_method_to_json(sb, k): i64 {
+    return _jnt_jw_variant(sb, _JNT_NAVIGATION_METHOD_NAMES, JNT_NAVIGATION_METHOD_COUNT, k);
+}
+
+# Reads a NavigationMethod document, the n bytes at text (`"Landmarks"`, or serde's map form `{"Landmarks":null}`):
+# Ok(the variant); Err(JNT_ERR_DESERIALIZE) for any other document, Err(JNT_ERR_OUT_OF_MEMORY) when its tree can't be
+# had. Rust: `serde_json::from_slice::<NavigationMethod>(text)`.
+fn jnt_navigation_method_from_json(text, n): Result {
+    return _jnt_variant_from_json(text, n, _JNT_NAVIGATION_METHOD_NAMES, JNT_NAVIGATION_METHOD_COUNT);
+}
+
+# Appends the method k as Rust's derived Debug writes it: its name (`Landmarks`, in both forms). Returns its length;
+# -1, writing nothing, for a value that is no variant.
+fn jnt_navigation_method_debug(sb, k): i64 {
+    return _jnt_dbg_variant(sb, _JNT_NAVIGATION_METHOD_NAMES, JNT_NAVIGATION_METHOD_COUNT, k);
+}

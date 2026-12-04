@@ -86,6 +86,9 @@
 # - `circadian` rows (M5 part 1): src/circadian.cyr, the f32 tier: CircadianClock's constructor, activity_level and
 #   drive_modifier (class C, on raw clocks; the rest drive an `i:` token), zeitgeber_correction, and the codecs and
 #   Debug of ActivityPattern and CircadianClock;
+# - `migration` rows (M5 part 2): src/migration.cyr, the f32 tier: migratory_urge and migration_energy_cost (class C;
+#   the day and the flight flag `i:` tokens, the day saturated into u16's range), season_from_day, and the codecs and
+#   Debug of MigrationStrategy, Season, MigrationPhase and NavigationMethod;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -149,6 +152,8 @@ include "src/lifecycle.cyr"
 include "src/circadian_data.cyr"
 include "src/circadian_shared.cyr"
 include "src/circadian.cyr"
+include "src/migration_shared.cyr"
+include "src/migration.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -2824,6 +2829,46 @@ fn _par_circadian(fp, fl): i64 {
     return 0;
 }
 
+# ── migration rows ──────────────────────────────────────────────────────────────────
+
+# One `migration` row (src/migration.cyr and src/migration_shared.cyr).
+fn _par_migration(fp, fl): i64 {
+    if (_par_eq(fp, fl, "migration::migratory_urge") == 1) {
+        var st = _par_variant_in(3, _JNT_MIGRATION_STRATEGY_NAMES, JNT_MIGRATION_STRATEGY_COUNT);
+        if (st < 0) { return 0 - 1; }
+        var food: f32 = _par_in(1);
+        var temp: f32 = _par_in(2);
+        _par_got_g(jnt_migratory_urge(_par_in(0), food, temp, st));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "migration::migration_energy_cost") == 1) {
+        var mass: f32 = _par_in(0);
+        var hw: f32 = _par_in(2);
+        _par_got_g(jnt_migration_energy_cost(mass, _par_in(1), hw));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "migration::season_from_day") == 1) {
+        var sn = _jnt_name_at(_JNT_SEASON_NAMES, JNT_SEASON_COUNT, jnt_season_from_day(_par_in(0)));
+        if (sn == 0) { return 0 - 1; }
+        _par_got_e(_par_variant_tok_of("Season.", sn));
+        return 1;
+    }
+    var r = _par_unit_enum(fp, fl, "migration::MigrationStrategy::", "MigrationStrategy.",
+      _JNT_MIGRATION_STRATEGY_NAMES, JNT_MIGRATION_STRATEGY_COUNT, &jnt_migration_strategy_to_json,
+      &jnt_migration_strategy_debug, &jnt_migration_strategy_from_json);
+    if (r != 0) { return r; }
+    r = _par_unit_enum(fp, fl, "migration::Season::", "Season.", _JNT_SEASON_NAMES, JNT_SEASON_COUNT,
+      &jnt_season_to_json, &jnt_season_debug, &jnt_season_from_json);
+    if (r != 0) { return r; }
+    r = _par_unit_enum(fp, fl, "migration::MigrationPhase::", "MigrationPhase.", _JNT_MIGRATION_PHASE_NAMES,
+      JNT_MIGRATION_PHASE_COUNT, &jnt_migration_phase_to_json, &jnt_migration_phase_debug,
+      &jnt_migration_phase_from_json);
+    if (r != 0) { return r; }
+    return _par_unit_enum(fp, fl, "migration::NavigationMethod::", "NavigationMethod.", _JNT_NAVIGATION_METHOD_NAMES,
+      JNT_NAVIGATION_METHOD_COUNT, &jnt_navigation_method_to_json, &jnt_navigation_method_debug,
+      &jnt_navigation_method_from_json);
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -3112,6 +3157,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "genetics") == 1) { return _par_genetics(fp, fl); }
     if (_par_eq(mp, ml, "lifecycle") == 1) { return _par_lifecycle(fp, fl); }
     if (_par_eq(mp, ml, "circadian") == 1) { return _par_circadian(fp, fl); }
+    if (_par_eq(mp, ml, "migration") == 1) { return _par_migration(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
@@ -3210,6 +3256,8 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "circadian::CircadianClock::activity_level") == 1) { return 0; }
     if (_par_eq(fp, fl, "circadian::CircadianClock::drive_modifier") == 1) { return 0; }
     if (_par_eq(fp, fl, "bhava::flow::circadian_alertness") == 1) { return 0; }
+    if (_par_eq(fp, fl, "migration::migratory_urge") == 1) { return 0; }
+    if (_par_eq(fp, fl, "migration::migration_energy_cost") == 1) { return 0; }
     return 0 - 1;
 }
 

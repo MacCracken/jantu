@@ -7,8 +7,8 @@
 # the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
-# territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), with a
-# round trip on what they take. The soorat builders' float inputs join at M6.
+# territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), M5's
+# (migration), with a round trip on what they take. The soorat builders' float inputs join at M6.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -68,6 +68,8 @@ include "src/lifecycle.cyr"
 include "src/circadian_data.cyr"
 include "src/circadian_shared.cyr"
 include "src/circadian.cyr"
+include "src/migration_shared.cyr"
+include "src/migration.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -373,6 +375,7 @@ fn fuzz_modules(data, len) {
     fuzz_genetics(data, len);
     fuzz_lifecycle(data, len);
     fuzz_circadian(data, len);
+    fuzz_migration(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -1219,6 +1222,63 @@ fn fuzz_circadian(data, len) {
     return 0;
 }
 
+# The input as a MigrationStrategy, a Season, a MigrationPhase and a NavigationMethod; then on its first 16 bytes a
+# day (the first 8, any i64), a food and a temperature (the next two words' bits) and a strategy (byte 0 & 7, so
+# three values in eight are no variant): the urge is within [0, 1], or NaN only for no variant or a NaN condition;
+# the cost on a mass, a flag and a headwind (words 0 and 2, byte 4) is ≥ 0 and finite, or NaN only for a NaN headwind;
+# the season of the day is a variant.
+fn fuzz_migration(data, len) {
+    var tm, vm = jnt_migration_strategy_from_json(data, len);
+    if (is_err_result(tm) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vm < 0 || vm >= JNT_MIGRATION_STRATEGY_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    var ts, vs = jnt_season_from_json(data, len);
+    if (is_err_result(ts) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vs < 0 || vs >= JNT_SEASON_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    var tp, vp = jnt_migration_phase_from_json(data, len);
+    if (is_err_result(tp) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vp < 0 || vp >= JNT_MIGRATION_PHASE_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    var tn, vn = jnt_navigation_method_from_json(data, len);
+    if (is_err_result(tn) == 0) {
+        _fz_mod_read = _fz_mod_read + 1;
+        if (vn < 0 || vn >= JNT_NAVIGATION_METHOD_COUNT) { _fz_bad = _fz_bad + 1; }
+    }
+    if (len >= 16) {
+        var day = load64(data);
+        var food: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var temp: f32 = load32(data + 12) & 0xFFFFFFFF;
+        var strategy = load8(data) & 7;
+        var zero: f32 = f32_from(0.0);
+        var one: f32 = f32_from(1.0);
+        var bad = 0;
+        var u: f32 = jnt_migratory_urge(day, food, temp, strategy);
+        if (_jnt_is_nan(u) == 1) {
+            if (strategy < JNT_MIGRATION_STRATEGY_COUNT && _jnt_is_nan(food) == 0 && _jnt_is_nan(temp) == 0) {
+                bad = 1;
+            }
+        } else {
+            if (u < zero || u > one) { bad = 1; }
+        }
+        var mass: f32 = load32(data) & 0xFFFFFFFF;
+        var hw: f32 = load32(data + 8) & 0xFFFFFFFF;
+        var c: f32 = jnt_migration_energy_cost(mass, load8(data + 4) & 1, hw);
+        if (_jnt_is_nan(c) == 1) {
+            if (_jnt_is_nan(hw) == 0) { bad = 1; }
+        } else {
+            if (c < zero || _jnt_is_finite(c) == 0) { bad = 1; }
+        }
+        var s = jnt_season_from_day(day);
+        if (s < 0 || s >= JNT_SEASON_COUNT) { bad = 1; }
+        _fz_bad = _fz_bad + bad;
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -1227,7 +1287,7 @@ fn main() {
     _fz_json_out = alloc(8192);
     _fz_json_text = alloc(1100);
     _fz_json_tb = alloc(1100);
-    var nseeds = 73;
+    var nseeds = 76;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "debug");
     store64(seeds + 8, "jantu=trace");
@@ -1302,6 +1362,9 @@ fn main() {
     store64(seeds + 560, "{\"Deceased\":null}");
     store64(seeds + 568, "{\"pattern\":\"Diurnal\",\"period_hours\":24.0,\"phase_offset\":0.0,\"amplitude\":0.7}");
     store64(seeds + 576, "[{\"Crepuscular\":null},-24,1e39,0.5]");
+    store64(seeds + 584, "{\"Facultative\":null}");
+    store64(seeds + 592, "\"Overwintering\"");
+    store64(seeds + 600, "{\"Magnetoreception\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

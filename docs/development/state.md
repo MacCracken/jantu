@@ -49,8 +49,27 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M4 exit part 2: the foraging scenarios (optimal diet, the marginal value theorem, giving-up densities and the landscape of fear, Holling) | done 2026-12-03: **M4 complete** |
 | M5 part 1: circadian (ActivityPattern, CircadianClock, the activity curve on the correctly rounded `cos`, the zeitgeber's exact wrap), bhava's alertness shape | done 2026-12-03 |
 | The binary32 sin's and cos's fast path (probe P15: all 2³² arguments of each) | done 2026-12-03 |
-| M5 part 2: migration (its strategies, seasons, phases and navigation, the urge on the correctly rounded `sin`, the energy cost on `powf`) | next |
+| M5 part 2: migration (its strategies, seasons, phases and navigation, the urge on the correctly rounded `sin`, the energy cost on `powf`) | done 2026-12-03 |
+| M5 part 3: bridge (the eight conversions to and from the engine's units) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M5 part 2, 2026-12-03** (port-parity.md §32):
+- **`src/migration.cyr`** (the f32 tier) and **`src/migration_shared.cyr`** (MigrationStrategy, Season, MigrationPhase
+  and NavigationMethod, their codecs and Debug, `season_from_day`): `migratory_urge`, its seasonal pulse
+  |sin(TAU·day/365)| on the correctly rounded `sin`, and `migration_energy_cost`, mass to the −0.3 on the correctly
+  rounded `powf`. The `u16` day saturates through the new `_jnt_sat_u16` (src/mathx.cyr; ADR 002 row 7, as built).
+  The urge clamps the conditions only in the arms that read them: the same bits, 83–84 → 72 ns.
+- **Rows:** `migration` has 2,964, all at 0 ulp: `migratory_urge` 1,914 and `migration_energy_cost` 568 (C),
+  `season_from_day` 374 and the codecs (A). The corpus is 171,981 rows on four targets.
+- **Tests:** `tests/migration.tcyr`, 83 assertions: migration.rs's fifteen tests and six doc tests, the obligate floor
+  and two peaks, the saturated day, the NaN rules, the cost's flight, headwind and mass edges, every season boundary
+  and the codecs; its f64 twin passes.
+- **Fuzz:** the four enum readers; the urge within [0, 1] (NaN only for no variant or a NaN condition), the cost
+  finite and ≥ 0 (NaN only for a NaN headwind) and the season a variant, on the input's bits.
+- **Bookkeeping:** migration has 38 of 38 items; the ledger has 336 of 363 tests ported.
+- **Bench:** `migratory_urge_obligate` 72 ns (Rust 6), `migration_energy_cost` 107–108 ns (Rust 6), each one
+  correctly rounded `sinf` or `powf` on its fast path.
+- **Gates:** `scripts/gates.sh` exits 0 in 513 s; coverage 422 of 425 functions (99%).
 
 **The binary32 sin's and cos's fast path, 2026-12-03** (port-parity.md §4.11, ADR 003 as built), after M5 part 1:
 `_jnt_cr_sinf` and `_jnt_cr_cosf` evaluate f(|x|) in binary64 to 2⁻⁴⁹ for 0 < |x| < 2²⁰. That is kimiya's
@@ -761,6 +780,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M5 part 2: `migration` (MigrationStrategy, Season, MigrationPhase and NavigationMethod, `migratory_urge` with its two
-peaks a year on the correctly rounded `sin`, `migration_energy_cost` on the correctly rounded `powf` at −0.3 (already
-scanned by P14), `season_from_day`). Then bridge, and the M5 exit.
+M5 part 3: `bridge` (the eight conversions: `target_to_direction`, `group_spread_to_arrival_radius`,
+`canopy_to_concealment`, `food_to_foraging_weight`, `temperature_to_activity_scale` with its −10 °C / 50 °C cut-offs,
+`precipitation_to_shelter_urgency`, `locomotion_to_footstep_params` and `threat_to_alarm_intensity`; its 11 tests and
+3 benches). Then the M5 exit.

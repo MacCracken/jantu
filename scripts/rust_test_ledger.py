@@ -33,7 +33,8 @@ out_path = root / "docs/development/rust-test-ledger.md"
 
 PORTED = ["math", "error", "logging", "stress", "instinct", "survival", "habituation", "memory", "social",
           "contagion", "kin", "pack", "swarm", "territory", "signals", "foraging",
-          "landscape", "gametheory", "coevolution", "mating", "genetics", "lifecycle", "circadian"]
+          "landscape", "gametheory", "coevolution", "mating", "genetics", "lifecycle", "circadian",
+          "migration"]
 MILESTONE = {
     "math": "M1", "error": "M1", "logging": "M1",
     "instinct": "M2", "survival": "M2", "stress": "M2", "habituation": "M2", "memory": "M2",

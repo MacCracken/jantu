@@ -13,7 +13,7 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 | M2 | drives and state: instinct, survival, stress, habituation, memory; the M2 reference scenarios and bhava's M2 call shapes (done 2026-12-02) | — |
 | M3 | social and group: social, contagion, kin, pack, swarm, territory, signals; the M3 reference scenarios and bhava's M3 call shapes (done 2026-12-03) | — |
 | M4 | ecology and life history: foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle; the M4 reference scenarios, bhava's landscape and genome shapes (done 2026-12-03) | — |
-| M5 | rhythms, movement and bridges: circadian, migration, bridge (part 1, circadian, done 2026-12-03) | — |
+| M5 | rhythms, movement and bridges: circadian, migration, bridge (part 1, circadian, and part 2, migration, done 2026-12-03) | — |
 | M6 | visualization: soorat | — |
 | M7 | the f32 tier: the same types as 1.2.0, correctly rounded at binary32 | **2.0.0** |
 | M8 | the f64 tier (`jnt64_*`), generated from the f32 source | **2.1.0** |

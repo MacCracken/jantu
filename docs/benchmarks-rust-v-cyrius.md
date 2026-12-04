@@ -533,3 +533,20 @@ polynomials and the combination: about thirty binary64 operations. The exact pat
 sin or cos to its own correct rounding (a double-double reduction and evaluation, then its rounding test), then the
 binary32 midpoint test. What remains of `activity_level` beyond the cosine is its two guards, the phase and the
 mapping onto [1 − amplitude, 1]: about a dozen operations and the calls.
+
+## M5 part 2: migration (2026-12-03)
+
+1.2.0's criterion group `migration`, the same bodies, a million calls each in batches of 1,000. Three rounds, pinned
+to core 5 (memory's `reinforce` at 21 ns and `math/expf` at 26 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `migration/migratory_urge_obligate` (270, 0.5, 0.3, Obligate) | 6 ns | 72 ns |
+| `migration/migration_energy_cost` (5, flying, 0.3) | 6 ns | 107–108 ns |
+
+**Findings.** The obligate urge is one correctly rounded `sinf` on its fast path (45–46 ns, `math/sinf`) at
+TAU·270/365, a saturation, the phase's three operations and the pulse's two. It measured 83–84 ns as transcribed; the
+food and temperature clamps, which only the condition strategies read, now run after the sedentary and obligate arms,
+and that took it to 72 ns with the same bits (every row still at 0 ulp). The cost is one correctly rounded `powf` at
+−0.3 on its fast path (92 ns at `math/powf (70, 0.75)` in the same rounds; P14 scanned the exponent), a clamp and four
+operations. Rust's are glibc's or libm's `sinf` and `powf`, not correctly rounded.

@@ -1724,3 +1724,60 @@ round-trips bit for bit, and a refusal leaves it untouched. On the input's bits,
 [0, 1] stays within [1 − amplitude, 1] up to rounding. The zeitgeber's correction with a finite lead, a positive
 period and a rate in [0, 1] stays within half a period, or within the period where halving it rounds (a subnormal
 period).
+
+## 32. migration (M5 part 2, 2026-12-03)
+
+`src/migration.cyr`, the f32 tier, with `src/migration_shared.cyr`: MigrationStrategy, Season, MigrationPhase and
+NavigationMethod, their codecs and Debug, and `season_from_day`, which takes an integer and returns a Season. Its f64
+twin and suite are generated, and the suite passes. migration.rs has no `Default` or `new`, so there is no data file.
+
+**Transcribed in migration.rs's operation order.**
+- **The day of the year** is a `u16` in 1.2.0. Here it is an i64 that `_jnt_sat_u16` (src/mathx.cyr, beside
+  `_jnt_sat_u32`) saturates into 0–65,535 before anything reads it (ADR 002 row 7, as built). So day −5 answers as
+  day 0 and day 2⁴⁰ as day 65,535.
+- **The seasonal pulse** is |sin(TAU·day/365)|, with the sine correctly rounded. TAU is Rust's `core::f32::consts::TAU`
+  (in the f64 tier, `core::f64::consts::TAU`), written as `f32_from` of its binary64 decimal, as circadian's is. The
+  pulse peaks twice a year, at days 91 and 274, and is 0 at the solstices.
+- **`migratory_urge`** clamps the food and the temperature to [0, 1] with Rust's clamp (a NaN passes). Then, by
+  strategy:
+  - sedentary: 0;
+  - obligate: pulse·0.8 + 0.2, so exactly 0.2 on day 0 and within 10⁻⁵ of 1 at the passages;
+  - facultative: (1 − food)·0.6 + (1 − temperature)·0.4, clamped;
+  - partial: pulse·0.4 + ((1 − food)·0.3 + (1 − temperature)·0.3), clamped;
+  - nomadic: 1 − food, clamped;
+  - NaN for a strategy that is no variant (1.2.0's match is exhaustive; this is the port's rule for an invalid enum
+    value).
+
+  One reordering, of pure steps only: the two clamps run after the sedentary and obligate arms, which never read them.
+  Every answer keeps its bits (the rows prove it), and the obligate bench goes from 83–84 to 72 ns.
+- **`migration_energy_cost`** is 0 for a NaN or non-positive mass (−0 included). Otherwise it is mass^−0.3 (the
+  correctly rounded `powf`, whose fast path P14 scanned at −0.3) times 0.4 for a flyer or 1 for a walker (Rust's bool:
+  any nonzero value flies), times 1 + headwind·0.5, with the headwind clamped. An infinite mass costs 0 (inf^−0.3) and
+  a NaN headwind gives NaN.
+- **`season_from_day`** is day % 365 against 1.2.0's bounds: 0–79 Winter, 80–171 Spring, 172–263 Summer, 264–354
+  Autumn, 355–364 Winter.
+
+| Rows (`tests/golden/migration.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `migratory_urge`: the obligate and partial strategies every day of the year; the other three each week; 13 edge days (−1, the passages and solstices, 365, 366, 730, 1000, 65,535, 65,536, 2⁴⁰) for each strategy at two conditions; 14 × 14 condition pairs at their edges (NaN, ±inf, −1, ±0, the smallest subnormal, 0.1 to 1, 2) for the three condition strategies; 300 drawn; the tests' | C | 1,914 |
+| `migration_energy_cost`: 16 masses (NaN, ±inf, −1, ±0, the smallest subnormal, 10⁻³⁰ to 3·10³⁸) × 9 headwinds at their edges, and a flag of 7; masses 2⁻²⁰ to 2³⁰ by half powers, flying and walking; 200 drawn; the tests' | C | 568 |
+| `season_from_day`: every day of the year, then −1, 366, 444, 729, 730, 65,535, 65,536 and 2⁴⁰ | A | 374 |
+| The four enums' codecs and Debug (each reader's documents: every name, serde's map form, a lowercase name, a number, a map with a value, null, an array, padding, an unknown name, an empty string) | A | 5 + 5 + 18, 4 + 4 + 16, 5 + 5 + 18, 5 + 5 + 18 |
+
+Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/migration.tcyr` has 83 assertions:
+- migration.rs's fifteen tests and six doc tests as written;
+- the urge: the obligate floor of exactly 0.2; the saturated day; a strategy that is no variant; a NaN food (NaN where
+  the food counts, nothing where it does not); conditions below 0 clamping to the full urge; a partial migrant in
+  plenty at the solstice (0);
+- the cost: 0.4 and 1 for 1 kg; about an eighth for 1,024 kg walking (not asserted exactly: the binary32 power is
+  0.1249999925); a headwind of 1 or 2 costing half again; a NaN headwind; an infinite or −0 mass; any nonzero flag;
+- every season boundary, a new year, a negative day and 2⁴⁰;
+- the codecs and Debug.
+
+The fuzz harness reads every input as each of the four enums. On the input's first 16 bytes, it checks three things:
+- the urge on any i64 day, any food and temperature bits and a strategy in 0–7 (three values in eight are no variant)
+  stays within [0, 1], and is NaN only for no variant or a NaN condition;
+- the cost on any mass and headwind bits is finite and ≥ 0, and is NaN only for a NaN headwind;
+- the season of any day is a variant.

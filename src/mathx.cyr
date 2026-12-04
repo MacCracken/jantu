@@ -112,6 +112,19 @@ fn _jnt_sat_u32(n): i64 {
     return n;
 }
 
+# u16's maximum: a day of the year's range is 0 … _JNT_U16_MAX (ADR 002 row 7).
+const _JNT_U16_MAX = 65535;
+
+# A u16 held in the port's i64 (ADR 002 row 7): a negative value saturates to 0 and one past 65535 to 65535 (migration's
+# day of the year).
+#must_use
+#pure
+fn _jnt_sat_u16(n): i64 {
+    if (n < 0) { return 0; }
+    if (n > _JNT_U16_MAX) { return _JNT_U16_MAX; }
+    return n;
+}
+
 # Rust's `n as f32` for an integer n: one rounding to nearest even. `f64_from` is exact below 2^53, which covers every
 # jantu integer (u32 counts), so the one rounding is `f32_from`'s. Returns the bits.
 #must_use

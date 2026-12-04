@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 315 ported; 32 at M5, 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 336 ported; 11 at M5, 16 at M6.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -29,7 +29,7 @@
 | `src/math.rs` | 3 | 0 | 3 | 0 | 0 | — |
 | `src/mating.rs` | 12 | 6 | 18 | 0 | 0 | — |
 | `src/memory.rs` | 14 | 5 | 19 | 0 | 0 | — |
-| `src/migration.rs` | 15 | 6 | 0 | 0 | 0 | 21 (M5) |
+| `src/migration.rs` | 15 | 6 | 21 | 0 | 0 | — |
 | `src/pack.rs` | 8 | 3 | 11 | 0 | 0 | — |
 | `src/signals.rs` | 13 | 7 | 20 | 0 | 0 | — |
 | `src/social.rs` | 8 | 3 | 11 | 0 | 0 | — |
@@ -38,7 +38,7 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 6 | 0 | 0 | — |
-| **Total** | **258** | **105** | **315** | **0** | **0** | |
+| **Total** | **258** | **105** | **336** | **0** | **0** | |
 
 ## Where each is ported
 
@@ -267,6 +267,27 @@
 | `src/memory.rs` `social_recognition_zero_encounters` | `tests/memory.tcyr` `social_recognition_zero_encounters` |
 | `src/memory.rs` `spatial_reliability_depends_on_stability` | `tests/memory.tcyr` `spatial_reliability_depends_on_stability` |
 | `src/memory.rs` `valence_classification` | `tests/memory.tcyr` `valence_classification` |
+| `src/migration.rs` `doc MigrationPhase` | `tests/migration.tcyr` `doc_migration_phase` |
+| `src/migration.rs` `doc NavigationMethod` | `tests/migration.tcyr` `doc_navigation_method` |
+| `src/migration.rs` `doc Season` | `tests/migration.tcyr` `doc_season` |
+| `src/migration.rs` `doc migration_energy_cost` | `tests/migration.tcyr` `doc_migration_energy_cost` |
+| `src/migration.rs` `doc migratory_urge` | `tests/migration.tcyr` `doc_migratory_urge` |
+| `src/migration.rs` `doc season_from_day` | `tests/migration.tcyr` `doc_season_from_day` |
+| `src/migration.rs` `energy_cost_rejects_nan_mass` | `tests/migration.tcyr` `energy_cost_rejects_nan_mass` |
+| `src/migration.rs` `facultative_responds_to_conditions` | `tests/migration.tcyr` `facultative_responds_to_conditions` |
+| `src/migration.rs` `flight_cheaper_than_walking` | `tests/migration.tcyr` `flight_cheaper_than_walking` |
+| `src/migration.rs` `headwind_increases_cost` | `tests/migration.tcyr` `headwind_increases_cost` |
+| `src/migration.rs` `nomadic_follows_food` | `tests/migration.tcyr` `nomadic_follows_food` |
+| `src/migration.rs` `obligate_always_has_urge` | `tests/migration.tcyr` `obligate_always_has_urge` |
+| `src/migration.rs` `obligate_peaks_at_equinox_passages_not_solstices` | `tests/migration.tcyr` `obligate_peaks_at_equinox_passages_not_solstices` |
+| `src/migration.rs` `partial_seasonal_component_peaks_at_passages` | `tests/migration.tcyr` `partial_seasonal_component_peaks_at_passages` |
+| `src/migration.rs` `season_mapping` | `tests/migration.tcyr` `season_mapping` |
+| `src/migration.rs` `sedentary_never_migrates` | `tests/migration.tcyr` `sedentary_never_migrates` |
+| `src/migration.rs` `serde_roundtrip_migration_phase` | `tests/migration.tcyr` `serde_roundtrip_migration_phase` |
+| `src/migration.rs` `serde_roundtrip_migration_strategy` | `tests/migration.tcyr` `serde_roundtrip_migration_strategy` |
+| `src/migration.rs` `serde_roundtrip_navigation_method` | `tests/migration.tcyr` `serde_roundtrip_navigation_method` |
+| `src/migration.rs` `serde_roundtrip_season` | `tests/migration.tcyr` `serde_roundtrip_season` |
+| `src/migration.rs` `zero_mass_safe` | `tests/migration.tcyr` `zero_mass_safe` |
 | `src/pack.rs` `alpha_gets_more_food` | `tests/pack.tcyr` `alpha_gets_more_food` |
 | `src/pack.rs` `doc HuntPhase` | `tests/pack.tcyr` `doc_hunt_phase` |
 | `src/pack.rs` `doc food_share` | `tests/pack.tcyr` `doc_food_share` |
