@@ -2152,3 +2152,34 @@ precision; only the examples do.
 
 **Bookkeeping.** `rust_test_ledger.py` lists each example with its port and expected output, and fails if either is
 missing: 4 of 4.
+
+## 39. Class F (1): 1.2.0's glibc bits, modelled (M7 part 3, 2026-12-03)
+
+`scripts/oracle/libm_model.py` regenerates the golden corpus and the examples' output with gen.py's f32 models calling
+the host glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf` through ctypes. Those are the five functions 1.2.0's
+`std` build calls (`rust-old/src/math.rs`). Each row is then compared with the reference row. ADR 005's class F (1)
+report holds the tables and every differing row. On glibc 2.44 against MPFR 4.2.2:
+- **glibc's misroundings**, over the distinct arguments the generation calls: `expf` 3 of 12,161, `log1pf` 0 of 1,270,
+  `sinf` 14 of 803, `cosf` 120 of 7,377 and `powf` 9 of 2,436. Each is 1 ulp, and 11 of P3's 32 midpoint arguments
+  are among them.
+- **Rows that differ:** 33 of 177,169. That is 22 of the primitives' own rows (math 11, midpoints 11) and 11 behaviour
+  rows: `migratory_urge` 7, `migration_energy_cost`, `allometric_scale`, `detection_probability` and
+  `activity_level`. The worst is 2 ulp, the `activity_level` row, where the cosine near −0.64 is added to 1 and its
+  ulp doubles.
+- **No flips and no downstream rows:** no integer, enum, boolean, error or text output differs, no float changes
+  zero-ness or sign, and no row's inputs carry a difference forward. The four examples print the same text.
+- **Misroundings that reach no row:** 100 of the 120 `cosf` misroundings are the circadian waveform scenario's
+  per-minute samples, which reach rows only through counts, sums and extremes; the two `expf` ones met in `stress`
+  change no row.
+
+**How the model was checked:**
+- The first pass counted 1,126 rows that differed only in a NaN's payload or sign: glibc returns a NaN argument
+  quieted, with its payload and sign (`expf` of 0x7f800001 is 0x7fc00001), and the model returns one fixed NaN. The
+  harness treats every NaN as equal, so the script does too.
+- gen.py's midpoint list checks its outputs against MPFR, and under glibc that check fails by design; the script
+  builds that module without the check.
+- The trace of the 2-ulp row, the attribution of the `cosf` misroundings to the waveform samples, and every
+  misrounding's size (1 ulp) were each checked once with a throwaway script.
+
+The gates run the script as a measured step: a difference never fails the run, a broken script does. It is not in CI,
+whose glibc differs.

@@ -46,6 +46,7 @@ The reference tooling (from M0 part 2; Python only, MPFR through ctypes; `script
 python3 -I -B scripts/oracle/gen.py --write .     # write tests/golden/ (never committed) and the generated files
 python3 -I -B scripts/oracle/gen.py --check .     # regenerate in memory: digests and generated files agree
 python3 -I -B scripts/oracle/mpfr_ref.py --check .   # every class-C and -T row against MPFR
+python3 -I -B scripts/oracle/libm_model.py .     # class F (1): 1.2.0 on the host glibc, measured (ADR 005)
 python3 -I -B scripts/vendor_crmath.py . --check  # src/crmath*.cyr against kimiya's and pramana's tags
 python3 -I -B scripts/vendor_fmtf.py . --check    # src/fmtf.cyr against selah's tag
 python3 -I -B scripts/gen_f64.py . --check        # src/f64/ is the transform of the f32 tier

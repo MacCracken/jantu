@@ -110,7 +110,8 @@ Every result is the source's formula in binary32, in 1.2.0's operation order, wi
 `powf` correctly rounded, so it is the same on every target. The golden corpus (`tests/golden/`, 177,169 rows) holds
 each function's accurate value, written by Python models on MPFR (`scripts/oracle/`); no Rust runs anywhere (ADR
 001). Every row passes at 0 ulp on x86_64 ELF, x86_64 PE and aarch64. 1.2.0 called the platform's libm, so the two
-differ in the last bit wherever that libm misrounds (ADRs 003, 005).
+differ in the last bit wherever that libm misrounds: against a model of 1.2.0 on glibc 2.44, 33 of the 177,169 rows,
+by 1 or 2 ulp, with no discrete result changed (ADRs 003, 005).
 
 ## Platforms
 

@@ -21,6 +21,7 @@ python3 -I -B scripts/probes/p3_midpoints.py --check # f32_midpoints.tsv against
 python3 -I -B scripts/oracle/logging_xcheck.py .     # the logging rows against Rust's filter, through rasayan's rows
 python3 -I -B scripts/oracle/json_xcheck.py .        # the JSON models against serde_json's recorded text and verdicts
 python3 -I -B scripts/oracle/debug_xcheck.py .       # the Debug models against rustc's recorded text
+python3 -I -B scripts/oracle/libm_model.py .        # class F (1): 1.2.0 on the host glibc against the corpus (--rows lists them)
 ```
 
 | File | What it is |
@@ -35,6 +36,7 @@ python3 -I -B scripts/oracle/debug_xcheck.py .       # the Debug models against 
 | `f32_midpoints.tsv` | Every binary32 argument at which `crf32`'s narrowing needs its tie-break (P3's exhaustive scan; committed, written by `scripts/probes/p3_midpoints.py --scan`): the `midpoints` module's input |
 | `logging_xcheck.py` | The `logging` rows against the level Rust's `EnvFilter` gave the same forms, from rasayan's recorded rows (port-parity §5) |
 | `debug_xcheck.py` | rustsrc.py's Debug models (`debug_float`, `debug_render`) against rustc's text, recorded by pravash (9,436 floats, 49 structs in both forms) and selah (12,030 Display values): 0 differences (port-parity §7) |
+| `libm_model.py` | Class F (1), measured (M7 part 3): gen.py's f32 models with the host glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf` (ctypes) in MPFR's place, as 1.2.0's `std` build calls them; every module regenerated and compared row by row with the reference, each glibc misrounding traced to its module. On glibc 2.44: 33 of 177,169 rows differ, by 1 or 2 ulp, with no discrete flip, and the examples print the same text (ADR 005) |
 | `json_xcheck.py` | gen.py's JSON models (serde_json's text, its float, integer and String readers, serde's struct and unit-variant rules) against what serde_json 1.0.154 wrote and decided for selah, rasayan and pravash: 31,972 rows, 0 differences, 5 of bayan's gaps mapped (port-parity §6) |
 
 ## Format 1

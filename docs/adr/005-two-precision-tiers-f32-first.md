@@ -80,6 +80,101 @@ The first module, `stress`, settled three points the decision left open:
   its twin, compiled with no warning allowed. A float fault in a function nothing calls still warns, so the check
   covers all the code.
 
+## Class F (1) report (M7 part 3, 2026-12-03)
+
+**What 2.0.0 changes for a 1.2.0 user, bit for bit.** `scripts/oracle/libm_model.py` models 1.2.0's `std` build on
+x86_64 Linux. It takes gen.py's f32 models and swaps in the host glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf`
+(through ctypes) for MPFR's correctly rounded ones. That is what 1.2.0's math shim calls through `std`
+(`rust-old/src/math.rs`). Its `sqrt` is `libm::sqrtf`, correctly rounded on both paths, and every binary32 operation
+rounds on its own (SSE, and Rust never contracts to FMA).
+
+Every golden module is regenerated under the model and compared row by row with the reference. The port equals the
+reference at 0 ulp on every row (gated), so a row that differs is one where 2.0.0 and 1.2.0 give different bits. Two
+NaNs compare equal, as in the harness.
+
+The result is measured, not gated, and it depends on the glibc. The gates run the script so that it keeps working.
+The model covers the calls 1.2.0 makes at run time: in the library, every transcendental's argument depends on a
+parameter. 1.2.0's `no_std` build calls the `libm` crate instead, which is not modelled, since that would need Rust.
+
+**glibc 2.44 against MPFR 4.2.2**, over the distinct arguments the corpus's generation calls each function with:
+
+| glibc function | Distinct arguments | Misrounded | Share |
+|---|---:|---:|---:|
+| `expf` | 12,161 | 3 | 0.025% |
+| `log1pf` | 1,270 | 0 | 0 |
+| `sinf` | 803 | 14 | 1.7% |
+| `cosf` | 7,377 | 120 | 1.6% |
+| `powf` | 2,436 | 9 | 0.37% |
+
+Every misrounding is 1 ulp. glibc misrounds 11 of P3's 32 midpoint arguments: 2 `sinf`, 4 `cosf` and 5 `powf`.
+
+**The rows that differ: 33 of 177,169.**
+
+| Module | Rows | Differ | Max ulp | Flips |
+|---|---:|---:|---:|---:|
+| math (the primitives' own rows) | 13,430 | 11 | 1 | 0 |
+| midpoints (P3) | 32 | 11 | 1 | 0 |
+| signals | 4,270 | 1 | 1 | 0 |
+| lifecycle | 3,002 | 1 | 1 | 0 |
+| circadian | 5,586 | 1 | 2 | 0 |
+| migration | 2,979 | 8 | 1 | 0 |
+| the 25 other modules | 147,870 | 0 | — | — |
+
+- **Every difference is direct.** In each differing row the inputs agree and an output's last bit or two differs. No
+  row's inputs carry a difference forward, so no session (class T) diverges.
+- **There are no flips.** No integer, enum, boolean, error or text output differs, and no float changes sign or
+  zero-ness or becomes NaN. So no threat response, dominant instinct, threshold test, season, count, JSON document or
+  Debug text changes.
+- **The examples print the same text.** Under the model, 1.2.0 prints byte for byte what 2.0.0 prints
+  (`docs/examples/*.expected`, 4 of 4).
+- **11 behaviour rows differ:** seven `migratory_urge` rows (`sinf` in the seasonal pulse), `migration_energy_cost`
+  and `allometric_scale` (`powf`), `detection_probability` (`expf` in the sigmoid), and one `activity_level` row. That
+  row is 2 ulp: its cosine is about −0.64, so `raw + 1` is about 0.36, a binade lower, where one ulp of the cosine is
+  two ulps of the sum, and the normalization carries both through.
+- **Most misroundings reach no row.** Of the 120 `cosf` misroundings, 9 are the primitives' own rows (math 5,
+  midpoints 4) and 100 are the waveform scenario's per-minute samples. Those reach rows only as counts, the first peak
+  and trough, a sum-based mean and the extremes, and none of them changes. Of the other 11, one changes the
+  `activity_level` row above. The two `expf` misroundings met while generating `stress` change no row, and no
+  `habituation` or `memory` row differs at all.
+
+Every row that differs, the reference's value and the modelled 1.2.0 value:
+
+| Module | Call | 2.0.0 (the reference) | 1.2.0 (modelled) | ulp |
+|---|---|---|---|---:|
+| math | `f32::cos(-5.2778463)` | 0.53580207 | 0.535802 | 1 |
+| math | `f32::cos(4.8451486)` | 0.13236994 | 0.13236995 | 1 |
+| math | `f32::sin(3.3663154)` | -0.22283605 | -0.22283606 | 1 |
+| math | `f32::cos(-1.0536461)` | 0.49440506 | 0.49440503 | 1 |
+| math | `f32::cos(-10.317044)` | -0.6276493 | -0.62764937 | 1 |
+| math | `f32::sin(3.296343)` | -0.15413351 | -0.15413353 | 1 |
+| math | `f32::sin(44.66588)` | 0.63157356 | 0.6315736 | 1 |
+| math | `f32::sin(37.500477)` | -0.19733135 | -0.19733137 | 1 |
+| math | `f32::cos(5.0154853)` | 0.2984768 | 0.29847682 | 1 |
+| math | `f32::powf(0.056131277, -0.24521558)` | 2.0263498 | 2.02635 | 1 |
+| math | `f32::powf(4134.6973, 0.086742945)` | 2.0592115 | 2.0592117 | 1 |
+| midpoints | `f32::sin(9830.398)` | -0.34761325 | -0.34761328 | 1 |
+| midpoints | `f32::sin(-9830.398)` | 0.34761325 | 0.34761328 | 1 |
+| midpoints | `f32::cos(1.1004678e19)` | 0.9964101 | 0.99641013 | 1 |
+| midpoints | `f32::cos(2.6364167e35)` | 0.98566973 | 0.9856698 | 1 |
+| midpoints | `f32::cos(-1.1004678e19)` | 0.9964101 | 0.99641013 | 1 |
+| midpoints | `f32::cos(-2.6364167e35)` | 0.98566973 | 0.9856698 | 1 |
+| midpoints | `f32::powf(1.1312115e-33, -0.3)` | 7654860000.0 | 7654860300.0 | 1 |
+| midpoints | `f32::powf(3.6680615e-26, 0.667)` | 1.0826282e-17 | 1.0826281e-17 | 1 |
+| midpoints | `f32::powf(5.323034e-21, -0.3)` | 1208238.0 | 1208237.9 | 1 |
+| midpoints | `f32::powf(2.178675e-14, 0.667)` | 7.7192375e-10 | 7.719238e-10 | 1 |
+| midpoints | `f32::powf(3.4952205e24, 0.667)` | 2.3469153e16 | 2.3469155e16 | 1 |
+| signals | `signals::detection_probability(0.7, 90.0, 100.0, 0.2)` | 0.057324193 | 0.05732419 | 1 |
+| lifecycle | `lifecycle::allometric_scale(182.07257, 253.35872, 0.72264886)` | 10891.782 | 10891.783 | 1 |
+| circadian | `circadian::CircadianClock::activity_level(ActivityPattern::Nocturnal, 11.749507, -11.573759, 0.96716845, 7.698371)` | 0.20875326 | 0.20875323 | 2 |
+| migration | `migration::migratory_urge(40, 0.5, 0.5, MigrationStrategy::Obligate)` | 0.70834583 | 0.7083459 | 1 |
+| migration | `migration::migratory_urge(42, 0.5, 0.5, MigrationStrategy::Obligate)` | 0.7293077 | 0.7293078 | 1 |
+| migration | `migration::migratory_urge(198, 0.5, 0.5, MigrationStrategy::Obligate)` | 0.41093245 | 0.41093248 | 1 |
+| migration | `migration::migratory_urge(40, 0.5, 0.5, MigrationStrategy::Partial)` | 0.55417293 | 0.554173 | 1 |
+| migration | `migration::migratory_urge(156, 0.5, 0.5, MigrationStrategy::Partial)` | 0.47620752 | 0.4762075 | 1 |
+| migration | `migration::migratory_urge(198, 0.5, 0.5, MigrationStrategy::Partial)` | 0.40546623 | 0.40546626 | 1 |
+| migration | `migration::migratory_urge(345, 0.5, 0.5, MigrationStrategy::Partial)` | 0.43500906 | 0.4350091 | 1 |
+| migration | `migration::migration_energy_cost(18.3409, 0, 0.6793087)` | 0.55971444 | 0.5597145 | 1 |
+
 ## Alternatives considered
 
 - **f64 only** (mastishk's D1). Rejected for now: it changes every type, doubles the soorat grid's memory and breaks

@@ -237,6 +237,12 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   out-pointer (ADR 002 rows 4 and 5, as built). Its 3,488 rows pass at 0 ulp, the 834 class-C rows among them.
   `tests/bridge.tcyr` holds bridge.rs's 11 tests (45 assertions), and its f64 twin passes. The fuzz harness bounds
   every conversion on the input's bits.
+- **Class F (1)** (M7 part 3; ADR 005's report; port-parity.md §39): `scripts/oracle/libm_model.py` models 1.2.0's
+  `std` build: gen.py's f32 models with the host glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf` (ctypes), the
+  whole corpus and the examples regenerated and compared row by row. On glibc 2.44, 33 of 177,169 rows differ, by 1
+  or 2 ulp, all direct. 22 are the primitives' own rows and 11 behaviour rows. No discrete result changes, no session
+  diverges, and the examples print the same text. The gates run it as a measured step; the migration guide and the
+  README state the result.
 - **Migration guide** (M7 part 2): `docs/guides/migration-2.0.md` maps 1.2.0's API onto 2.0.0's, row by row from ADR
   002: getting the library and the features, D4's names, the bits-in-an-`i64` f32 results and the f32 habits around
   them, records and methods, slices and `Option`, enums and integers, the four deliberate behaviour changes, soorat's

@@ -57,9 +57,19 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M6 part 3: soorat's JSON and Debug (all nine types), the round-trip test, DCE checked | done 2026-12-03: **M6 complete** |
 | M7 part 1: 1.2.0's four examples as `docs/examples/*.cyr`, their output gated against gen.py's `.expected` | done 2026-12-03 |
 | M7 part 2: the docs for Cyrius: the migration guide, README, getting-started guide, architecture overview, CONTRIBUTING, SECURITY; this file's Source, Tests and Dependencies | done 2026-12-03 |
-| M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | next |
-| M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | — |
+| M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | done 2026-12-03 |
+| M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M7 part 3, 2026-12-03** (ADR 005's class F (1) report; port-parity.md §39):
+- **`scripts/oracle/libm_model.py`:** gen.py's f32 models with glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf`
+  (ctypes) for MPFR's, as 1.2.0's `std` build calls them. Every module and the examples are regenerated and compared
+  row by row; each glibc misrounding is traced to the module that met it.
+- **Result on glibc 2.44:** 33 of 177,169 rows differ, by 1 or 2 ulp, all direct: math 11, midpoints 11, migration 8,
+  signals, lifecycle and circadian 1 each. No flips, no session diverges, and the four examples print the same text.
+  glibc misrounds `sinf` and `cosf` at about 1.7% of the arguments met, `powf` 0.37%, `expf` 0.025% and `log1pf` none.
+- **Docs:** the report in ADR 005; the migration guide's and the README's accuracy sections state it.
+- **Gates:** `scripts/gates.sh` exits 0 in 676 s, class F (1) among its steps (measured: 33 rows); the corpus is 177,169 rows on four targets; coverage 596 of 599 functions (99%).
 
 **M7 part 2, 2026-12-03:**
 - **Migration guide:** `docs/guides/migration-2.0.md`, ADR 002's rows as a consumer meets them: names, f32 results
@@ -907,7 +917,6 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M7 part 3: class F (1). `scripts/oracle/libm_model.py` models 1.2.0's `std` build on x86_64 Linux: the f32 models
-with glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf` (through ctypes) in place of MPFR. The class-C and -T rows it
-changes are measured, not gated, and reported in ADR 005. Then part 4: the benchmark record checked at 56 twins,
-`VERSION` 2.0.0, the 2.0.0 CHANGELOG section and `SECURITY.md`'s table as released.
+M7 part 4: release 2.0.0. The benchmark record checked at 56 twins; `VERSION` 2.0.0 (and `cyrius.cyml` through
+`${file:VERSION}`); the CHANGELOG's `[Unreleased]` section becomes `[2.0.0]`; `state.md`'s Version section; a last
+full gate run. The tag is the maintainer's.

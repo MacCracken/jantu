@@ -238,6 +238,12 @@ the same steps. 1.2.0 called the platform's libm with `std` (glibc on Linux) and
 releases differ in the last bit wherever those misround, and are identical everywhere else. The golden corpus
 (177,169 rows, checked on x86_64 ELF, PE and aarch64) holds the correctly rounded values.
 
+How much that is was measured on a model of 1.2.0's `std` build on glibc 2.44: 33 of the 177,169 rows differ, by 1 or
+2 ulp. 22 of them are the math functions' own rows, and 11 are behaviour rows (`migratory_urge`, `migration_energy_cost`,
+`allometric_scale`, `detection_probability`, `activity_level`). No discrete result changes (a threat response, a
+dominant instinct, a threshold test, a count, a JSON document), no session diverges, and the four examples print the
+same text ([ADR 005](../adr/005-two-precision-tiers-f32-first.md), class F (1)).
+
 ## Platforms (row 15)
 
 2.0.0 is built and tested on x86_64 ELF, x86_64 PE and aarch64. A bare-metal program can use every function that
