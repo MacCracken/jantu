@@ -2,8 +2,8 @@
 
 # Stdlib auto-included via cyrius.cyml
 
-# Entry point of the build/jantu binary: a smoke check that the library links. The port's modules join the
-# [lib] bundle as they land (port plan §4.1); this binary stays a thin driver.
+# Entry point of the build/jantu binary: a smoke check that the library links. The library is the [lib] bundle,
+# dist/jantu.cyr (cyrius.cyml's module list); this binary stays a thin driver.
 fn main() {
     alloc_init();
     println("jantu ready");

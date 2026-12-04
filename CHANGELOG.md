@@ -6,8 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-2.0.1: the P(-1) hardening pass on 2.0.0 ([`docs/development/audit-2.0.1.md`](docs/development/audit-2.0.1.md)). M8,
-the f64 tier, follows as 2.1.0.
+## [2.0.1] - 2026-12-04
+
+The P(-1) hardening release on 2.0.0: an audit of `src/`, the tooling and the docs, and its repairs
+([`docs/development/audit-2.0.1.md`](docs/development/audit-2.0.1.md)). Every 2.0.0 user should take it.
+- **What it fixes:** two memory-safety bugs in soorat (a push of a container's own element, and records that own
+  memory copied by assignment), a quadratic-time JSON read on hostile input, and a race in logging's first
+  initialization.
+- **What changes for callers:**
+  - eight `jnt_<type>_clone` functions are added;
+  - `jnt_aggregate_pressure` warns when its answer is discarded;
+  - texts that are not UTF-8 now compare as the Strings they write;
+  - a NaN for an argument outside a function's domain has Rust's `f32::NAN` bits on every target.
+- **Unchanged:** no other result and no JSON or Debug text. The corpus grows to 177,600 rows, every earlier row
+  unchanged.
+
+M8, the f64 tier, follows as 2.1.0.
 
 ### Added
 - **soorat: `jnt_<type>_clone`** (2.0.1 part 2; audit S2) for the eight types that own blocks: AgentViz, AgentField,
@@ -19,16 +33,22 @@ the f64 tier, follows as 2.1.0.
   tooling and docs; the fuzz harness over 1,000,000 inputs with a new seed and under `--poison=ab` (both pass). Its
   ledger lists every finding with its evidence and the repair plan by part.
 
-### Performance
-- **`expf` where it saturates** (audit X2). x ≤ −103.97208 gives +0 and x ≥ 88.72284 +inf without the exact path:
-  about 7× faster there, bit-identical (the exact path agreed on all 2,038,340,661 patterns). Strong signals and long
-  decays reach these arguments.
-- **`update_priority`** (audit M1) reads its one default weight instead of building nine: about 2× faster,
-  bit-identical.
-- **`SwarmField::from_agents`** (audit S7): its stores are an inlined two-parameter `_jnt_put_at`. It takes 109.0 µs
-  against 125.2 for the bench's 1,000 agents, with byte-identical buffers.
-- **The cost of the soorat guards:** an AgentField of 1,000 agents built and dropped takes 2.7% longer (155 against
-  151 µs), the reserve's and the text's 2⁶² checks and the push's range test (audit S1, S3, S4).
+### Changed
+- **`jnt_aggregate_pressure` is `#must_use`** (audit M3), as Rust's `aggregate_pressure` is: a caller that discards
+  its answer, and with it whether `*out` was filled, now gets a compiler warning.
+- **Docs** (audit X3–X5, M2, M4, M5). Rust leaves `max` and `min` of +0 and −0 unspecified, and the port gives the
+  second operand (ADR 002 row 19). The out-pointer convention and the written-in-place π and τ are recorded (rows 3,
+  17). The transformed sources' comments now hold in both tiers.
+- **CI and the gates** (audit T1, T2, D2).
+  - **CI** now runs what the gates run but cannot do on three targets: the cleanliness check (fmt, lint and doc on
+    every file, the generated f64 tier included, through the new `scripts/cleanliness.sh`) and `cyrius vet`; the f64
+    tier's compile (`gen_f64.py --build`); the benchmark twins' check; the fuzz harness under `--poison=ab`; and a
+    warning count on `cyrius test` and `cyrius test --bounds`.
+  - **The gates** fail on a missing tool instead of skipping it, lint the generated tier, and fuzz under two poison
+    fills.
+  - **`src/main.cyr`**'s stale comment is fixed.
+- **Roadmap:** 2.0.1 is the P(-1) release, and M8 (2.1.0) follows it. 2.0.0's shipped D11 items are checked off.
+  Deleting `rust-old/` waits until the tooling reads a committed extract instead.
 
 ### Fixed
 - **soorat: a push of the container's own element** (audit S1). In 2.0.0, `push(&f, at(&f, i))` on a full container
@@ -58,16 +78,17 @@ the f64 tier, follows as 2.1.0.
   being dropped.
 - **Migration and getting-started guides:** only a plain record is copied by assignment; soorat's owning types use
   `_clone`.
-- **Gates:** the per-file fmt, lint and doc loop now reads the generated `src/f64/` and `tests/f64/` as well; only
-  `cyrius audit` had covered them.
 
-### Changed
-- **Docs** (audit X3–X5, M2, M4, M5). Rust leaves `max` and `min` of +0 and −0 unspecified, and the port gives the
-  second operand (ADR 002 row 19). The out-pointer convention and the written-in-place π and τ are recorded (rows 3,
-  17). The transformed sources' comments now hold in both tiers. `jnt_aggregate_pressure` is `#must_use`, as Rust's
-  is.
-- **Roadmap:** 2.0.1 is the P(-1) release, and M8 (2.1.0) follows it. 2.0.0's shipped D11 items are checked off.
-  Deleting `rust-old/` waits until the tooling reads a committed extract instead.
+### Performance
+- **`expf` where it saturates** (audit X2). x ≤ −103.97208 gives +0 and x ≥ 88.72284 +inf without the exact path:
+  about 7× faster there, bit-identical (the exact path agreed on all 2,038,340,661 patterns). Strong signals and long
+  decays reach these arguments.
+- **`update_priority`** (audit M1) reads its one default weight instead of building nine: about 2× faster,
+  bit-identical.
+- **`SwarmField::from_agents`** (audit S7): its stores are an inlined two-parameter `_jnt_put_at`. It takes 109.0 µs
+  against 125.2 for the bench's 1,000 agents, with byte-identical buffers.
+- **The cost of the soorat guards:** an AgentField of 1,000 agents built and dropped takes 2.7% longer (155 against
+  151 µs), the reserve's and the text's 2⁶² checks and the push's range test (audit S1, S3, S4).
 
 ## [2.0.0] - 2026-12-03
 

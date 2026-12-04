@@ -2,7 +2,7 @@
 
 **Jantu** (Sanskrit: जन्तु — creature, living being) — ethology and creature behavior engine for the AGNOS ecosystem.
 
-> **Cyrius 2.0.0.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
+> **Cyrius 2.0.1.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
 > [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/jantu) for Rust
 > consumers. Every Rust module, test, benchmark and example has a Cyrius counterpart. The
 > [migration guide](docs/guides/migration-2.0.md) maps the API; the [state](docs/development/state.md) and the
@@ -65,7 +65,7 @@ Declare jantu in your `cyrius.cyml` (`cyrius deps` fetches the stdlib modules it
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.0.0"
+tag = "2.0.1"
 modules = ["dist/jantu.cyr"]
 ```
 

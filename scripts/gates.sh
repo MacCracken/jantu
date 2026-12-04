@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # jantu — the full gate run (port plan §7): the reference side (both precision tiers), the build and bundle, the
 # parity corpus on three targets, benchmarks, hygiene, the lock and the audit, and the probes. Adapted from mastishk's
-# scripts/gates.sh (rasayan 2.0.1's, ushma's and kimiya's before it), with jantu's f64-tier transform checks. A step whose tooling doesn't exist yet is reported as SKIP with the milestone that
-# brings it, never silently passed.
+# scripts/gates.sh (rasayan 2.0.1's, ushma's and kimiya's before it), with jantu's f64-tier transform checks. Every
+# step runs: since 2.0.1 a missing tool fails its step (exit 127) instead of reporting SKIP, as the scaffold's steps
+# did until their milestone brought the tool (audit T2).
 #
 #   bash scripts/gates.sh                                   # logs in build/gates/ (gitignored)
 #   bash scripts/gates.sh > build/gates/gates.log 2>&1      # the whole run in one file
@@ -48,7 +49,6 @@ run() { # PAT=<grep -E> [TAILN=n] run <cmd...>
     TIMES+=("$(elapsed "$s" "$e") s  $*")
     [ "$rc" -eq 0 ] || FAILED+=("$* (exit $rc)")
 }
-skip() { echo "=== SKIP: $*"; }
 
 # ── 1. The reference: the golden corpus against its accurate models (Python + MPFR; ADR 001; no Rust is run) ─────
 PAT='self-checks|Error|assert' run python3 -I -B scripts/oracle/mpfr_ref.py
@@ -66,11 +66,8 @@ PAT='debug_xcheck|rustc|Traceback' run python3 -I -B scripts/oracle/debug_xcheck
 PAT='ok|line|refused|Traceback' run python3 -I -B scripts/gen_f64.py . --self-test
 PAT='ok|stale|breaks|Traceback' TAILN=8 run python3 -I -B scripts/gen_f64.py . --check
 PAT='compiles|cleanly|  |Traceback' TAILN=8 run python3 -I -B scripts/gen_f64.py . --build
-if [ -f scripts/oracle/cr_verify.py ]; then
-    PAT='MISMATCH|DIFFER|cr_verify:|special values|args' TAILN=10 run python3 -I -B scripts/oracle/cr_verify.py --quick --targets elf,aarch64,pe
-else
-    skip "scripts/oracle/cr_verify.py (M0 part 3b)"
-fi
+PAT='MISMATCH|DIFFER|cr_verify:|special values|args' TAILN=10 run python3 -I -B scripts/oracle/cr_verify.py --quick \
+    --targets elf,aarch64,pe
 
 # ── 2. Build and bundle ──────────────────────────────────────────────────────────────────────────────────────────
 PAT='OK|error|warn|FAIL' run cyrius build src/main.cyr build/jantu
@@ -78,10 +75,8 @@ bw=$(grep -i warning "$OUT/step.out" | grep -viE "$KNOWN" | wc -l)
 echo "jantu warning lines (build): $bw"
 [ "$bw" -eq 0 ] || FAILED+=("cyrius build ($bw warning lines)")
 PAT='current|stale|differ|error|checked' TAILN=6 run cyrius distlib --check
-if [ -f scripts/dce_check.py ]; then
-    # D5: soorat is in every bundle, and a consumer that never calls it carries none of it (M6 part 3).
-    PAT='dce:' run python3 -I -B scripts/dce_check.py .
-fi
+# D5: soorat is in every bundle, and a consumer that never calls it carries none of it (M6 part 3).
+PAT='dce:' run python3 -I -B scripts/dce_check.py .
 # The examples (M7): 1.2.0's four as docs/examples/*.cyr on dist/jantu.cyr, warning-free, each one's output
 # byte-identical to its .expected (written by gen.py from the same calls on its model).
 PAT='examples:' run bash scripts/examples.sh
@@ -135,53 +130,23 @@ done
 PAT='bench record' run python3 -I -B scripts/bench_record.py . --check
 PAT='passed|failed|ns avg' TAILN=14 run cyrius bench
 grep -qE '^=== [1-9][0-9]* passed, 0 failed ===$' "$OUT/step.out" || FAILED+=("cyrius bench (no clean summary)")
-PAT='passed|failed|FAIL|fuzz:' run cyrius fuzz --poison --bounds
-if grep -qE '^fn jnt_' src/*.cyr; then
-    PAT='Functions executed|failed|below' run cyrius coverage --exec --min 80
-else
-    skip "cyrius coverage --exec --min 80 (no public jnt_ fn in src/ until M1: nothing to measure)"
-fi
-echo "=== fmt/lint/doc per file"
-s=$(now)
-fails=0
-for f in src/*.cyr src/f64/*.cyr tests/*.tcyr tests/f64/*.tcyr tests/*.bcyr tests/*.fcyr tests/*.cyr scripts/probes/*.cyr docs/examples/*.cyr; do
-    [ -f "$f" ] || continue
-    cyrius fmt --check "$f" > /dev/null 2>&1 || { echo "fmt FAIL $f"; fails=$((fails + 1)); }
-    # p1 (the math check) and p8 (float hygiene) hold the float traps on purpose: their diagnostics are what they measure.
-    case "$f" in scripts/probes/p1_*|scripts/probes/p8_*) continue ;; esac
-    cyrius lint "$f" 2>&1 | grep -E '^[1-9][0-9]* warnings?$|: warning' && { echo "  ^ lint $f"; fails=$((fails + 1)); }
-done
-for f in src/*.cyr docs/examples/*.cyr; do
-    [ -f "$f" ] || continue
-    cyrius doc --check "$f" 2>&1 | grep -E '[1-9][0-9]* undocumented' && { echo "  ^ doc $f"; fails=$((fails + 1)); }
-done
-e=$(now)
-echo "--- fmt/lint/doc failures $fails ($(elapsed "$s" "$e") s)"
-TIMES+=("$(elapsed "$s" "$e") s  fmt/lint/doc per file")
-[ "$fails" -eq 0 ] || FAILED+=("fmt/lint/doc ($fails)")
+# Two poison fills (0xA5, then 0x5A): both runs must pass with the same output, so a read of memory never written
+# shows as a difference (2.0.1, audit T2).
+PAT='passed|failed|FAIL|fuzz:' run cyrius fuzz --poison=ab --bounds
+PAT='Functions executed|failed|below' run cyrius coverage --exec --min 80
+# fmt, lint and doc on every file, both tiers (scripts/cleanliness.sh, which CI runs too).
+PAT='cleanliness|FAIL|\^' TAILN=20 run bash scripts/cleanliness.sh
 PAT='.' run cyrius vet src/main.cyr
 PAT='.' TAILN=2 run cyrius deps --locked
 # Read by its own exit status: never piped (a pipe would report the last command's status).
 PAT='ok:|FAIL|error|passed|failed' TAILN=8 run cyrius audit
 
 # ── 5. The probes (M0 step 9): every one builds warning-free, and those with a reference agree with it ──────────
-if [ -x scripts/probes/run.sh ]; then
-    PAT='probe|FAIL|caught|ok' TAILN=30 run bash scripts/probes/run.sh --gate
-else
-    skip "scripts/probes/run.sh (M0 part 3a)"
-fi
+PAT='probe|FAIL|caught|ok' TAILN=30 run bash scripts/probes/run.sh --gate
 
 # ── 6. Parity bookkeeping (from M1: every Rust public item has its Cyrius name; M8: every Rust test is ported) ────
-if [ -f scripts/surface_parity.py ]; then
-    PAT='MISSING|STALE|UNKNOWN|surface parity' run python3 -I -B scripts/surface_parity.py .
-else
-    skip "scripts/surface_parity.py (M1, with the first public fn)"
-fi
-if [ -f scripts/rust_test_ledger.py ]; then
-    PAT='LEDGER|STALE|rust-test ledger' run python3 -I -B scripts/rust_test_ledger.py . --check
-else
-    skip "scripts/rust_test_ledger.py (M1)"
-fi
+PAT='MISSING|STALE|UNKNOWN|surface parity' run python3 -I -B scripts/surface_parity.py .
+PAT='LEDGER|STALE|rust-test ledger' run python3 -I -B scripts/rust_test_ledger.py . --check
 
 echo "=== staged (must be empty: the maintainer does all git)"
 git diff --cached --name-only

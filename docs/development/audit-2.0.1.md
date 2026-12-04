@@ -192,3 +192,21 @@ the out-of-memory paths keep `*out` and leak no mapping. The suites and the pari
   2.0.0's (the tag's) took 155.2–155.8 µs against 151.1–151.7 (+2.7%), the cost of S1, S3 and S4's guards.
   `docs/benchmarks-rust-v-cyrius.md` has the table.
 - **Gates:** exit 0 in 829 s; the corpus is 177,600 rows on four targets.
+
+**Part 5 (2026-12-04), tooling and the release: T1, T2 and D2 fixed, D1 and D3 settled. Every finding is closed.**
+- **T1:** CI runs the cleanliness check, through `scripts/cleanliness.sh`, which the gates also call: fmt, lint and doc
+  on every file, the generated f64 tier included. It also runs `cyrius vet`, `gen_f64.py --build`,
+  `bench_record.py --check` and the fuzz harness under `--poison=ab`, and counts warnings on both `cyrius test` runs.
+  The test step was checked locally under `bash -e`, as GitHub runs it.
+- **T2:** the gates run every step unconditionally, so a missing tool now fails its step where 2.0.0 reported SKIP.
+  They fuzz under `--poison=ab`, and since part 2 they lint the generated tier.
+- **D1:** the roadmap's 2.0.0 items are checked, and its 2.0.1 and 2.1.0 entries are written (part 1).
+- **D2:** `src/main.cyr`'s comment is fixed.
+- **D3:** `rust-old/` stays through 2.1.0. The roadmap's "after 2.1.0" item moves the tooling's reads to a committed
+  extract before the maintainer deletes it.
+- **Not taken:**
+  - **T3:** selah 1.0.2 leaves `src/fmtf.cyr` byte for byte as 1.0.1, so the vendored pin stays where it is.
+  - **"Returns the bits."** This phrase in f32 doc comments survives into the f64 tier, where a typed f64 is
+    returned. It is still true there, since a float value is its bits, so it was left.
+- **Final gates:** exit 0 in 660 s at 2.0.1, no step skipped. The corpus is 177,600 rows on ELF, `--bounds`, PE and
+  aarch64, coverage is 612 of 615 functions, and the fuzz runs under `--poison=ab`.

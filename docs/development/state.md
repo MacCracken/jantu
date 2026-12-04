@@ -5,9 +5,9 @@
 
 ## Version
 
-**2.0.0** in `VERSION` (M7 part 4, 2026-12-03): the f32 tier, the Cyrius port's first release; the tag is the
-maintainer's. 2.1.0 (M8) adds the f64 tier. The Rust crate 1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release,
-and the functional spec for the port.
+**2.0.1** in `VERSION` (2026-12-04): the P(-1) hardening release on 2.0.0 (the f32 tier), the audit's repairs
+([`audit-2.0.1.md`](audit-2.0.1.md)); the tag is the maintainer's. 2.1.0 (M8) adds the f64 tier. The Rust crate
+1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release, and the functional spec for the port.
 
 ## Port progress
 
@@ -64,8 +64,20 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | 2.0.1 part 2: jantu's soorat module repaired (audit S1–S6): aliased push, `_clone` ×8, limits, readers | done 2026-12-03 |
 | 2.0.1 part 3: the text layer (audit J1–J7): linear midpoint reads, lossy text equality, atomic log init | done 2026-12-04 |
 | 2.0.1 part 4: math and modules (audit X1–X5, M1–M6, S7): one rounding past 2^53, one NaN, three speedups | done 2026-12-04 |
-| 2.0.1 part 5: tooling (CI, the gates) and the 2.0.1 release | next |
-| M8: release 2.1.0, the f64 tier, after 2.0.1 | — |
+| 2.0.1 part 5: tooling (CI, the gates) and the 2.0.1 release | done 2026-12-04: **2.0.1** |
+| M8: release 2.1.0, the f64 tier | next |
+
+**2.0.1 part 5, 2026-12-04: tooling and the release. 2.0.1 complete.**
+- **CI** runs the cleanliness check (the new `scripts/cleanliness.sh`, which the gates call too: fmt, lint and doc on
+  every file, both tiers), `cyrius vet`, the f64 tier's compile, the benchmark twins' check, the fuzz harness under
+  `--poison=ab`, and a warning count on both test runs (audit T1).
+- **The gates** fail on a missing tool instead of skipping it, and fuzz under `--poison=ab` (T2). `src/main.cyr`'s
+  comment is fixed (D2).
+- **Release:** `VERSION` 2.0.1 and `dist/jantu.cyr` regenerated. The CHANGELOG's `[2.0.1] - 2026-12-04` section is
+  ordered Added, Changed, Fixed, Performance, and opens with what a 2.0.0 user gets. The README's banner and the
+  dependency examples name 2.0.1.
+- **Gates:** `scripts/gates.sh` exits 0 in 660 s at 2.0.1, with no step skipped, the fuzz under `--poison=ab` and
+  the cleanliness script with 0 failures; the corpus is 177,600 rows on four targets; coverage 612 of 615 functions.
 
 **2.0.1 part 4, 2026-12-04: math and modules** (audit X1–X5, M1–M6, S7; port-parity.md §42):
 - **Fixed:**
@@ -997,10 +1009,11 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-2.0.1 part 5: tooling and the release (audit T1, T2, D2).
-- **CI** gains `bench_record.py --check`, `gen_f64.py --build`, the fuzz harness, the cleanliness check (fmt, lint,
-  doc, vet, over src/f64/ and tests/f64/ too) and a warning count on `cyrius test`.
-- **The gates** fail on a missing tool instead of skipping it, and fuzz under `--poison=ab`.
-- **`src/main.cyr`**'s stale comment is fixed.
-- **The release:** the CHANGELOG's sections are ordered and cut as `[2.0.1]`, `VERSION` is 2.0.1, SECURITY.md's table
-  is updated, and a final gate run. M8 (2.1.0) follows.
+Tag 2.0.1 (the maintainer's). Then M8: release 2.1.0, the f64 tier (port plan §7's M8 row). Every module's twin is
+already generated, compiled and tested in both tiers; M8 adds:
+- the f64 golden rows (`gen.py`'s 64-bit models, gated at 0 ulp);
+- the `_jnt64_cr_*` primitives exposed, and `[lib.f64]` and `[lib.dual]`;
+- the class F (2) report, with P6's stall table in both tiers;
+- `docs/guides/precision.md` and `VERSION` 2.1.0.
+
+In parts. After 2.1.0, the tooling's reads of `rust-old/` move to a committed extract (roadmap).

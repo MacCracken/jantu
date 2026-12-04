@@ -55,6 +55,7 @@ jobs:
           python3 -I -B scripts/oracle/debug_xcheck.py .
           python3 -I -B scripts/gen_f64.py . --self-test
           python3 -I -B scripts/gen_f64.py . --check
+          python3 -I -B scripts/gen_f64.py . --build
           cyrius distlib --check
 
       - name: Parity bookkeeping
@@ -64,11 +65,20 @@ jobs:
           set -e
           python3 -I -B scripts/surface_parity.py .
           python3 -I -B scripts/rust_test_ledger.py . --check
+          python3 -I -B scripts/bench_record.py . --check
 
       - name: Build
         run: |
           mkdir -p build
           cyrius build src/main.cyr build/${{ github.event.repository.name }}
+
+      - name: Cleanliness
+        # 2.0.1 (audit T1): fmt, lint and doc on every file, the generated f64 tier included, as the gates run them,
+        # and the vet.
+        run: |
+          set -e
+          bash scripts/cleanliness.sh
+          cyrius vet src/main.cyr
 
       - name: Dead-code elimination
         # D5: soorat is in every bundle, and a consumer that never calls it carries none of it (M6 part 3).
@@ -88,6 +98,19 @@ jobs:
         # `cyrius test src/test.cyr` form that hard-failed when the
         # stub didn't exist (Issue 1) and also wouldn't ever exercise
         # tests/${proj}.tcyr.
+        # 2.0.1 (audit T1): the suites must also be warning-free (CLAUDE.md): a line of warning that is not the
+        # vendored stdlib's fails the step, as in the gates.
         run: |
-          cyrius test
-          cyrius test --bounds
+          mkdir -p build
+          for t in "" --bounds; do
+            rc=0
+            cyrius test $t > build/test.log 2>&1 || rc=$?
+            cat build/test.log
+            [ "$rc" -eq 0 ] || exit "$rc"
+            w=$(grep -i warning build/test.log | grep -v '^warning:lib/' | wc -l)
+            [ "$w" -eq 0 ] || { echo "cyrius test $t: $w warning lines"; exit 1; }
+          done
+
+      - name: Fuzz
+        # Every reader of untrusted input, under two poison fills and bounds checks (2.0.1, audit T1, T2).
+        run: cyrius fuzz --poison=ab --bounds
