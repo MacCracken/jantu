@@ -95,14 +95,42 @@ fn jnt_error_new(out: *JntError, code, text, len): i64 {
     return 0;
 }
 
-# 1 when a and b are the same error: the same code and the same text, byte for byte. Rust: the derived `PartialEq`
-# (the same variant and an equal String).
+# 1 when a and b are the same error: the same code and texts that are the same String, as `_jnt_lossy_eq` compares
+# them (byte for byte for UTF-8; 2.0.1, audit J4). Rust: the derived `PartialEq` (the same variant and an equal
+# String).
 #must_use
 fn jnt_error_eq(a: *JntError, b: *JntError): i64 {
-    if (a.code != b.code || a.len != b.len) { return 0; }
-    var n = a.len;
-    if (n == 0) { return 1; }
-    return memeq(a.text, b.text, n);
+    if (a.code != b.code) { return 0; }
+    return _jnt_lossy_eq(a.text, a.len, b.text, b.len);
+}
+
+# 1 when the an bytes at a and the bn bytes at b are the same String as `String::from_utf8_lossy` reads them (each
+# ill-formed subpart one U+FFFD), else 0. That is the String every writer here writes for a text (ADR 002 row 2), so
+# texts that write the same are equal: `x\xff`, `x\xfe` and `x` followed by U+FFFD's own bytes. UTF-8 texts compare
+# byte for byte, and equal bytes take the fast path. A negative length is an empty text. 2.0.1, audit J4: 2.0.0
+# compared the bytes.
+#must_use
+fn _jnt_lossy_eq(a, an, b, bn): i64 {
+    var na = an;
+    var nb = bn;
+    if (na < 0) { na = 0; }
+    if (nb < 0) { nb = 0; }
+    if (na == nb && (na == 0 || memeq(a, b, na) == 1)) { return 1; }
+    var ca[8];
+    var cb[8];
+    var i = 0;
+    var j = 0;
+    while (i < na && j < nb) {
+        i = i + _jnt_utf8_next(a, na, i, &ca);
+        j = j + _jnt_utf8_next(b, nb, j, &cb);
+        var x = load64(&ca);
+        var y = load64(&cb);
+        if (x < 0) { x = 65533; }
+        if (y < 0) { y = 65533; }
+        if (x != y) { return 0; }
+    }
+    if (i < na || j < nb) { return 0; }
+    return 1;
 }
 
 # ── text into caller buffers ──

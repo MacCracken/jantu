@@ -27,7 +27,8 @@
 #    and refuses a raw control byte in a string, as serde_json does anywhere (P7, port-parity.md §4.4).
 # 2. **The document** (`_jnt_json_open` / `_jnt_json_close`): bayan parses the rewritten text into an arena, first one
 #    inside the document's own storage (the caller's stack), then, for a larger tree, a freelist block that starts at
-#    24 times the text and doubles up to 128 times. The arena and the rewritten text are released at close: a read
+#    24 times the text and doubles until it reaches 128 times (the last attempt can be up to twice that). The arena,
+#    the rewritten text and the number index (built on the first binary32 midpoint read) are released at close: a read
 #    keeps nothing past its call, and the global heap is never touched (D8; tests/json.tcyr's soak).
 # 3. **The readers** take values from the tree by serde's rules for each Rust type; each returns 1, or 0 where serde
 #    would refuse the value, and a codec turns a 0 into Err(JNT_ERR_DESERIALIZE):
@@ -514,12 +515,16 @@ const _JNT_JSON_INLINE = 4096;
 
 # A document's state, in the caller's storage (`var doc[_JNT_JSON_DOC]`): the root node (+0), the freelist arena block
 # or 0 (+8), the rewritten text's block (+16) and length (+24), the arena's Allocator (+32, 40 bytes), its bump state
-# (+72, 32 bytes: next, end, base, refusals), then the inline arena (+104).
-const _JNT_JSON_DOC = 4200;
+# (+72, 32 bytes: next, end, base, refusals), the number index's block or 0 (+104) and its count (+112: -1 until the
+# first lookup, -2 when the reader scans instead: a short text, or a block that could not be had; 2.0.1, audit J1),
+# then the inline arena (+120).
+const _JNT_JSON_DOC = 4216;
+const _JNT_JSON_ARENA_AT = 120;
 
-# A freelist arena starts at this many bytes per byte of rewritten text, plus _JNT_JSON_ARENA_PAD, and doubles up to
-# _JNT_JSON_ARENA_LIMIT per byte (plus 64 KiB): a tree is at most 88 times its text (pramana measured: an empty
-# container costs 176 bytes for its 2), so the doubling stops by 128 times.
+# A freelist arena starts at this many bytes per byte of rewritten text, plus _JNT_JSON_ARENA_PAD, and doubles until
+# it reaches _JNT_JSON_ARENA_LIMIT per byte plus 64 KiB, so the last attempt is under twice that bound (192 times the
+# text plus 32 KiB for a text past 512 bytes). A tree is at most 88 times its text (pramana measured: an empty
+# container costs 176 bytes for its 2), so an attempt at or past 128 times holds any tree bayan can build.
 const _JNT_JSON_ARENA_FACTOR = 24;
 const _JNT_JSON_ARENA_PAD = 4096;
 const _JNT_JSON_ARENA_LIMIT = 128;
@@ -596,10 +601,13 @@ fn _jnt_json_parse_in(doc, buf, cap): i64 {
 fn _jnt_json_close(doc): i64 {
     if (load64(doc + 8) != 0) { fl_free(load64(doc + 8)); }
     if (load64(doc + 16) != 0) { fl_free(load64(doc + 16)); }
+    if (load64(doc + 104) != 0) { fl_free(load64(doc + 104)); }
     store64(doc, 0);
     store64(doc + 8, 0);
     store64(doc + 16, 0);
     store64(doc + 24, 0);
+    store64(doc + 104, 0);
+    store64(doc + 112, 0 - 1);
     return 0;
 }
 
@@ -612,6 +620,8 @@ fn _jnt_json_open(doc, text, n): i64 {
     store64(doc + 8, 0);
     store64(doc + 16, 0);
     store64(doc + 24, 0);
+    store64(doc + 104, 0);
+    store64(doc + 112, 0 - 1);
     if (n < 0 || (text == 0 && n > 0)) { return JNT_ERR_DESERIALIZE; }
     # UPSTREAM(L11) stand-in: vec_push_a aborts the process when a vec of capacity c would double past VEC_CAP_MAX,
     # and an array holds at most (n + 1) / 2 elements. A vec starts at 16 and doubles, so it can hold the largest
@@ -626,7 +636,7 @@ fn _jnt_json_open(doc, text, n): i64 {
     var m = _jnt_json_lift(text, n, lb, lcap);
     if (m < 0) { return JNT_ERR_DESERIALIZE; }
     store64(doc + 24, m);
-    var r = _jnt_json_parse_in(doc, doc + 104, _JNT_JSON_DOC - 104);
+    var r = _jnt_json_parse_in(doc, doc + _JNT_JSON_ARENA_AT, _JNT_JSON_DOC - _JNT_JSON_ARENA_AT);
     if (r == 1) { return JNT_ERR_NONE; }
     if (r == 0) { return JNT_ERR_DESERIALIZE; }
     var cap = _JNT_JSON_ARENA_FACTOR * m + _JNT_JSON_ARENA_PAD;
@@ -1054,16 +1064,215 @@ fn _jnt_jr_num_byte(b): i64 {
     return 0;
 }
 
+# The number of number nodes in the tree v, in pre-order (bayan keeps members and elements in document order). Recursion
+# is bounded by bayan's nesting cap (128).
+fn _jnt_jr_num_count(v): i64 {
+    var tag = bayan_json_v_tag(v);
+    if (tag == JTAG_INT || tag == JTAG_FLOAT) { return 1; }
+    var c = 0;
+    if (tag == JTAG_ARR) {
+        var na = bayan_json_v_arr_len(v);
+        var i = 0;
+        while (i < na) {
+            c = c + _jnt_jr_num_count(bayan_json_v_arr_get(v, i));
+            i = i + 1;
+        }
+    }
+    if (tag == JTAG_OBJ) {
+        var no = bayan_json_v_obj_len(v);
+        var k = 0;
+        while (k < no) {
+            c = c + _jnt_jr_num_count(bayan_json_v_obj_val(v, k));
+            k = k + 1;
+        }
+    }
+    return c;
+}
+
+# Stores the address of each number node of the tree v, in pre-order, in the first word of the 16-byte entries at idx
+# from entry k on. Returns the next entry's index.
+fn _jnt_jr_num_fill(v, idx, k): i64 {
+    var tag = bayan_json_v_tag(v);
+    if (tag == JTAG_INT || tag == JTAG_FLOAT) {
+        store64(idx + 16 * k, v);
+        return k + 1;
+    }
+    var at = k;
+    if (tag == JTAG_ARR) {
+        var na = bayan_json_v_arr_len(v);
+        var i = 0;
+        while (i < na) {
+            at = _jnt_jr_num_fill(bayan_json_v_arr_get(v, i), idx, at);
+            i = i + 1;
+        }
+    }
+    if (tag == JTAG_OBJ) {
+        var no = bayan_json_v_obj_len(v);
+        var j = 0;
+        while (j < no) {
+            at = _jnt_jr_num_fill(bayan_json_v_obj_val(v, j), idx, at);
+            j = j + 1;
+        }
+    }
+    return at;
+}
+
+# Restores the max-heap order of the 16-byte entries at idx below entry i, among the first n, by their first word.
+fn _jnt_jr_idx_sift(idx, i, n): i64 {
+    var r = i;
+    while (1 == 1) {
+        var c = 2 * r + 1;
+        if (c >= n) { return 0; }
+        if (c + 1 < n && load64(idx + 16 * (c + 1)) > load64(idx + 16 * c)) { c = c + 1; }
+        if (load64(idx + 16 * r) >= load64(idx + 16 * c)) { return 0; }
+        var a0 = load64(idx + 16 * r);
+        var a1 = load64(idx + 16 * r + 8);
+        store64(idx + 16 * r, load64(idx + 16 * c));
+        store64(idx + 16 * r + 8, load64(idx + 16 * c + 8));
+        store64(idx + 16 * c, a0);
+        store64(idx + 16 * c + 8, a1);
+        r = c;
+    }
+    return 0;
+}
+
+# Sorts the n 16-byte entries at idx by their first word, ascending, unless they already are (bayan's arena hands out
+# the nodes of a pre-order walk in rising addresses, so the heapsort is a guard, never the usual path). Returns 0.
+fn _jnt_jr_idx_sort(idx, n): i64 {
+    var i = 1;
+    var sorted = 1;
+    while (i < n) {
+        if (load64(idx + 16 * (i - 1)) > load64(idx + 16 * i)) { sorted = 0; }
+        i = i + 1;
+    }
+    if (sorted == 1) { return 0; }
+    i = n / 2 - 1;
+    while (i >= 0) {
+        _jnt_jr_idx_sift(idx, i, n);
+        i = i - 1;
+    }
+    var e = n - 1;
+    while (e > 0) {
+        var a0 = load64(idx);
+        var a1 = load64(idx + 8);
+        store64(idx, load64(idx + 16 * e));
+        store64(idx + 8, load64(idx + 16 * e + 8));
+        store64(idx + 16 * e, a0);
+        store64(idx + 16 * e + 8, a1);
+        _jnt_jr_idx_sift(idx, 0, e);
+        e = e - 1;
+    }
+    return 0;
+}
+
+# The rewritten text's length past which a midpoint read builds the number index rather than scanning: a scan of at
+# most this many bytes, for at most one midpoint per nine bytes, costs less than the index's block.
+const _JNT_JR_INDEX_MIN = 512;
+
+# Builds the open document's number index (2.0.1, audit J1): one 16-byte entry per number node, its address and the
+# address of its token in the rewritten text, sorted by node. The k-th number of the tree in pre-order is the k-th
+# number token of the text (the pre-pass keeps each number one token); the scan skips strings with their escapes, so
+# only a number starts with `-` or a digit. 1 when built; 0, with the count set to -2 and nothing kept, when its block
+# can't be had or the counts disagree (the reader then scans as 2.0.0 did).
+fn _jnt_jr_num_index(doc): i64 {
+    var count = _jnt_jr_num_count(_jnt_json_root(doc));
+    var idx = 0;
+    if (count > 0) { idx = fl_alloc(16 * count); }
+    if (count <= 0 || idx == 0) {
+        store64(doc + 112, 0 - 2);
+        return 0;
+    }
+    _jnt_jr_num_fill(_jnt_json_root(doc), idx, 0);
+    var s = load64(doc + 16);
+    var n = load64(doc + 24);
+    var k = 0;
+    var i = 0;
+    while (i < n) {
+        var c = load8(s + i);
+        if (c == 34) {
+            i = i + 1;
+            var open = 1;
+            while (i < n && open == 1) {
+                var d = load8(s + i);
+                if (d == 92) {
+                    i = i + 2;
+                } else {
+                    if (d == 34) { open = 0; }
+                    i = i + 1;
+                }
+            }
+        } elif (c == 45 || (c >= 48 && c <= 57)) {
+            if (k < count) { store64(idx + 16 * k + 8, s + i); }
+            k = k + 1;
+            i = i + 1;
+            while (i < n && _jnt_jr_num_byte(load8(s + i)) == 1) { i = i + 1; }
+        } else {
+            i = i + 1;
+        }
+    }
+    if (k != count) {
+        fl_free(idx);
+        store64(doc + 112, 0 - 2);
+        return 0;
+    }
+    _jnt_jr_idx_sort(idx, count);
+    store64(doc + 104, idx);
+    store64(doc + 112, count);
+    return 1;
+}
+
 # The text of the number node v of the open document doc: (pointer, length) into its rewritten text, or (0, 0) when v
-# is no number of its tree. The k-th number of the tree in pre-order (bayan keeps members and elements in document
-# order) is the k-th number token of the text; the scan skips strings with their escapes, so only a number starts
-# with `-` or a digit.
+# is no number of its tree. For a text past _JNT_JR_INDEX_MIN bytes, the first call builds the document's number index
+# (_jnt_jr_num_index) and each call searches it, so a document of n numbers is read in O(n log n) whatever its
+# numbers. 2.0.0 found the place by a walk of the tree and a scan of the text from its start at every call, quadratic
+# in a document of binary32 midpoints (audit J1). That scan stays for a short text, where it is cheaper than building
+# an index (at most 57 midpoints in 512 bytes), and as the fallback when the index's block can't be had.
 fn _jnt_jr_num_text(doc, v) {
     var tag = bayan_json_v_tag(v);
     if (v == 0 || (tag != JTAG_INT && tag != JTAG_FLOAT)) { return (0, 0); }
+    if (load64(doc + 112) == 0 - 1) {
+        if (load64(doc + 24) > _JNT_JR_INDEX_MIN) {
+            _jnt_jr_num_index(doc);
+        } else {
+            store64(doc + 112, 0 - 2);
+        }
+    }
+    var s = load64(doc + 16);
+    var n = load64(doc + 24);
+    var count = load64(doc + 112);
+    var start = 0;
+    if (count >= 0) {
+        var idx = load64(doc + 104);
+        var lo = 0;
+        var hi = count - 1;
+        while (lo <= hi) {
+            var mid = (lo + hi) / 2;
+            var key = load64(idx + 16 * mid);
+            if (key == v) {
+                start = load64(idx + 16 * mid + 8);
+                lo = hi + 1;
+            } elif (key < v) {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        if (start == 0) { return (0, 0); }
+    } else {
+        start = _jnt_jr_num_scan(doc, v);
+        if (start == 0) { return (0, 0); }
+    }
+    var e = start + 1;
+    while (e < s + n && _jnt_jr_num_byte(load8(e)) == 1) { e = e + 1; }
+    return (start, e - start);
+}
+
+# 2.0.0's lookup, the fallback: the address of the number node v's token in doc's rewritten text, found by its
+# pre-order place (_jnt_jr_num_pos) and a scan of the text from its start, or 0.
+fn _jnt_jr_num_scan(doc, v): i64 {
     var st[8];
     store64(&st, 0);
-    if (_jnt_jr_num_pos(_jnt_json_root(doc), v, &st) == 0) { return (0, 0); }
+    if (_jnt_jr_num_pos(_jnt_json_root(doc), v, &st) == 0) { return 0; }
     var want = load64(&st);
     var s = load64(doc + 16);
     var n = load64(doc + 24);
@@ -1084,16 +1293,15 @@ fn _jnt_jr_num_text(doc, v) {
                 }
             }
         } elif (c == 45 || (c >= 48 && c <= 57)) {
-            var start = i;
+            if (k == want) { return s + i; }
+            k = k + 1;
             i = i + 1;
             while (i < n && _jnt_jr_num_byte(load8(s + i)) == 1) { i = i + 1; }
-            if (k == want) { return (s + start, i - start); }
-            k = k + 1;
         } else {
             i = i + 1;
         }
     }
-    return (0, 0);
+    return 0;
 }
 
 # An f32: any JSON number of the open document doc, as the binary32 nearest its decimal text (ties to even; ±∞ past
@@ -1143,10 +1351,10 @@ fn _jnt64_jr_num(doc, v, out): i64 {
 }
 
 # A `[f32; N]` (or a Vec<f32> of the length _jnt_jr_len gave): a JSON array of exactly n numbers, read by _jnt_jr_num
-# into the n binary32 slots at p. 1, or 0.
+# into the n binary32 slots at p. 1, or 0 (also for a negative n, which _jnt_jr_len's -1 for a non-array would match).
 #must_use
 fn _jnt_jr_nums(doc, v, p, n): i64 {
-    if (_jnt_jr_len(v) != n) { return 0; }
+    if (n < 0 || _jnt_jr_len(v) != n) { return 0; }
     var k = 0;
     while (k < n) {
         if (_jnt_jr_num(doc, bayan_json_v_arr_get(v, k), p + 4 * k) == 0) { return 0; }
@@ -1158,7 +1366,7 @@ fn _jnt_jr_nums(doc, v, p, n): i64 {
 # The f64 twin of _jnt_jr_nums: n numbers into the n binary64 slots at p. 1, or 0.
 #must_use
 fn _jnt64_jr_nums(doc, v, p, n): i64 {
-    if (_jnt_jr_len(v) != n) { return 0; }
+    if (n < 0 || _jnt_jr_len(v) != n) { return 0; }
     var k = 0;
     while (k < n) {
         if (_jnt64_jr_num(doc, bayan_json_v_arr_get(v, k), p + 8 * k) == 0) { return 0; }

@@ -10,4 +10,5 @@ fmt
 bayan
 freelist
 result
+atomic
 io

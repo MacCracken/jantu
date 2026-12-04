@@ -24,6 +24,17 @@ the f64 tier, follows as 2.1.0.
   read the element after the growth had freed its block: two elements then owned one text, which was freed twice, and
   a block over 4 KiB faulted. The push now copies such an argument first and leaves element i with no text. It applies
   to AgentField, SocialGraph's nodes and edges, TerritoryMap and a path's waypoints.
+- **json: linear-time reads of midpoint numbers** (audit J1). The f32 reader goes back to a number's text when its f64
+  is exactly a binary32 midpoint. In 2.0.0 it found that text with a tree walk and a text scan per number, so a
+  hostile document of midpoints read in quadratic time: 16,000 of them in 15.2 s. A text past 512 bytes now builds a
+  sorted number index once, and the same document reads in 25 ms. No value changes.
+- **Text equality** (audit J4). `jnt_error_eq` and soorat's `_eq` compare texts as the Strings `from_utf8_lossy` makes
+  of them, as the writers write them and Rust compares them. In 2.0.0, `x\xff` and `x\xfe`, which both write
+  `"x\u{fffd}"`, compared unequal. 196 golden rows pin it.
+- **logging: one install across threads** (audit J3). `jnt_log_try_init` takes its flag by compare-and-swap. 2.0.0's
+  load and store let several first calls on several threads all answer Ok.
+- **json: a negative count** (audit J2) is refused by `_jnt_jr_nums` and its f64 twin. SECURITY.md and ADR 002 row 13
+  record that `getenv` reads `/proc/self/environ` and keeps about 16 KiB (J5). Two comments are corrected (J6, J7).
 - **soorat: hardening** (audit S3–S6). A reserve past 2⁶² items no longer wraps its count and answers Ok without room.
   A text past 2⁶² bytes is out of memory. The readers check every push, and the docs say `*out` is overwritten without
   being dropped.

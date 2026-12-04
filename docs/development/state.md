@@ -62,8 +62,33 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | done 2026-12-03: **M7 complete, 2.0.0** |
 | 2.0.1 part 1: the P(-1) audit (`audit-2.0.1.md`): four reviews of `src/`, the tooling and docs, 1,000,000-input fuzz | done 2026-12-03 |
 | 2.0.1 part 2: jantu's soorat module repaired (audit S1–S6): aliased push, `_clone` ×8, limits, readers | done 2026-12-03 |
-| 2.0.1 parts 3–5: the text layer, math and modules, tooling and the release | next |
+| 2.0.1 part 3: the text layer (audit J1–J7): linear midpoint reads, lossy text equality, atomic log init | done 2026-12-04 |
+| 2.0.1 parts 4–5: math and modules, tooling and the release | next |
 | M8: release 2.1.0, the f64 tier, after 2.0.1 | — |
+
+**2.0.1 part 3, 2026-12-04: the text layer** (audit J1–J7; port-parity.md §41):
+- **Fixed:**
+  - a document of binary32 midpoints reads in linear time: a number index built once for a text past 512 bytes, and
+    16,000 midpoints in 25 ms against 15.2 s (J1);
+  - texts compare as the Strings they write, in `jnt_error_eq` and soorat's `_eq` (J4);
+  - `jnt_log_try_init` installs by compare-and-swap (J3);
+  - a negative count is refused by the float-array readers (J2);
+  - the environment read and its 16 KiB cache are documented (J5), and two comments corrected (J6, J7).
+- **Proof:**
+  - `tests/json.tcyr` has 151 assertions, among them the index against the scan on 500 numbers;
+  - `tests/error.tcyr` has 115;
+  - 196 appended soorat rows pass, and the corpus is 177,430 rows;
+  - a scratch eight-thread race separated the old flag from the compare-and-swap (300 of 300 rounds against 0).
+- **Speed:**
+  - the single-midpoint read bench is 1.451 µs against 1.438. A short text keeps the scan; the index first built for
+    every text cost 11%.
+  - part 2's push is within noise of 2.0.0 (152.7 against 152.0–152.6 µs a 1,000-agent build), after the aliased
+    case moved into a helper.
+  - The full-bench rounds after the gates ran at load 5–6, with every row, untouched ones included, 5–9% slow. The
+    paired, interleaved timings stand as the evidence.
+- **Gates:** `scripts/gates.sh` exits 0 in 671 s; the corpus is 177,430 rows on four targets; coverage 612 of 615. The
+  first run failed the lint loop and `cyrius audit` on a comment line past 120 columns in soorat's header (and its f64
+  twin); the loop added in part 2 caught it.
 
 **2.0.1 part 2, 2026-12-03: jantu's soorat module repaired** (audit S1–S6; port-parity.md §40):
 - **Fixed:** a push copies an argument that is the container's own element before the container grows, and leaves
@@ -72,8 +97,9 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 - **Proof:** `tests/soorat.tcyr` has 172 assertions in both tiers (from 123). 65 new `clone` rows pass (the corpus is
   177,234, the earlier soorat rows an exact prefix). The fuzz harness clones and pushes aliased under `--poison=ab`.
   The audit's probes are clean.
-- **Cost:** the aliased-push check is inline, so an ordinary push takes 2.0.0's path; about 2% on a 1,000-agent
-  build, paired and pinned on a loaded host.
+- **Cost:** the aliased-push check is inline, so an ordinary push takes 2.0.0's path. Measured at about 2% on a
+  loaded host; part 3 found 3% on a quiet one and moved the aliased case into a helper, which brought the push
+  within noise of 2.0.0.
 - **Gates:** `scripts/gates.sh` exits 0 in 683 s; the corpus is 177,234 rows on four targets; coverage 612 of 615 functions (99%). The first run failed `cyrius audit` on one line of the generated f64 suite past 120 columns,
   which the gates' own lint loop skipped: the loop now lints `src/f64/` and `tests/f64/` too (audit T2, early).
 
@@ -953,8 +979,17 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-2.0.1 part 3: the text layer (audit J1–J7). The f32 JSON reader's midpoint path gets a number-to-text index built once
-per document, so a document of midpoint numbers reads in linear time. `_jnt_jr_nums` refuses a negative count.
-`jnt_log_try_init` installs with a compare-and-swap. Texts compare as the lossy Strings they stand for
-(`jnt_error_eq`, soorat's `_eq`). SECURITY.md and ADR 002 row 13 record the environment read and its cache. The two
-doc fixes. Then part 4 (math and modules, the speedups proven) and part 5 (tooling and the 2.0.1 release).
+2.0.1 part 4: math and modules (audit X1–X5, M1–M6, S7):
+- `_jnt_of_int` rounds once above 2^53 (X1);
+- `_jnt_cr_expf`'s early-outs where it saturates to +0 or +inf (X2), bit-identical;
+- the crf32 doc numbers (X3, X4) and the max/min ±0 wording, with an ADR 002 row (X5);
+- `update_priority` reads its one weight (M1);
+- `#must_use` on `jnt_aggregate_pressure` (M3);
+- ADR 002 row 17 amended for TAU and π (M4);
+- the f32 sources' comments made precision-free (M5);
+- a fixed NaN for an out-of-range variant (M6);
+- the inlined two-parameter store in `from_agents` (S7);
+- the out-pointer convention documented (M2);
+- post-review benchmarks.
+
+Then part 5: tooling (CI, the gates' scaffolding, `--poison=ab`) and the 2.0.1 release.

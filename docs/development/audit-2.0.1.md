@@ -101,8 +101,9 @@ the out-of-memory paths keep `*out` and leak no mapping. The suites and the pari
 - **S1:** a push whose argument lies inside the container copies that record before the container grows, and clears
   the text of the element at the argument's index (`_jnt_soorat_index`). This applies to AgentField, SocialGraph's
   nodes and edges, TerritoryMap and a path's waypoints. Any other argument takes 2.0.0's path, and the range test
-  is written inline. An interleaved, pinned timing of 2.0.0's push against the new one, on a loaded host, puts the
-  cost at about 2% of a 1,000-agent build, within the noise.
+  is written inline. Part 2 measured the cost at about 2% of a 1,000-agent build, on a loaded host. Part 3, on a quiet
+  one, measured that form at 3% (4.7 ns a push). The aliased case therefore moved to a helper of its own, so an
+  ordinary push is 2.0.0's code behind one range test: 152.7 µs against 152.0–152.6, within the noise.
 - **S2:** `jnt_<type>_clone` is added for the eight owning types. The guides and ADR 002 row 6 say a record that owns
   blocks is never copied by assignment. `surface_parity.py` counts the eight `Clone` derives: soorat is 55 of 55, and
   2.0.0 would have shown 8 missing.
@@ -124,3 +125,36 @@ the out-of-memory paths keep `*out` and leak no mapping. The suites and the pari
 - **Probes:** the audit's probes now show one owner per text, and the large-block push survives.
 - **Gates:** exit 0 in 683 s; coverage 612 of 615 functions. The first run failed `cyrius audit` on a generated f64
   line past 120 columns, which the gates' lint loop did not read; it now lints `src/f64/` and `tests/f64/` (part of T2, done early).
+
+**Part 3 (2026-12-04), the text layer: J1–J7 fixed.**
+- **J1:** for a rewritten text past 512 bytes, the first binary32-midpoint read builds a number index. It holds one
+  entry per number node, the node's address and its token's, and is sorted by node: a heapsort guards the order
+  bayan's arena already gives. Each lookup is then a binary search, and the index is freed at close. A short text
+  keeps 2.0.0's scan, at most 57 midpoints in 512 bytes, which costs less than the index's block. So does a document
+  whose index block can't be had, so the answer never changes.
+- **J2:** both float-array readers refuse a negative count.
+- **J3:** `jnt_log_try_init` takes its flag by `atomic_cas`.
+- **J4:** `_jnt_lossy_eq` (src/error.cyr) compares texts as the Strings `from_utf8_lossy` makes of them, for
+  `jnt_error_eq` and soorat's `_eq`. The model compares the same way.
+- **J5:** SECURITY.md, ADR 002 row 13 and `jnt_log_try_init`'s doc record the environment read and its 16 KiB cache.
+- **J6, J7:** the comments are corrected.
+
+**Evidence:**
+- **J1 timing:** the audit's probe reads 16,000 midpoints (304 KB) in 25 ms, against 15,222 ms. 8,000 `-16777217`
+  read in 7 ms, against 2,616.
+- **J1 tests:** `tests/json.tcyr` gains a group checking that the index and the scan find the same token for each of
+  500 numbers among strings full of digits and escapes. It also checks the midpoints' rounding, the fallback's equal
+  values, the heapsort on shuffled entries, a negative count's refusal, and 1,000 reads with no heap or arena growth.
+  It has 151 assertions.
+- **J3:** a scratch race released eight threads at once on the first `try_init`, over 300 rounds. 2.0.0's flag let
+  more than one through in all 300; the compare-and-swap, in none. The race needs the stdlib's `thread`, which jantu
+  does not depend on, so it stays a probe.
+- **J4:** `tests/error.tcyr` reaches 115 assertions. 196 appended soorat rows compare four types over seven texts:
+  `x\xff`, `x\xfe`, U+FFFD's bytes, `x\xff\xff`, `x`, and two cut sequences. 108 of the pairs are equal, and all 196
+  rows pass. The earlier rows are an exact prefix, and the corpus is 177,430 rows.
+- **Speed:** the bench's single-midpoint read is 1.451 µs against 2.0.0's 1.438. A short text keeps the scan; building
+  an index for every text had cost 11%. The other JSON rows are unchanged.
+- **Gates:** exit 0 in 671 s.
+  - The first run failed on a comment past 120 columns in soorat's header, caught by part 2's lint loop.
+  - Part 2's push was re-timed on a quiet host at 3%, and its aliased case moved into a helper: it is now within noise
+    of 2.0.0 (S1 above).

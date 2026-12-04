@@ -7,8 +7,8 @@
 # over `vec![…]` and `String::from(…)`; here each has a `new` that copies its texts into blocks of its own, a container
 # grows by push (which moves an element in, its texts with it, as Vec::push does: the moved-from record keeps no text)
 # or reserve, `_len` / `_at` read it, `_drop` frees what it owns, and `_eq` is the derived PartialEq (floats compared as
-# floats, texts byte for byte). The node and edge ids, u32s in 1.2.0, saturate into u32's range (ADR 002 row 7); the
-# region's owner is a u64's word (row 8).
+# floats, texts as the Strings they write: byte for byte for UTF-8). The node and edge ids, u32s in 1.2.0, saturate
+# into u32's range (ADR 002 row 7); the region's owner is a u64's word (row 8).
 #
 # The one module that allocates (D8, ADR 002 row 6). A structure lives in the caller's storage and owns freelist
 # blocks (fl_alloc, and fl_calloc for SwarmField's zeroed grids), which its jnt_<type>_drop releases with fl_free; an
@@ -330,7 +330,7 @@ fn jnt_agent_viz_drop(p: *JntAgentViz): i64 {
 }
 
 # 1 when the agents are equal as Rust's derived PartialEq compares them (every float as a float, so a NaN is unequal
-# and −0 equals +0; the states byte for byte), else 0. Rust: `AgentViz: PartialEq`.
+# and −0 equals +0; the states as the Strings they write), else 0. Rust: `AgentViz: PartialEq`.
 #must_use
 fn jnt_agent_viz_eq(a: *JntAgentViz, b: *JntAgentViz): i64 {
     if (a.position_x != b.position_x || a.position_y != b.position_y || a.position_z != b.position_z) { return 0; }
@@ -378,24 +378,31 @@ fn jnt_agent_field_reserve(p: *JntAgentField, n): Result {
 # field grows, and agent i is the one left with no text. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved, when the
 # field can't grow. Rust: `Vec::push`.
 fn jnt_agent_field_push(p: *JntAgentField, viz: *JntAgentViz): Result {
-    var j = 0 - 1;
     if (viz >= p.agents && viz < p.agents + p.agents_len) {
-        j = _jnt_soorat_index(p.agents, p.agents_len, sizeof(JntAgentViz), viz);
-    }
-    var rec: JntAgentViz;
-    var from: *JntAgentViz = viz;
-    if (j >= 0) {
-        _jnt_soorat_copy(&rec, viz, sizeof(JntAgentViz));
-        from = &rec;
+        var j = _jnt_soorat_index(p.agents, p.agents_len, sizeof(JntAgentViz), viz);
+        return _jnt_agent_field_push_own(p, viz, j);
     }
     var t, e = jnt_agent_field_reserve(p, 1);
     if (is_err_result(t) == 1) { return Err(e); }
-    _jnt_soorat_copy(p.agents + p.agents_len, from, sizeof(JntAgentViz));
+    _jnt_soorat_copy(p.agents + p.agents_len, viz, sizeof(JntAgentViz));
     p.agents_len = p.agents_len + 1;
-    var src: *JntAgentViz = viz;
-    if (j >= 0) { src = p.agents + j; }
-    src.state = 0;
-    src.state_len = 0;
+    viz.state = 0;
+    viz.state_len = 0;
+    return Ok(0);
+}
+
+# jnt_agent_field_push for an argument that is the field's own agent j: the record is copied before the field grows,
+# and agent j is left with no text. Its own function, so that every other push declares no record.
+fn _jnt_agent_field_push_own(p: *JntAgentField, viz: *JntAgentViz, j): Result {
+    var rec: JntAgentViz;
+    _jnt_soorat_copy(&rec, viz, sizeof(JntAgentViz));
+    var t, e = jnt_agent_field_reserve(p, 1);
+    if (is_err_result(t) == 1) { return Err(e); }
+    _jnt_soorat_copy(p.agents + p.agents_len, &rec, sizeof(JntAgentViz));
+    p.agents_len = p.agents_len + 1;
+    var own: *JntAgentViz = p.agents + j;
+    own.state = 0;
+    own.state_len = 0;
     return Ok(0);
 }
 
@@ -718,7 +725,7 @@ fn jnt_migration_path_drop(p: *JntMigrationPath): i64 {
 }
 
 # 1 when the paths are equal as Rust's derived PartialEq compares them (the waypoints and timestamps value by value,
-# the labels byte for byte), else 0. Rust: `MigrationPath: PartialEq`.
+# the labels as the Strings they write), else 0. Rust: `MigrationPath: PartialEq`.
 #must_use
 fn jnt_migration_path_eq(a: *JntMigrationPath, b: *JntMigrationPath): i64 {
     if (a.waypoints_len != b.waypoints_len || a.timestamps_len != b.timestamps_len) { return 0; }
@@ -909,24 +916,31 @@ fn jnt_social_graph_reserve(p: *JntSocialGraph, nn, ne): Result {
 # before the nodes grow, and that node is the one left with no text. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved.
 # Rust: `nodes.push`.
 fn jnt_social_graph_push_node(p: *JntSocialGraph, n: *JntSocialNode): Result {
-    var j = 0 - 1;
     if (n >= p.nodes && n < p.nodes + p.nodes_len) {
-        j = _jnt_soorat_index(p.nodes, p.nodes_len, sizeof(JntSocialNode), n);
-    }
-    var rec: JntSocialNode;
-    var from: *JntSocialNode = n;
-    if (j >= 0) {
-        _jnt_soorat_copy(&rec, n, sizeof(JntSocialNode));
-        from = &rec;
+        var jn = _jnt_soorat_index(p.nodes, p.nodes_len, sizeof(JntSocialNode), n);
+        return _jnt_social_graph_push_own_node(p, n, jn);
     }
     var t, e = jnt_social_graph_reserve(p, 1, 0);
     if (is_err_result(t) == 1) { return Err(e); }
-    _jnt_soorat_copy(p.nodes + p.nodes_len, from, sizeof(JntSocialNode));
+    _jnt_soorat_copy(p.nodes + p.nodes_len, n, sizeof(JntSocialNode));
     p.nodes_len = p.nodes_len + 1;
-    var src: *JntSocialNode = n;
-    if (j >= 0) { src = p.nodes + j; }
-    src.role = 0;
-    src.role_len = 0;
+    n.role = 0;
+    n.role_len = 0;
+    return Ok(0);
+}
+
+# jnt_social_graph_push_node for an argument that is the graph's own node j: the record is copied before the nodes
+# grow, and node j is left with no text.
+fn _jnt_social_graph_push_own_node(p: *JntSocialGraph, n: *JntSocialNode, j): Result {
+    var rec: JntSocialNode;
+    _jnt_soorat_copy(&rec, n, sizeof(JntSocialNode));
+    var t, e = jnt_social_graph_reserve(p, 1, 0);
+    if (is_err_result(t) == 1) { return Err(e); }
+    _jnt_soorat_copy(p.nodes + p.nodes_len, &rec, sizeof(JntSocialNode));
+    p.nodes_len = p.nodes_len + 1;
+    var own: *JntSocialNode = p.nodes + j;
+    own.role = 0;
+    own.role_len = 0;
     return Ok(0);
 }
 
@@ -934,24 +948,31 @@ fn jnt_social_graph_push_node(p: *JntSocialGraph, n: *JntSocialNode): Result {
 # before the edges grow, and that edge is the one left with no text. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved.
 # Rust: `edges.push`.
 fn jnt_social_graph_push_edge(p: *JntSocialGraph, e: *JntSocialEdge): Result {
-    var j = 0 - 1;
     if (e >= p.edges && e < p.edges + p.edges_len) {
-        j = _jnt_soorat_index(p.edges, p.edges_len, sizeof(JntSocialEdge), e);
-    }
-    var rec: JntSocialEdge;
-    var from: *JntSocialEdge = e;
-    if (j >= 0) {
-        _jnt_soorat_copy(&rec, e, sizeof(JntSocialEdge));
-        from = &rec;
+        var je = _jnt_soorat_index(p.edges, p.edges_len, sizeof(JntSocialEdge), e);
+        return _jnt_social_graph_push_own_edge(p, e, je);
     }
     var t, err = jnt_social_graph_reserve(p, 0, 1);
     if (is_err_result(t) == 1) { return Err(err); }
-    _jnt_soorat_copy(p.edges + p.edges_len, from, sizeof(JntSocialEdge));
+    _jnt_soorat_copy(p.edges + p.edges_len, e, sizeof(JntSocialEdge));
     p.edges_len = p.edges_len + 1;
-    var src: *JntSocialEdge = e;
-    if (j >= 0) { src = p.edges + j; }
-    src.relation = 0;
-    src.relation_len = 0;
+    e.relation = 0;
+    e.relation_len = 0;
+    return Ok(0);
+}
+
+# jnt_social_graph_push_edge for an argument that is the graph's own edge j: the record is copied before the edges
+# grow, and edge j is left with no text.
+fn _jnt_social_graph_push_own_edge(p: *JntSocialGraph, e: *JntSocialEdge, j): Result {
+    var rec: JntSocialEdge;
+    _jnt_soorat_copy(&rec, e, sizeof(JntSocialEdge));
+    var t, err = jnt_social_graph_reserve(p, 0, 1);
+    if (is_err_result(t) == 1) { return Err(err); }
+    _jnt_soorat_copy(p.edges + p.edges_len, &rec, sizeof(JntSocialEdge));
+    p.edges_len = p.edges_len + 1;
+    var own: *JntSocialEdge = p.edges + j;
+    own.relation = 0;
+    own.relation_len = 0;
     return Ok(0);
 }
 

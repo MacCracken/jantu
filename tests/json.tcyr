@@ -440,6 +440,118 @@ fn memory() {
     return 0;
 }
 
+# 2.0.1 (audit J1): the number index. In a document of 500 numbers among strings full of digits, minus signs and
+# escaped quotes, nested in arrays and objects, the index finds every number's token where 2.0.0's scan does; the
+# midpoints round as their text says; with the index marked unbuildable the reader falls back to the scan with the
+# same values; the heapsort guard orders entries it is handed out of order; and 1,000 reads keep nothing.
+fn number_index() {
+    test_group("json: the number index (2.0.1, J1)");
+    var text = alloc(300 * 48 + 2);
+    store8(text, 91);
+    var w = 1;
+    var k = 0;
+    while (k < 300) {
+        var piece = "{\"s\":\"-1\\\"2 7\",\"v\":[1.0000000596046448]}";
+        if (k % 3 == 1) { piece = "{\"s\":\"9,-3\\\\\",\"v\":[-16777217,0.5]}"; }
+        if (k % 3 == 2) { piece = "{\"s\":\"\",\"v\":[[2.5e-1],{\"x\":-0.0}]}"; }
+        if (k > 0) {
+            store8(text + w, 44);
+            w = w + 1;
+        }
+        var pl = strlen(piece);
+        memcpy(text + w, piece, pl);
+        w = w + pl;
+        k = k + 1;
+    }
+    store8(text + w, 93);
+    w = w + 1;
+    var doc[_JNT_JSON_DOC];
+    assert_eq(_jnt_json_open(&doc, text, w), JNT_ERR_NONE, "the document opens");
+    var count = _jnt_jr_num_count(_jnt_json_root(&doc));
+    assert_eq(count, 500, "500 numbers in pre-order");
+    var nodes = alloc(16 * count);
+    _jnt_jr_num_fill(_jnt_json_root(&doc), nodes, 0);
+    var same = 1;
+    var i = 0;
+    while (i < count) {
+        var v = load64(nodes + 16 * i);
+        var p, pn = _jnt_jr_num_text(&doc, v);
+        if (p == 0 || p != _jnt_jr_num_scan(&doc, v)) { same = 0; }
+        i = i + 1;
+    }
+    assert_eq(same, 1, "the index and the scan find the same token for every number");
+    assert(load64(&doc + 112) == count && load64(&doc + 104) != 0, "the index was built once, with every number");
+    var up = 0;
+    var even = 0;
+    i = 0;
+    while (i < count) {
+        var x: f32 = f32_from(0.0);
+        var rx = _jnt_jr_num(&doc, load64(nodes + 16 * i), &x);
+        if (rx == 1 && b32(x) == 0x3F800001) { up = up + 1; }
+        if (b32(x) == 0xCB800000) { even = even + 1; }
+        i = i + 1;
+    }
+    assert(up == 100 && even == 100, "1.0000000596046448 rounds up and -16777217 to even, 100 of each");
+    var idx = load64(&doc + 104);
+    store64(&doc + 104, 0);
+    store64(&doc + 112, 0 - 2);
+    var fallback = 1;
+    i = 0;
+    while (i < count) {
+        var y: f32 = f32_from(0.0);
+        var z: f32 = f32_from(0.0);
+        var ry = _jnt_jr_num(&doc, load64(nodes + 16 * i), &y);
+        store64(&doc + 104, idx);
+        store64(&doc + 112, count);
+        var rz = _jnt_jr_num(&doc, load64(nodes + 16 * i), &z);
+        store64(&doc + 104, 0);
+        store64(&doc + 112, 0 - 2);
+        if (ry != 1 || rz != 1 || b32(y) != b32(z)) { fallback = 0; }
+        i = i + 1;
+    }
+    assert_eq(fallback, 1, "without the index the scan gives the same values");
+    store64(&doc + 104, idx);
+    store64(&doc + 112, count);
+    _jnt_json_close(&doc);
+    var entries = alloc(16 * 64);
+    i = 0;
+    while (i < 64) {
+        store64(entries + 16 * i, 1000 - 7 * ((i * 37) % 64));
+        store64(entries + 16 * i + 8, 0 - (1000 - 7 * ((i * 37) % 64)));
+        i = i + 1;
+    }
+    _jnt_jr_idx_sort(entries, 64);
+    var ordered = 1;
+    i = 0;
+    while (i < 64) {
+        if (i > 0 && load64(entries + 16 * (i - 1)) >= load64(entries + 16 * i)) { ordered = 0; }
+        if (load64(entries + 16 * i + 8) != 0 - load64(entries + 16 * i)) { ordered = 0; }
+        i = i + 1;
+    }
+    assert_eq(ordered, 1, "the heapsort orders shuffled entries and moves each value with its key");
+    # 2.0.1 (audit J2): a negative count matches no value, though _jnt_jr_len answers -1 for a non-array.
+    var nd = open("{\"a\":1}");
+    var slots[16];
+    assert_eq(_jnt_jr_len(nd), 0 - 1, "an object has no array length");
+    assert_eq(_jnt_jr_nums(&_t_doc, nd, &slots, 0 - 1), 0, "n = -1 is refused, not read as nothing");
+    assert_eq(_jnt64_jr_nums(&_t_doc, nd, &slots, 0 - 1), 0, "and in the f64 twin");
+    var before = alloc_used();
+    var arena = 0;
+    var round = 0;
+    var ok = 1;
+    while (round < 1000) {
+        if (round == 10) { arena = _fl_arena_pos; }
+        if (_jnt_json_open(&doc, text, w) != JNT_ERR_NONE) { ok = 0; }
+        var q: f32 = f32_from(0.0);
+        if (_jnt_jr_num(&doc, load64(nodes), &q) != 1) { ok = 0; }
+        _jnt_json_close(&doc);
+        round = round + 1;
+    }
+    assert_eq(ok, 1, "1,000 reads, each building its index");
+    assert(alloc_used() == before && _fl_arena_pos == arena, "and neither the heap nor the arena moved");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -452,6 +564,7 @@ fn main() {
     midpoint_place();
     long_exponent();
     memory();
+    number_index();
     _jnt_json_close(&_t_doc);
     return assert_summary();
 }

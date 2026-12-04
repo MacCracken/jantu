@@ -35,12 +35,12 @@ fn _jnt_soorat_text(text, n): i64 {
     return p;
 }
 
-# 1 when the two texts (a pointer and a length each) hold the same bytes, as Rust compares Strings; else 0.
+# 1 when the two texts (a pointer and a length each) are the same String as `String::from_utf8_lossy` reads them,
+# as Rust compares Strings (src/error.cyr's _jnt_lossy_eq: byte for byte for UTF-8); else 0. 2.0.1, audit J4: 2.0.0
+# compared the bytes, so two texts that write the same could compare unequal.
 #must_use
 fn _jnt_soorat_text_eq(a, an, b, bn): i64 {
-    if (an != bn) { return 0; }
-    if (an <= 0) { return 1; }
-    return memeq(a, b, an);
+    return _jnt_lossy_eq(a, an, b, bn);
 }
 
 # The capacity a buffer of capacity cap grows to so that it holds need items: twice cap, at least 4, at least need.

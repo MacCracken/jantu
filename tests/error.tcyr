@@ -207,6 +207,21 @@ fn error_value() {
     assert_eq(jnt_error_eq(&a, &b), 0, "another text differs");
     _err(&b, JNT_ERR_INVALID_DRIVE, "bb");
     assert_eq(jnt_error_eq(&a, &b), 0, "a longer text differs");
+    # 2.0.1 (audit J4): texts compare as the Strings they write. `x\xff`, `x\xfe`, `x` and U+FFFD's own bytes, and a
+    # cut three-byte sequence all write `x` and one U+FFFD; two ill-formed bytes write two.
+    jnt_error_new(&a, JNT_ERR_INVALID_DRIVE, "x\xff", 2);
+    jnt_error_new(&b, JNT_ERR_INVALID_DRIVE, "x\xfe", 2);
+    assert_eq(jnt_error_eq(&a, &b), 1, "x\\xff == x\\xfe: both are \"x\\u{fffd}\"");
+    jnt_error_new(&b, JNT_ERR_INVALID_DRIVE, "x\xef\xbf\xbd", 4);
+    assert_eq(jnt_error_eq(&a, &b), 1, "x\\xff == x and U+FFFD's bytes");
+    jnt_error_new(&b, JNT_ERR_INVALID_DRIVE, "x\xe2\x82", 3);
+    assert_eq(jnt_error_eq(&a, &b), 1, "x\\xff == x and a cut three-byte sequence");
+    jnt_error_new(&b, JNT_ERR_INVALID_DRIVE, "x\xff\xff", 3);
+    assert_eq(jnt_error_eq(&a, &b), 0, "one U+FFFD is not two");
+    jnt_error_new(&b, JNT_ERR_INVALID_DRIVE, "x", 1);
+    assert_eq(jnt_error_eq(&a, &b), 0, "x\\xff is not x");
+    jnt_error_new(&b, JNT_ERR_INVALID_BEHAVIOR, "x\xfe", 2);
+    assert_eq(jnt_error_eq(&a, &b), 0, "the same String under another variant differs");
     return 0;
 }
 

@@ -2203,5 +2203,22 @@ in Rust, and four hardening gaps. All six are fixed, with no golden row changed.
 - **Readers (S5).** They check every push.
 
 **Cost.** The push's range test is inline, and the copy runs only for an aliased argument. A pinned, interleaved
-timing of 2.0.0's push against the new one puts it at about 2% of a 1,000-agent build. The host was loaded (load
-average 28–48), so only the paired ratio means anything.
+timing of 2.0.0's push against the new one put it at about 2% of a 1,000-agent build, on a host at load average
+28–48. Part 3 re-timed it on a quiet host at 3% (4.7 ns a push), most of it bookkeeping on every call. The aliased
+case moved into a helper of its own (`_jnt_agent_field_push_own` and the graph's two). An ordinary push is now
+2.0.0's code behind one range test, at 152.7 µs a build against 152.0–152.6, within the noise (§41).
+
+## 41. 2.0.1 part 3: the text layer repaired (2026-12-04)
+
+- **The midpoint read is linear (J1).** An f64 that is exactly a binary32 midpoint sends the f32 reader to the
+  number's decimal text. 2.0.0 found the text with a tree walk and a text scan from byte 0 on every read, so a hostile
+  document of midpoints read in quadratic time: 16,000 of them in 15.2 s. A text past 512 bytes now builds, on its
+  first midpoint, a sorted index from number node to token, searched in O(log n). The same document reads in 25 ms.
+  The index is freed at close. Short texts keep the scan, which is cheaper there. No row changed.
+- **Texts compare as Strings (J4).** `jnt_error_eq` and soorat's `_eq` compare the Strings `from_utf8_lossy` makes,
+  which is what the writers write and what Rust's derived `PartialEq` compares. The model's `so_teq` does the same.
+  The 196 appended rows are the only ones the change touches.
+- **Logging installs once across threads (J3)**, by a compare-and-swap. A scratch race (eight threads, 300 rounds)
+  separated 2.0.0's flag, which failed in 300 of 300 rounds, from the new one, which failed in none.
+- **Guards and docs (J2, J5–J7):** a negative count is refused by the float-array readers. The environment read and
+  its cache are documented. Two comments are corrected.

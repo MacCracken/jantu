@@ -5720,6 +5720,7 @@ def soorat_rows():
     soorat_eq_rows(m)
     soorat_codec_rows(m)
     soorat_clone_rows(m)
+    soorat_lossy_eq_rows(m)
     return m
 
 
@@ -5812,8 +5813,13 @@ def so_feq(a, b):
     return all(x == y for x, y in zip(a, b))
 
 
+def so_teq(a, b):
+    """Two texts as Rust compares the Strings they stand for: `String::from_utf8_lossy` of each (2.0.1, audit J4)."""
+    return rs.from_utf8_lossy(a) == rs.from_utf8_lossy(b)
+
+
 def so_viz_eq(a, b):
-    return so_feq(a[0], b[0]) and so_feq(a[1], b[1]) and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+    return so_feq(a[0], b[0]) and so_feq(a[1], b[1]) and so_teq(a[2], b[2]) and a[3] == b[3] and a[4] == b[4]
 
 
 def so_region_eq(a, b):
@@ -5821,11 +5827,11 @@ def so_region_eq(a, b):
 
 
 def so_node_eq(a, b):
-    return sat_u32(a[0]) == sat_u32(b[0]) and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+    return sat_u32(a[0]) == sat_u32(b[0]) and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and so_teq(a[4], b[4])
 
 
 def so_edge_eq(a, b):
-    return sat_u32(a[0]) == sat_u32(b[0]) and sat_u32(a[1]) == sat_u32(b[1]) and a[2] == b[2] and a[3] == b[3]
+    return sat_u32(a[0]) == sat_u32(b[0]) and sat_u32(a[1]) == sat_u32(b[1]) and so_teq(a[2], b[2]) and a[3] == b[3]
 
 
 def so_list_eq(a, b, item_eq):
@@ -5833,7 +5839,7 @@ def so_list_eq(a, b, item_eq):
 
 
 def so_path_eq(a, b):
-    return so_list_eq(a[0], b[0], so_feq) and so_list_eq(a[1], b[1], lambda x, y: x == y) and a[2] == b[2]
+    return so_list_eq(a[0], b[0], so_feq) and so_list_eq(a[1], b[1], lambda x, y: x == y) and so_teq(a[2], b[2])
 
 
 def so_graph_eq(a, b):
@@ -6147,6 +6153,24 @@ def soorat_clone_rows(m):
         toks = SO_TOKS[name]
         for v in values[name]:
             m.row(f"soorat::{name}::clone", "A", toks(v), toks(so_canon(name, v)))
+
+
+def soorat_lossy_eq_rows(m):
+    """2.0.1 part 3 (audit J4), appended: the derived PartialEq of the four types with a text, over every ordered pair of
+    texts that are not UTF-8 or write the same String: a lone 0xFF or 0xFE, U+FFFD's own bytes, two ill-formed
+    bytes, a cut three- or four-byte sequence (one U+FFFD each), and plain `x`. Equal exactly when their
+    `String::from_utf8_lossy` Strings are (A)."""
+    texts = [b"x\xff", b"x\xfe", "x\ufffd".encode(), b"x\xff\xff", b"x", b"x\xe2\x82", b"x\xf0\x9f\x98"]
+    shapes = {"AgentViz": lambda t: so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, t, 1.5, 0.3),
+              "SocialNode": lambda t: so_node(5, 0.25, -0.25, 0.5, t),
+              "SocialEdge": lambda t: so_edge(3, 4, t, 0.5),
+              "MigrationPath": lambda t: so_path([(1.0, 2.0, 3.0)], [0.5], t)}
+    for name, make in shapes.items():
+        toks, eq = SO_TOKS[name], SO_EQ[name]
+        for a in texts:
+            for b in texts:
+                va, vb = make(a), make(b)
+                m.row(f"soorat::{name}::eq", "A", toks(va) + toks(vb), [g.i(1 if eq(va, vb) else 0)])
 
 
 # Hand-written documents per type: the sequence form, members in another order, unknown members, and refusals.

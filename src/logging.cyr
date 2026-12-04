@@ -138,8 +138,8 @@ fn _jnt_log_apply(level): i64 {
 }
 
 # Applies the level a JANTU_LOG value [env, env + env_len) gives (env 0: unset), WARN for a value the port refuses,
-# then emits one warning for a refused value (after the level is applied, so OFF or ERROR hides it). Returns the
-# level applied. jnt_log_try_init's body, apart from the once-only rule.
+# then emits one warning for a refused value (WARN is then the level, so it shows). Returns the level applied.
+# jnt_log_try_init's body, apart from the once-only rule.
 fn _jnt_log_install(env, env_len): i64 {
     var lv = _jnt_log_level_of(env, env_len);
     _jnt_log_apply(lv);
@@ -151,10 +151,13 @@ fn _jnt_log_install(env, env_len): i64 {
 
 # Installs jantu's log level from JANTU_LOG, or WARN when the variable is unset or names what the port refuses (with
 # one warning). Ok(the level applied: LOG_TRACE … LOG_ERROR or JNT_LOG_OFF) the first time;
-# Err(JNT_ERR_ALREADY_INITIALIZED), changing nothing, once jantu's level is installed. Mirrors `logging::try_init`.
+# Err(JNT_ERR_ALREADY_INITIALIZED), changing nothing, once jantu's level is installed. The flag is taken by a
+# compare-and-swap, so of two first calls on two threads exactly one installs, as Rust's `set_global_default` lets one
+# subscriber in (2.0.1, audit J3). The variable is read by the stdlib's getenv, which on Linux reads
+# /proc/self/environ once per process and keeps the environment (about 16 KiB) on the heap for the process's life:
+# the one allocation outside soorat, and the one file jantu reads (audit J5). Mirrors `logging::try_init`.
 fn jnt_log_try_init(): Result {
-    if (_jnt_log_installed == 1) { return Err(JNT_ERR_ALREADY_INITIALIZED); }
-    _jnt_log_installed = 1;
+    if (atomic_cas(&_jnt_log_installed, 0, 1) == 0) { return Err(JNT_ERR_ALREADY_INITIALIZED); }
     var env = getenv("JANTU_LOG");
     var en = 0;
     if (env != 0) { en = strlen(env); }
