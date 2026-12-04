@@ -5719,6 +5719,7 @@ def soorat_rows():
 
     soorat_eq_rows(m)
     soorat_codec_rows(m)
+    soorat_clone_rows(m)
     return m
 
 
@@ -6072,15 +6073,9 @@ def so_canon(name, v):
     return v
 
 
-def soorat_codec_rows(m):
-    """M6 part 3, appended: each of the nine types' serde_json text (`to_json`), Rust's derived Debug in both forms
-    (`debug`: `{:?}` then `{:#?}`), and serde's read (`from_json`) of documents: every finite value's own text (each
-    reads back to the same value), its sequence form, unknown members, and refusals (a missing field, a wrong type, a
-    null float, an array of the wrong length, an id past u32 or negative or a float, a text that is not a string).
-    Values as the equality rows', plus texts over every escaping branch (JSON and Debug), non-finite floats (written
-    `null`, which no reader takes back, as in Rust) and SwarmFields built raw, their dimensions not matching their
-    lists (Rust's derive does not check them either). A from_json row's output is the value's tokens, ids saturated."""
-    so_fields_checked()
+def so_codec_values():
+    """The codec rows' values (the equality rows', texts over every escaping branch, non-finite floats, and
+    SwarmFields built raw), shared with the clone rows (2.0.1)."""
     R = T32.rnd
     values = so_values()
     texts = [b'say "hi" \\ there', b"tab\there\nnewline\r\x01\x1f\x7f", "café ́ \U0001f600 ‍  ".encode(),
@@ -6107,6 +6102,19 @@ def soorat_codec_rows(m):
         built([(0.5, 0.5), (1.5, 1.5)], [(2.0, 0.0), (0.0, 4.0)], (0.0, 0.0), (0.0, 4.0), 2.0),
         ([R(1.0), R(2.0), R(0.5)], [(R(0.1), NAN)], (5, 7), R(2.0), R(2.0)),
         ([], [], (u64_word(U64_MASK), 0), INF, -0.0)]
+    return values
+
+
+def soorat_codec_rows(m):
+    """M6 part 3, appended: each of the nine types' serde_json text (`to_json`), Rust's derived Debug in both forms
+    (`debug`: `{:?}` then `{:#?}`), and serde's read (`from_json`) of documents: every finite value's own text (each
+    reads back to the same value), its sequence form, unknown members, and refusals (a missing field, a wrong type, a
+    null float, an array of the wrong length, an id past u32 or negative or a float, a text that is not a string).
+    Values as the equality rows', plus texts over every escaping branch (JSON and Debug), non-finite floats (written
+    `null`, which no reader takes back, as in Rust) and SwarmFields built raw, their dimensions not matching their
+    lists (Rust's derive does not check them either). A from_json row's output is the value's tokens, ids saturated."""
+    so_fields_checked()
+    values = so_codec_values()
     for name in ("AgentViz", "AgentField", "TerritoryRegion", "TerritoryMap", "MigrationPath", "SocialNode",
                  "SocialEdge", "SocialGraph", "SwarmField"):
         toks = SO_TOKS[name]
@@ -6127,6 +6135,18 @@ def soorat_codec_rows(m):
                 got = None
             m.row(f"soorat::{name}::from_json", "A", [g.sb(doc)],
                   [g.err("Deserialize")] if got is None else toks(so_canon(name, got)))
+
+
+def soorat_clone_rows(m):
+    """2.0.1 part 2 (audit S2), appended: Rust's derived Clone of the eight soorat types that own blocks (A), over the
+    codec rows' values: the clone's tokens are its source's as the port stores it (ids saturated), bit for bit, NaN
+    payloads, −0 and texts that are not UTF-8 included. The harness reads the clone after dropping its source."""
+    values = so_codec_values()
+    for name in ("AgentViz", "AgentField", "TerritoryMap", "MigrationPath", "SocialNode", "SocialEdge",
+                 "SocialGraph", "SwarmField"):
+        toks = SO_TOKS[name]
+        for v in values[name]:
+            m.row(f"soorat::{name}::clone", "A", toks(v), toks(so_canon(name, v)))
 
 
 # Hand-written documents per type: the sequence form, members in another order, unknown members, and refusals.

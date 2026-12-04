@@ -144,7 +144,7 @@ fi
 echo "=== fmt/lint/doc per file"
 s=$(now)
 fails=0
-for f in src/*.cyr tests/*.tcyr tests/*.bcyr tests/*.fcyr tests/*.cyr scripts/probes/*.cyr docs/examples/*.cyr; do
+for f in src/*.cyr src/f64/*.cyr tests/*.tcyr tests/f64/*.tcyr tests/*.bcyr tests/*.fcyr tests/*.cyr scripts/probes/*.cyr docs/examples/*.cyr; do
     [ -f "$f" ] || continue
     cyrius fmt --check "$f" > /dev/null 2>&1 || { echo "fmt FAIL $f"; fails=$((fails + 1)); }
     # p1 (the math check) and p8 (float hygiene) hold the float traps on purpose: their diagnostics are what they measure.

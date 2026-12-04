@@ -1509,7 +1509,8 @@ fn fuzz_soorat_structures(data, len) {
 
 # The input as a document of each soorat type. A value read writes back (to_json) to a text that reads to an equal
 # value when its numbers are finite (a NaN would make it unequal to itself, and an infinity writes `null`), its Debug
-# texts are whole, and its drop leaves nothing; a refusal leaves *out untouched. The readers allocate, so the drops are
+# texts are whole, it clones to an equal value, a push of a clone's own first element moves its text out of that
+# element (2.0.1), and its drop leaves nothing; a refusal leaves *out untouched. The readers allocate, so the drops are
 # what keep 50,000 inputs from growing the heap.
 fn fuzz_soorat_json(data, len) {
     var sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
@@ -1530,6 +1531,16 @@ fn fuzz_soorat_json(data, len) {
         sb = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
         var d1 = jnt_agent_field_debug(sb, &fa, 1, 0);
         if (d1 <= 8192 && d1 != load64(sb + 8)) { bad = 1; }
+        var fc: JntAgentField;
+        var t1c, e1c = jnt_agent_field_clone(&fc, &fa);
+        if (is_err_result(t1c) == 1) { bad = 1; }
+        if (jnt_agent_field_eq(&fa, &fc) == 0 && jnt_agent_field_eq(&fa, &fa) == 1) { bad = 1; }
+        if (jnt_agent_field_len(&fc) > 0) {
+            var t1p, e1p = jnt_agent_field_push(&fc, jnt_agent_field_at(&fc, 0));
+            var z1: *JntAgentViz = jnt_agent_field_at(&fc, 0);
+            if (is_err_result(t1p) == 1 || z1.state != 0) { bad = 1; }
+        }
+        jnt_agent_field_drop(&fc);
         jnt_agent_field_drop(&fa);
     }
     var ma: JntTerritoryMap;
@@ -1546,6 +1557,11 @@ fn fuzz_soorat_json(data, len) {
                 jnt_territory_map_drop(&mb);
             }
         }
+        var mc: JntTerritoryMap;
+        var t2c, e2c = jnt_territory_map_clone(&mc, &ma);
+        if (is_err_result(t2c) == 1) { bad = 1; }
+        if (jnt_territory_map_eq(&ma, &mc) == 0 && jnt_territory_map_eq(&ma, &ma) == 1) { bad = 1; }
+        jnt_territory_map_drop(&mc);
         jnt_territory_map_drop(&ma);
     }
     var pa: JntMigrationPath;
@@ -1562,6 +1578,11 @@ fn fuzz_soorat_json(data, len) {
                 jnt_migration_path_drop(&pb);
             }
         }
+        var pc: JntMigrationPath;
+        var t3c, e3c = jnt_migration_path_clone(&pc, &pa);
+        if (is_err_result(t3c) == 1) { bad = 1; }
+        if (jnt_migration_path_eq(&pa, &pc) == 0 && jnt_migration_path_eq(&pa, &pa) == 1) { bad = 1; }
+        jnt_migration_path_drop(&pc);
         jnt_migration_path_drop(&pa);
     }
     var ga: JntSocialGraph;
@@ -1578,6 +1599,16 @@ fn fuzz_soorat_json(data, len) {
                 jnt_social_graph_drop(&gb);
             }
         }
+        var gc: JntSocialGraph;
+        var t4c, e4c = jnt_social_graph_clone(&gc, &ga);
+        if (is_err_result(t4c) == 1) { bad = 1; }
+        if (jnt_social_graph_eq(&ga, &gc) == 0 && jnt_social_graph_eq(&ga, &ga) == 1) { bad = 1; }
+        if (jnt_social_graph_node_count(&gc) > 0) {
+            var t4p, e4p = jnt_social_graph_push_node(&gc, jnt_social_graph_node_at(&gc, 0));
+            var z4: *JntSocialNode = jnt_social_graph_node_at(&gc, 0);
+            if (is_err_result(t4p) == 1 || z4.role != 0) { bad = 1; }
+        }
+        jnt_social_graph_drop(&gc);
         jnt_social_graph_drop(&ga);
     }
     var sa: JntSwarmField;
@@ -1594,6 +1625,11 @@ fn fuzz_soorat_json(data, len) {
                 jnt_swarm_field_drop(&sb2);
             }
         }
+        var sc: JntSwarmField;
+        var t5c, e5c = jnt_swarm_field_clone(&sc, &sa);
+        if (is_err_result(t5c) == 1) { bad = 1; }
+        if (jnt_swarm_field_eq(&sa, &sc) == 0 && jnt_swarm_field_eq(&sa, &sa) == 1) { bad = 1; }
+        jnt_swarm_field_drop(&sc);
         jnt_swarm_field_drop(&sa);
     } else {
         if (e5 != JNT_ERR_DESERIALIZE) { bad = 1; }

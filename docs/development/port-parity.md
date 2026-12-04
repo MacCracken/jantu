@@ -2183,3 +2183,25 @@ report holds the tables and every differing row. On glibc 2.44 against MPFR 4.2.
 
 The gates run the script as a measured step: a difference never fails the run, a broken script does. It is not in CI,
 whose glibc differs.
+
+## 40. 2.0.1 part 2: jantu's soorat module repaired (2026-12-03)
+
+The P(-1) audit (`docs/development/audit-2.0.1.md`) found two memory-safety bugs in `src/soorat.cyr`, neither reachable
+in Rust, and four hardening gaps. All six are fixed, with no golden row changed.
+
+- **Aliased push (S1).** In 2.0.0 a push reserved before reading its argument. If the argument was the container's
+  own element and the push grew the block, it read freed memory: the probe saw two elements owning one text, and a
+  large block faulted. A push now finds an argument inside the container by address, copies that record before the
+  container grows, and clears the text at the argument's index. Rust's borrow checker rules the call out, so the port
+  defines it as `mem::replace` and then `push` would.
+- **Clone (S2).** 1.2.0 derives `Clone` on all nine soorat types. 2.0.0 had no `_clone`, and assignment shares a
+  record's blocks. `jnt_<type>_clone` deep-copies the eight types that own blocks. 65 class A rows check each clone
+  bit for bit after its source's drop: NaN payloads, −0, texts that are not UTF-8, ids saturated, and SwarmFields
+  whose dimensions disagree with their lists.
+- **Limits (S3, S4).** A reserve past 2⁶² items, where `len + n` would wrap, and a text past 2⁶² bytes, where the
+  stdlib allocator's size wraps in poison mode, are refused as out of memory.
+- **Readers (S5).** They check every push.
+
+**Cost.** The push's range test is inline, and the copy runs only for an aliased argument. A pinned, interleaved
+timing of 2.0.0's push against the new one puts it at about 2% of a 1,000-agent build. The host was loaded (load
+average 28–48), so only the paired ratio means anything.

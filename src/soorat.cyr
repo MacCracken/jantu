@@ -11,16 +11,23 @@
 # region's owner is a u64's word (row 8).
 #
 # The one module that allocates (D8, ADR 002 row 6). A structure lives in the caller's storage and owns freelist
-# buffers (fl_calloc / fl_free), which its jnt_<type>_drop releases; an allocation that fails answers
-# Err(JNT_ERR_OUT_OF_MEMORY), never an abort. M6 part 1 brings SwarmField and from_agents, transcribed in soorat.rs's
-# operation order: axis_cells's `ceil(extent / cell)` with its one-cell floor and MAX_CELLS cap, the cap on the
-# product, each agent paired by index and binned by Rust's saturating `as usize` after its `>= 0` checks, a cell's
-# density counted `+= 1.0` and its velocity the mean of its agents', and max_density folded with `f32::max` from 0.
-# One reordering, of pure steps only: the fold visits the occupied cells alone, since an empty cell's +0 leaves a
-# maximum seeded with +0 as it is (a density is never NaN or negative), so every answer keeps its bits and an
-# empty 64 × 64 build falls from 39 to 24 us. A `Vec<[f32; 2]>` is a strided buffer of pairs, and an `[f32; 2]`
-# argument two consecutive values (ADR 002 row 4). No change from 1.2.0. The model is scripts/oracle/gen.py's, and
-# tests/golden/soorat.tsv pins it.
+# blocks (fl_alloc, and fl_calloc for SwarmField's zeroed grids), which its jnt_<type>_drop releases with fl_free; an
+# allocation that fails answers Err(JNT_ERR_OUT_OF_MEMORY), never an abort. `_new`, `_clone`, from_agents and the
+# readers fill *out without dropping what it held: drop a structure before building into it again.
+#
+# M6 part 1 brings SwarmField and from_agents, transcribed in soorat.rs's operation order: axis_cells's
+# `ceil(extent / cell)` with its one-cell floor and MAX_CELLS cap, the cap on the product, each agent paired by index
+# and binned by Rust's saturating `as usize` after its `>= 0` checks, a cell's density counted `+= 1.0` and its
+# velocity the mean of its agents', and max_density folded with `f32::max` from 0. One reordering, of pure steps only:
+# the fold visits the occupied cells alone, since an empty cell's +0 leaves a maximum seeded with +0 as it is (a
+# density is never NaN or negative), so every answer keeps its bits and an empty 64 × 64 build falls from 39 to 24 us.
+# A `Vec<[f32; 2]>` is a strided buffer of pairs, and an `[f32; 2]` argument two consecutive values (ADR 002 row 4). No
+# change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/soorat.tsv pins it.
+#
+# 2.0.1 (audit S1–S6): `jnt_<type>_clone` is Rust's derived Clone for the eight types that own blocks (a deep copy; a
+# TerritoryRegion owns none, so assignment copies it). Assigning a record that owns blocks shares them, and dropping
+# both copies frees them twice. A push copies its argument before the container grows, so the argument may be the
+# container's own element. A reserve past 2^62 items and a text past 2^62 bytes are refused as out of memory.
 
 # A swarm's density and velocity field on a grid, for heatmap and flow rendering. density holds density_len values
 # row-major (`density[z · nx + x]`) and velocity velocity_len pairs (vx, vz), both freelist buffers the field owns (0
@@ -236,6 +243,35 @@ fn jnt_swarm_field_eq(a: *JntSwarmField, b: *JntSwarmField): i64 {
     return 1;
 }
 
+# Fills *out with a deep copy of *src: buffers of its own holding the same density and velocity values, and the same
+# dimensions, cell size and maximum. *out is overwritten without being dropped, as from_agents overwrites it (so a clone
+# into its own source leaks the source's old buffers); src is read in full first. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY),
+# *out untouched and nothing kept, when a buffer can't be had. Rust: `SwarmField: Clone`.
+fn jnt_swarm_field_clone(out: *JntSwarmField, src: *JntSwarmField): Result {
+    var dn = src.density_len;
+    var vn = src.velocity_len;
+    var d = _jnt_soorat_grow(0, 0, dn, sizeof(f32));
+    if (d == 0 && dn > 0) { return Err(JNT_ERR_OUT_OF_MEMORY); }
+    var v = _jnt_soorat_grow(0, 0, vn, 2 * sizeof(f32));
+    if (v == 0 && vn > 0) {
+        fl_free(d);
+        return Err(JNT_ERR_OUT_OF_MEMORY);
+    }
+    _jnt_soorat_copy(d, src.density, dn * sizeof(f32));
+    _jnt_soorat_copy(v, src.velocity, vn * 2 * sizeof(f32));
+    var cell: f32 = src.cell_size;
+    var hi: f32 = src.max_density;
+    out.dimensions_x = src.dimensions_x;
+    out.dimensions_z = src.dimensions_z;
+    out.density = d;
+    out.velocity = v;
+    out.density_len = dn;
+    out.velocity_len = vn;
+    out.cell_size = cell;
+    out.max_density = hi;
+    return Ok(0);
+}
+
 # ── AgentField and AgentViz ──
 
 # A creature agent for instanced rendering: its owned state text (state_len bytes; 0 for none), its world-space
@@ -304,6 +340,17 @@ fn jnt_agent_viz_eq(a: *JntAgentViz, b: *JntAgentViz): i64 {
     return 1;
 }
 
+# Fills *out with a deep copy of *src, its own copy of the state text. *out is overwritten without being dropped, as
+# `_new` overwrites it (so a clone into its own source leaks the source's old blocks); src is read in full first. Ok(0);
+# Err(JNT_ERR_OUT_OF_MEMORY), *out untouched, when the text's block can't be had. Rust: `AgentViz: Clone`.
+fn jnt_agent_viz_clone(out: *JntAgentViz, src: *JntAgentViz): Result {
+    var text = _jnt_soorat_text(src.state, src.state_len);
+    if (text == 0 && src.state_len > 0) { return Err(JNT_ERR_OUT_OF_MEMORY); }
+    _jnt_soorat_copy(out, src, sizeof(JntAgentViz));
+    out.state = text;
+    return Ok(0);
+}
+
 # Fills *out with an empty field (no agents, no block). Returns 0. Rust: `AgentField { agents: Vec::new() }`.
 fn jnt_agent_field_new(out: *JntAgentField): i64 {
     out.agents = 0;
@@ -312,9 +359,10 @@ fn jnt_agent_field_new(out: *JntAgentField): i64 {
     return 0;
 }
 
-# Makes room for n more agents. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), the field unchanged, when the block can't be had.
-# Rust: `Vec::reserve`.
+# Makes room for n more agents. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), the field unchanged, when the block can't be had or
+# n passes 2^62 (where Rust's `Vec::reserve` panics on capacity overflow).
 fn jnt_agent_field_reserve(p: *JntAgentField, n): Result {
+    if (n > _JNT_SOORAT_MAX_BYTES) { return Err(JNT_ERR_OUT_OF_MEMORY); }
     var need = p.agents_len + n;
     if (n <= 0 || need <= p.agents_cap) { return Ok(0); }
     var cap = _jnt_soorat_cap(p.agents_cap, need);
@@ -326,14 +374,28 @@ fn jnt_agent_field_reserve(p: *JntAgentField, n): Result {
 }
 
 # Moves *viz to the end of the field: the field owns its state text from now on, and *viz keeps none (its drop frees
-# nothing). Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved, when the field can't grow. Rust: `Vec::push`.
+# nothing). *viz may be one of the field's own agents (`push(&f, at(&f, i))`): its record is then copied before the
+# field grows, and agent i is the one left with no text. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved, when the
+# field can't grow. Rust: `Vec::push`.
 fn jnt_agent_field_push(p: *JntAgentField, viz: *JntAgentViz): Result {
+    var j = 0 - 1;
+    if (viz >= p.agents && viz < p.agents + p.agents_len) {
+        j = _jnt_soorat_index(p.agents, p.agents_len, sizeof(JntAgentViz), viz);
+    }
+    var rec: JntAgentViz;
+    var from: *JntAgentViz = viz;
+    if (j >= 0) {
+        _jnt_soorat_copy(&rec, viz, sizeof(JntAgentViz));
+        from = &rec;
+    }
     var t, e = jnt_agent_field_reserve(p, 1);
     if (is_err_result(t) == 1) { return Err(e); }
-    _jnt_soorat_copy(p.agents + p.agents_len, viz, sizeof(JntAgentViz));
+    _jnt_soorat_copy(p.agents + p.agents_len, from, sizeof(JntAgentViz));
     p.agents_len = p.agents_len + 1;
-    viz.state = 0;
-    viz.state_len = 0;
+    var src: *JntAgentViz = viz;
+    if (j >= 0) { src = p.agents + j; }
+    src.state = 0;
+    src.state_len = 0;
     return Ok(0);
 }
 
@@ -376,6 +438,36 @@ fn jnt_agent_field_eq(a: *JntAgentField, b: *JntAgentField): i64 {
     return 1;
 }
 
+# Fills *out with a deep copy of *src: a block of its own holding a clone of each agent. *out is overwritten without
+# being dropped, as `_new` overwrites it (so a clone into its own source leaks the source's old blocks); src is read in
+# full first. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), *out untouched and nothing kept, when a block can't be had. Rust:
+# `AgentField: Clone`.
+fn jnt_agent_field_clone(out: *JntAgentField, src: *JntAgentField): Result {
+    var f: JntAgentField;
+    jnt_agent_field_new(&f);
+    var t, e = jnt_agent_field_reserve(&f, src.agents_len);
+    if (is_err_result(t) == 1) { return Err(e); }
+    var i = 0;
+    while (i < src.agents_len) {
+        var from: *JntAgentViz = src.agents + i;
+        var a: JntAgentViz;
+        var t2, e2 = jnt_agent_viz_clone(&a, from);
+        if (is_err_result(t2) == 1) {
+            jnt_agent_field_drop(&f);
+            return Err(e2);
+        }
+        var t3, e3 = jnt_agent_field_push(&f, &a);
+        if (is_err_result(t3) == 1) {
+            jnt_agent_viz_drop(&a);
+            jnt_agent_field_drop(&f);
+            return Err(e3);
+        }
+        i = i + 1;
+    }
+    _jnt_soorat_copy(out, &f, sizeof(JntAgentField));
+    return Ok(0);
+}
+
 # ── TerritoryMap and TerritoryRegion ──
 
 # A territory for a coloured overlay: its owner agent (a u64's word: ADR 002 row 8 widens 1.2.0's u32 to match
@@ -415,8 +507,10 @@ fn jnt_territory_map_new(out: *JntTerritoryMap): i64 {
     return 0;
 }
 
-# Makes room for n more regions. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), the map unchanged. Rust: `Vec::reserve`.
+# Makes room for n more regions. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), the map unchanged, when the block can't be had or
+# n passes 2^62 (where Rust's `Vec::reserve` panics on capacity overflow).
 fn jnt_territory_map_reserve(p: *JntTerritoryMap, n): Result {
+    if (n > _JNT_SOORAT_MAX_BYTES) { return Err(JNT_ERR_OUT_OF_MEMORY); }
     var need = p.territories_len + n;
     if (n <= 0 || need <= p.territories_cap) { return Ok(0); }
     var cap = _jnt_soorat_cap(p.territories_cap, need);
@@ -427,11 +521,14 @@ fn jnt_territory_map_reserve(p: *JntTerritoryMap, n): Result {
     return Ok(0);
 }
 
-# Appends a copy of *r. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing added. Rust: `Vec::push`.
+# Appends a copy of *r, which may be one of the map's own regions: it is copied before the map grows. Ok(0);
+# Err(JNT_ERR_OUT_OF_MEMORY), nothing added. Rust: `Vec::push`.
 fn jnt_territory_map_push(p: *JntTerritoryMap, r: *JntTerritoryRegion): Result {
+    var rec: JntTerritoryRegion;
+    _jnt_soorat_copy(&rec, r, sizeof(JntTerritoryRegion));
     var t, e = jnt_territory_map_reserve(p, 1);
     if (is_err_result(t) == 1) { return Err(e); }
-    _jnt_soorat_copy(p.territories + p.territories_len, r, sizeof(JntTerritoryRegion));
+    _jnt_soorat_copy(p.territories + p.territories_len, &rec, sizeof(JntTerritoryRegion));
     p.territories_len = p.territories_len + 1;
     return Ok(0);
 }
@@ -467,6 +564,20 @@ fn jnt_territory_map_eq(a: *JntTerritoryMap, b: *JntTerritoryMap): i64 {
         i = i + 1;
     }
     return 1;
+}
+
+# Fills *out with a deep copy of *src: a block of its own holding the same regions. *out is overwritten without being
+# dropped, as `_new` overwrites it (so a clone into its own source leaks the source's old blocks); src is read in full
+# first. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), *out untouched, when the block can't be had. Rust: `TerritoryMap: Clone`.
+fn jnt_territory_map_clone(out: *JntTerritoryMap, src: *JntTerritoryMap): Result {
+    var m: JntTerritoryMap;
+    jnt_territory_map_new(&m);
+    var t, e = jnt_territory_map_reserve(&m, src.territories_len);
+    if (is_err_result(t) == 1) { return Err(e); }
+    _jnt_soorat_copy(m.territories, src.territories, src.territories_len * sizeof(JntTerritoryRegion));
+    m.territories_len = src.territories_len;
+    _jnt_soorat_copy(out, &m, sizeof(JntTerritoryMap));
+    return Ok(0);
 }
 
 # ── MigrationPath ──
@@ -505,8 +616,10 @@ fn jnt_migration_path_new(out: *JntMigrationPath, label, label_len): Result {
 }
 
 # Makes room for nw more waypoints and nt more timestamps. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY) when a block can't be
-# had (the lists that could grow keep their new room). Rust: `Vec::reserve` on each.
+# had (the lists that could grow keep their new room) or a count passes 2^62 (nothing grows). Rust: `Vec::reserve` on
+# each, which panics on capacity overflow.
 fn jnt_migration_path_reserve(p: *JntMigrationPath, nw, nt): Result {
+    if (nw > _JNT_SOORAT_MAX_BYTES || nt > _JNT_SOORAT_MAX_BYTES) { return Err(JNT_ERR_OUT_OF_MEMORY); }
     var need = p.waypoints_len + nw;
     if (nw > 0 && need > p.waypoints_cap) {
         var cap = _jnt_soorat_cap(p.waypoints_cap, need);
@@ -526,17 +639,18 @@ fn jnt_migration_path_reserve(p: *JntMigrationPath, nw, nt): Result {
     return Ok(0);
 }
 
-# Appends the waypoint at waypoint (a pointer to three values, x, y, z). Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing
-# added. Rust: `waypoints.push`.
+# Appends the waypoint at waypoint (a pointer to three values, x, y, z), which may lie in the path's own list: the
+# values are read before it grows. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing added. Rust: `waypoints.push`.
 fn jnt_migration_path_push_waypoint(p: *JntMigrationPath, waypoint): Result {
+    var wx: f32 = _jnt_at(waypoint, 0);
+    var wy: f32 = _jnt_at(waypoint, 1);
+    var wz: f32 = _jnt_at(waypoint, 2);
     var t, e = jnt_migration_path_reserve(p, 1, 0);
     if (is_err_result(t) == 1) { return Err(e); }
-    var k = 0;
-    while (k < 3) {
-        var v: f32 = _jnt_at(waypoint, k);
-        _jnt_put(p.waypoints, 3 * p.waypoints_len + k, v);
-        k = k + 1;
-    }
+    var at = 3 * p.waypoints_len;
+    _jnt_put(p.waypoints, at, wx);
+    _jnt_put(p.waypoints, at + 1, wy);
+    _jnt_put(p.waypoints, at + 2, wz);
     p.waypoints_len = p.waypoints_len + 1;
     return Ok(0);
 }
@@ -625,6 +739,27 @@ fn jnt_migration_path_eq(a: *JntMigrationPath, b: *JntMigrationPath): i64 {
     return _jnt_soorat_text_eq(a.label, a.label_len, b.label, b.label_len);
 }
 
+# Fills *out with a deep copy of *src: blocks of its own holding the same waypoints and timestamps, and its own copy of
+# the label. *out is overwritten without being dropped, as `_new` overwrites it (so a clone into its own source leaks
+# the source's old blocks); src is read in full first. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), *out untouched and nothing
+# kept, when a block can't be had. Rust: `MigrationPath: Clone`.
+fn jnt_migration_path_clone(out: *JntMigrationPath, src: *JntMigrationPath): Result {
+    var path: JntMigrationPath;
+    var t, e = jnt_migration_path_new(&path, src.label, src.label_len);
+    if (is_err_result(t) == 1) { return Err(e); }
+    var t2, e2 = jnt_migration_path_reserve(&path, src.waypoints_len, src.timestamps_len);
+    if (is_err_result(t2) == 1) {
+        jnt_migration_path_drop(&path);
+        return Err(e2);
+    }
+    _jnt_soorat_copy(path.waypoints, src.waypoints, src.waypoints_len * 3 * sizeof(f32));
+    path.waypoints_len = src.waypoints_len;
+    _jnt_soorat_copy(path.timestamps, src.timestamps, src.timestamps_len * sizeof(f32));
+    path.timestamps_len = src.timestamps_len;
+    _jnt_soorat_copy(out, &path, sizeof(JntMigrationPath));
+    return Ok(0);
+}
+
 # ── SocialGraph, SocialNode and SocialEdge ──
 
 # A node of the social graph: its agent id (a u32 in 1.2.0, saturated into its range), its owned role text (role_len
@@ -682,6 +817,17 @@ fn jnt_social_node_eq(a: *JntSocialNode, b: *JntSocialNode): i64 {
     return _jnt_soorat_text_eq(a.role, a.role_len, b.role, b.role_len);
 }
 
+# Fills *out with a deep copy of *src, its own copy of the role text. *out is overwritten without being dropped, as
+# `_new` overwrites it (so a clone into its own source leaks the source's old blocks); src is read in full first. Ok(0);
+# Err(JNT_ERR_OUT_OF_MEMORY), *out untouched, when the text's block can't be had. Rust: `SocialNode: Clone`.
+fn jnt_social_node_clone(out: *JntSocialNode, src: *JntSocialNode): Result {
+    var text = _jnt_soorat_text(src.role, src.role_len);
+    if (text == 0 && src.role_len > 0) { return Err(JNT_ERR_OUT_OF_MEMORY); }
+    _jnt_soorat_copy(out, src, sizeof(JntSocialNode));
+    out.role = text;
+    return Ok(0);
+}
+
 # Fills *out with the edge from one agent to another (both ids saturated into u32's range), a copy of the
 # relation_len bytes at relation, and its strength. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), *out untouched, when the text's
 # block can't be had. Rust: the `SocialEdge { … }` literal.
@@ -713,6 +859,17 @@ fn jnt_social_edge_eq(a: *JntSocialEdge, b: *JntSocialEdge): i64 {
     return _jnt_soorat_text_eq(a.relation, a.relation_len, b.relation, b.relation_len);
 }
 
+# Fills *out with a deep copy of *src, its own copy of the relation text. *out is overwritten without being dropped, as
+# `_new` overwrites it (so a clone into its own source leaks the source's old blocks); src is read in full first. Ok(0);
+# Err(JNT_ERR_OUT_OF_MEMORY), *out untouched, when the text's block can't be had. Rust: `SocialEdge: Clone`.
+fn jnt_social_edge_clone(out: *JntSocialEdge, src: *JntSocialEdge): Result {
+    var text = _jnt_soorat_text(src.relation, src.relation_len);
+    if (text == 0 && src.relation_len > 0) { return Err(JNT_ERR_OUT_OF_MEMORY); }
+    _jnt_soorat_copy(out, src, sizeof(JntSocialEdge));
+    out.relation = text;
+    return Ok(0);
+}
+
 # Fills *out with an empty graph. Returns 0. Rust: `SocialGraph { nodes: Vec::new(), edges: Vec::new() }`.
 fn jnt_social_graph_new(out: *JntSocialGraph): i64 {
     out.nodes = 0;
@@ -725,8 +882,10 @@ fn jnt_social_graph_new(out: *JntSocialGraph): i64 {
 }
 
 # Makes room for nn more nodes and ne more edges. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY) when a block can't be had (the list
-# that could grow keeps its new room). Rust: `Vec::reserve` on each.
+# that could grow keeps its new room) or a count passes 2^62 (nothing grows). Rust: `Vec::reserve` on each, which
+# panics on capacity overflow.
 fn jnt_social_graph_reserve(p: *JntSocialGraph, nn, ne): Result {
+    if (nn > _JNT_SOORAT_MAX_BYTES || ne > _JNT_SOORAT_MAX_BYTES) { return Err(JNT_ERR_OUT_OF_MEMORY); }
     var need = p.nodes_len + nn;
     if (nn > 0 && need > p.nodes_cap) {
         var cap = _jnt_soorat_cap(p.nodes_cap, need);
@@ -746,27 +905,53 @@ fn jnt_social_graph_reserve(p: *JntSocialGraph, nn, ne): Result {
     return Ok(0);
 }
 
-# Moves *n to the end of the graph's nodes (*n keeps no text). Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved. Rust:
-# `nodes.push`.
+# Moves *n to the end of the graph's nodes (*n keeps no text). *n may be one of the graph's own nodes: it is copied
+# before the nodes grow, and that node is the one left with no text. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved.
+# Rust: `nodes.push`.
 fn jnt_social_graph_push_node(p: *JntSocialGraph, n: *JntSocialNode): Result {
+    var j = 0 - 1;
+    if (n >= p.nodes && n < p.nodes + p.nodes_len) {
+        j = _jnt_soorat_index(p.nodes, p.nodes_len, sizeof(JntSocialNode), n);
+    }
+    var rec: JntSocialNode;
+    var from: *JntSocialNode = n;
+    if (j >= 0) {
+        _jnt_soorat_copy(&rec, n, sizeof(JntSocialNode));
+        from = &rec;
+    }
     var t, e = jnt_social_graph_reserve(p, 1, 0);
     if (is_err_result(t) == 1) { return Err(e); }
-    _jnt_soorat_copy(p.nodes + p.nodes_len, n, sizeof(JntSocialNode));
+    _jnt_soorat_copy(p.nodes + p.nodes_len, from, sizeof(JntSocialNode));
     p.nodes_len = p.nodes_len + 1;
-    n.role = 0;
-    n.role_len = 0;
+    var src: *JntSocialNode = n;
+    if (j >= 0) { src = p.nodes + j; }
+    src.role = 0;
+    src.role_len = 0;
     return Ok(0);
 }
 
-# Moves *e to the end of the graph's edges (*e keeps no text). Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved. Rust:
-# `edges.push`.
+# Moves *e to the end of the graph's edges (*e keeps no text). *e may be one of the graph's own edges: it is copied
+# before the edges grow, and that edge is the one left with no text. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), nothing moved.
+# Rust: `edges.push`.
 fn jnt_social_graph_push_edge(p: *JntSocialGraph, e: *JntSocialEdge): Result {
+    var j = 0 - 1;
+    if (e >= p.edges && e < p.edges + p.edges_len) {
+        j = _jnt_soorat_index(p.edges, p.edges_len, sizeof(JntSocialEdge), e);
+    }
+    var rec: JntSocialEdge;
+    var from: *JntSocialEdge = e;
+    if (j >= 0) {
+        _jnt_soorat_copy(&rec, e, sizeof(JntSocialEdge));
+        from = &rec;
+    }
     var t, err = jnt_social_graph_reserve(p, 0, 1);
     if (is_err_result(t) == 1) { return Err(err); }
-    _jnt_soorat_copy(p.edges + p.edges_len, e, sizeof(JntSocialEdge));
+    _jnt_soorat_copy(p.edges + p.edges_len, from, sizeof(JntSocialEdge));
     p.edges_len = p.edges_len + 1;
-    e.relation = 0;
-    e.relation_len = 0;
+    var src: *JntSocialEdge = e;
+    if (j >= 0) { src = p.edges + j; }
+    src.relation = 0;
+    src.relation_len = 0;
     return Ok(0);
 }
 
@@ -836,15 +1021,65 @@ fn jnt_social_graph_eq(a: *JntSocialGraph, b: *JntSocialGraph): i64 {
     return 1;
 }
 
+# Fills *out with a deep copy of *src: blocks of its own holding a clone of each node and each edge. *out is overwritten
+# without being dropped, as `_new` overwrites it (so a clone into its own source leaks the source's old blocks); src is
+# read in full first. Ok(0); Err(JNT_ERR_OUT_OF_MEMORY), *out untouched and nothing kept, when a block can't be had.
+# Rust: `SocialGraph: Clone`.
+fn jnt_social_graph_clone(out: *JntSocialGraph, src: *JntSocialGraph): Result {
+    var gr: JntSocialGraph;
+    jnt_social_graph_new(&gr);
+    var t, e = jnt_social_graph_reserve(&gr, src.nodes_len, src.edges_len);
+    if (is_err_result(t) == 1) {
+        jnt_social_graph_drop(&gr);
+        return Err(e);
+    }
+    var i = 0;
+    while (i < src.nodes_len) {
+        var nf: *JntSocialNode = src.nodes + i;
+        var nd: JntSocialNode;
+        var t2, e2 = jnt_social_node_clone(&nd, nf);
+        if (is_err_result(t2) == 1) {
+            jnt_social_graph_drop(&gr);
+            return Err(e2);
+        }
+        var t3, e3 = jnt_social_graph_push_node(&gr, &nd);
+        if (is_err_result(t3) == 1) {
+            jnt_social_node_drop(&nd);
+            jnt_social_graph_drop(&gr);
+            return Err(e3);
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < src.edges_len) {
+        var ef: *JntSocialEdge = src.edges + i;
+        var ed: JntSocialEdge;
+        var t4, e4 = jnt_social_edge_clone(&ed, ef);
+        if (is_err_result(t4) == 1) {
+            jnt_social_graph_drop(&gr);
+            return Err(e4);
+        }
+        var t5, e5 = jnt_social_graph_push_edge(&gr, &ed);
+        if (is_err_result(t5) == 1) {
+            jnt_social_edge_drop(&ed);
+            jnt_social_graph_drop(&gr);
+            return Err(e5);
+        }
+        i = i + 1;
+    }
+    _jnt_soorat_copy(out, &gr, sizeof(JntSocialGraph));
+    return Ok(0);
+}
+
 # ── JSON and Debug (M6 part 3) ──
 # serde_json's text and serde's derive on read (D6, ADR 004), Rust's derived Debug (D13), for all nine types. A writer
 # appends to a builder on the caller's buffer and returns the whole text's length (src/json.cyr's contract); a text
 # field is written as `String::from_utf8_lossy` reads its bytes, a non-finite float as `null` (which no reader takes
 # back, as in 1.2.0). A reader builds its value in the caller's storage, with blocks of its own as `_new` and `_push`
 # make them: Ok(0); Err(JNT_ERR_DESERIALIZE) where serde refuses the document, or Err(JNT_ERR_OUT_OF_MEMORY), with *out
-# untouched and nothing kept. A struct reads as an object (unknown members skipped) or an array of its fields; a text
-# must be a JSON string; an id a u32's integer, the owner and the dimensions a u64's; a Vec a JSON array; a fixed array
-# an array of exactly its length.
+# untouched and nothing kept; on Ok, *out is overwritten without being dropped. A struct reads as an object (unknown
+# members skipped) or an array of its fields; a text must be a JSON string; an id a u32's integer, the owner and the
+# dimensions a u64's; a Vec a JSON array; a fixed array an array of exactly its length.
 
 # Appends the agent as serde_json writes it: `{"position":[1.0,0.0,2.0],"heading":[1.0,0.0,0.0],"state":"Foraging",
 # "speed":1.5,"alertness":0.3}`. Returns its length. Rust: `serde_json::to_string(&viz)`.
@@ -986,6 +1221,11 @@ fn _jnt_agent_field_read(doc, v, out: *JntAgentField): i64 {
             return r;
         }
         var t2, e2 = jnt_agent_field_push(&f, &a);
+        if (is_err_result(t2) == 1) {
+            jnt_agent_viz_drop(&a);
+            jnt_agent_field_drop(&f);
+            return 0 - 1;
+        }
         i = i + 1;
     }
     _jnt_soorat_copy(out, &f, sizeof(JntAgentField));
@@ -1132,6 +1372,10 @@ fn _jnt_territory_map_read(doc, v, out: *JntTerritoryMap): i64 {
             return 0;
         }
         var t2, e2 = jnt_territory_map_push(&m, &r);
+        if (is_err_result(t2) == 1) {
+            jnt_territory_map_drop(&m);
+            return 0 - 1;
+        }
         i = i + 1;
     }
     _jnt_soorat_copy(out, &m, sizeof(JntTerritoryMap));
@@ -1217,6 +1461,10 @@ fn _jnt_migration_path_read(doc, v, out: *JntMigrationPath): i64 {
             return 0;
         }
         var t3, e3 = jnt_migration_path_push_waypoint(&path, &wp);
+        if (is_err_result(t3) == 1) {
+            jnt_migration_path_drop(&path);
+            return 0 - 1;
+        }
         i = i + 1;
     }
     i = 0;
@@ -1227,6 +1475,10 @@ fn _jnt_migration_path_read(doc, v, out: *JntMigrationPath): i64 {
             return 0;
         }
         var t4, e4 = jnt_migration_path_push_timestamp(&path, ts);
+        if (is_err_result(t4) == 1) {
+            jnt_migration_path_drop(&path);
+            return 0 - 1;
+        }
         i = i + 1;
     }
     _jnt_soorat_copy(out, &path, sizeof(JntMigrationPath));
@@ -1460,6 +1712,11 @@ fn _jnt_social_graph_read(doc, v, out: *JntSocialGraph): i64 {
             return r;
         }
         var t2, e2 = jnt_social_graph_push_node(&gr, &nd);
+        if (is_err_result(t2) == 1) {
+            jnt_social_node_drop(&nd);
+            jnt_social_graph_drop(&gr);
+            return 0 - 1;
+        }
         i = i + 1;
     }
     i = 0;
@@ -1471,6 +1728,11 @@ fn _jnt_social_graph_read(doc, v, out: *JntSocialGraph): i64 {
             return r2;
         }
         var t3, e3 = jnt_social_graph_push_edge(&gr, &ed);
+        if (is_err_result(t3) == 1) {
+            jnt_social_edge_drop(&ed);
+            jnt_social_graph_drop(&gr);
+            return 0 - 1;
+        }
         i = i + 1;
     }
     _jnt_soorat_copy(out, &gr, sizeof(JntSocialGraph));

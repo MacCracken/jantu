@@ -1074,6 +1074,352 @@ fn debug_and_read_surface() {
     return 0;
 }
 
+# A 16 KiB copy of a text, allocated by main.
+var _t_snap = 0;
+
+# Copies the n bytes at the text buffer into the snapshot buffer. Returns n.
+fn snap(n): i64 {
+    _jnt_soorat_copy(_t_snap, _t_json, n);
+    return n;
+}
+
+# 1 when the next two eight-byte texts are two different blocks: a block freed twice would come back twice. Returns
+# 1 or 0.
+fn fresh_blocks(): i64 {
+    var x = _jnt_soorat_text("Foraging", 8);
+    var y = _jnt_soorat_text("Foraging", 8);
+    var ok = 0;
+    if (x != 0 && y != 0 && x != y) { ok = 1; }
+    fl_free(x);
+    fl_free(y);
+    return ok;
+}
+
+# 2.0.1 (audit S1): a push whose argument is the container's own element, with the container full so the push grows
+# it. The element's text moves to the new last element, and the element pushed from keeps none, so each text has one
+# owner and the drop frees each once. With 128 agents the block is past the freelist's size classes (a mapping of its
+# own), where reading the argument after the growth would fault.
+fn aliased_push() {
+    test_group("soorat: a push of the container's own element (2.0.1, S1)");
+    var pos: f32[3];
+    var head: f32[3];
+    triple(&pos, f32_from(1.0), f32_from(0.0), f32_from(2.0));
+    triple(&head, f32_from(1.0), f32_from(0.0), f32_from(0.0));
+    var sizes: i64[2];
+    sizes[0] = 4;
+    sizes[1] = 128;
+    var k = 0;
+    while (k < 2) {
+        var n = sizes[k];
+        var f: JntAgentField;
+        jnt_agent_field_new(&f);
+        var tr, er = jnt_agent_field_reserve(&f, n);
+        var i = 0;
+        while (i < n) {
+            var v: JntAgentViz;
+            jnt_agent_viz_new(&v, &pos, &head, "Foraging", 8, f32_from(1.5), f32_from(0.3));
+            jnt_agent_field_push(&f, &v);
+            i = i + 1;
+        }
+        assert(is_err_result(tr) == 0 && f.agents_cap == n && f.agents_len == n, "the field is full");
+        var first: *JntAgentViz = jnt_agent_field_at(&f, 0);
+        var text = first.state;
+        var t, e = jnt_agent_field_push(&f, first);
+        var a0: *JntAgentViz = jnt_agent_field_at(&f, 0);
+        var an: *JntAgentViz = jnt_agent_field_at(&f, n);
+        assert(is_err_result(t) == 0 && jnt_agent_field_len(&f) == n + 1, "the push grows the field");
+        assert(a0.state == 0 && a0.state_len == 0, "agent 0, pushed from, keeps no text");
+        assert(an.state == text && an.state_len == 8, "the new last agent owns the text");
+        jnt_agent_field_drop(&f);
+        assert_eq(fresh_blocks(), 1, "no text was freed twice");
+        k = k + 1;
+    }
+    var np: f32[2];
+    pair(&np, f32_from(0.0), f32_from(1.0));
+    var graph: JntSocialGraph;
+    jnt_social_graph_new(&graph);
+    var gi = 0;
+    while (gi < 4) {
+        var nd: JntSocialNode;
+        jnt_social_node_new(&nd, gi, &np, f32_from(0.5), "Sentinel", 8);
+        jnt_social_graph_push_node(&graph, &nd);
+        var ed: JntSocialEdge;
+        jnt_social_edge_new(&ed, gi, gi + 1, "Affiliation", 11, f32_from(0.5));
+        jnt_social_graph_push_edge(&graph, &ed);
+        gi = gi + 1;
+    }
+    assert(graph.nodes_cap == 4 && graph.edges_cap == 4, "the graph's lists are full");
+    var n0: *JntSocialNode = jnt_social_graph_node_at(&graph, 0);
+    var role = n0.role;
+    var tn, en = jnt_social_graph_push_node(&graph, n0);
+    var e0: *JntSocialEdge = jnt_social_graph_edge_at(&graph, 0);
+    var rel = e0.relation;
+    var te, ee = jnt_social_graph_push_edge(&graph, e0);
+    var m0: *JntSocialNode = jnt_social_graph_node_at(&graph, 0);
+    var m4: *JntSocialNode = jnt_social_graph_node_at(&graph, 4);
+    var f0: *JntSocialEdge = jnt_social_graph_edge_at(&graph, 0);
+    var f4: *JntSocialEdge = jnt_social_graph_edge_at(&graph, 4);
+    assert(is_err_result(tn) == 0 && is_err_result(te) == 0, "both pushes grow the graph");
+    assert(m0.role == 0 && m4.role == role && m4.id == 0, "node 0's role moved to node 4");
+    assert(f0.relation == 0 && f4.relation == rel && f4.from == 0, "edge 0's relation moved to edge 4");
+    jnt_social_graph_drop(&graph);
+    assert_eq(fresh_blocks(), 1, "no role or relation was freed twice");
+    var c: f32[2];
+    var map: JntTerritoryMap;
+    jnt_territory_map_new(&map);
+    var mi = 0;
+    while (mi < 4) {
+        pair(&c, _jnt_of_int(mi), f32_from(5.0));
+        var r: JntTerritoryRegion;
+        jnt_territory_region_new(&r, &c, f32_from(2.0), mi, f32_from(0.4));
+        jnt_territory_map_push(&map, &r);
+        mi = mi + 1;
+    }
+    var tm, em = jnt_territory_map_push(&map, jnt_territory_map_at(&map, 0));
+    assert(is_err_result(tm) == 0 && jnt_territory_map_len(&map) == 5, "region 0 pushed into the full map");
+    assert_eq(jnt_territory_region_eq(jnt_territory_map_at(&map, 4), jnt_territory_map_at(&map, 0)), 1,
+      "the new last region equals region 0");
+    jnt_territory_map_drop(&map);
+    var path: JntMigrationPath;
+    jnt_migration_path_new(&path, "caribou", 7);
+    var w: f32[3];
+    var wi = 0;
+    while (wi < 4) {
+        triple(&w, _jnt_of_int(wi), f32_from(2.0), f32_from(3.0));
+        jnt_migration_path_push_waypoint(&path, &w);
+        wi = wi + 1;
+    }
+    var tw, ew = jnt_migration_path_push_waypoint(&path, path.waypoints);
+    var x4: f32 = jnt_migration_path_waypoint_at(&path, 4, 0);
+    var y4: f32 = jnt_migration_path_waypoint_at(&path, 4, 1);
+    var z4: f32 = jnt_migration_path_waypoint_at(&path, 4, 2);
+    assert(is_err_result(tw) == 0 && jnt_migration_path_waypoints(&path) == 5,
+      "waypoint 0 pushed into the full path");
+    assert(x4 == f32_from(0.0) && y4 == f32_from(2.0) && z4 == f32_from(3.0), "the new last waypoint is waypoint 0");
+    jnt_migration_path_drop(&path);
+    return 0;
+}
+
+# 2.0.1 (audit S3, S4): a reserve of i64::MAX more items, which would wrap the needed count, is out of memory and
+# changes nothing, before and after the container holds an item; a text past 2^62 bytes is out of memory before any
+# allocation, and *out stays as it was.
+fn reserve_and_text_limits() {
+    test_group("soorat: reserve and text limits (2.0.1, S3, S4)");
+    var big = 9223372036854775807;
+    var past = 4611686018427387905;
+    var pos: f32[3];
+    triple(&pos, f32_from(1.0), f32_from(0.0), f32_from(2.0));
+    var f: JntAgentField;
+    jnt_agent_field_new(&f);
+    var t1, e1 = jnt_agent_field_reserve(&f, big);
+    assert(is_err_result(t1) == 1 && e1 == JNT_ERR_OUT_OF_MEMORY && f.agents_cap == 0,
+      "agents: refused, nothing grew");
+    var v: JntAgentViz;
+    jnt_agent_viz_new(&v, &pos, &pos, "Resting", 7, f32_from(0.0), f32_from(0.1));
+    jnt_agent_field_push(&f, &v);
+    var t2, e2 = jnt_agent_field_reserve(&f, big);
+    assert(is_err_result(t2) == 1 && f.agents_cap == 4 && f.agents_len == 1, "agents: refused with one held");
+    jnt_agent_field_drop(&f);
+    var map: JntTerritoryMap;
+    jnt_territory_map_new(&map);
+    var t3, e3 = jnt_territory_map_reserve(&map, big);
+    assert(is_err_result(t3) == 1 && map.territories_cap == 0, "regions: refused");
+    var path: JntMigrationPath;
+    jnt_migration_path_new(&path, "tern", 4);
+    var t4, e4 = jnt_migration_path_reserve(&path, big, 0);
+    var t5, e5 = jnt_migration_path_reserve(&path, 0, big);
+    assert(is_err_result(t4) == 1 && is_err_result(t5) == 1, "waypoints and timestamps: refused");
+    assert(path.waypoints_cap == 0 && path.timestamps_cap == 0, "nothing grew");
+    jnt_migration_path_drop(&path);
+    var graph: JntSocialGraph;
+    jnt_social_graph_new(&graph);
+    var t6, e6 = jnt_social_graph_reserve(&graph, big, 0);
+    var t7, e7 = jnt_social_graph_reserve(&graph, 0, big);
+    assert(is_err_result(t6) == 1 && is_err_result(t7) == 1 && graph.nodes_cap == 0 && graph.edges_cap == 0,
+      "nodes and edges: refused, nothing grew");
+    var a: JntAgentViz;
+    a.state = 7;
+    var t8, e8 = jnt_agent_viz_new(&a, &pos, &pos, "x", past, f32_from(0.0), f32_from(0.0));
+    assert(is_err_result(t8) == 1 && e8 == JNT_ERR_OUT_OF_MEMORY && a.state == 7, "a state past 2^62 bytes");
+    var mp: JntMigrationPath;
+    var t9, e9 = jnt_migration_path_new(&mp, "x", past);
+    var nd: JntSocialNode;
+    var t10, e10 = jnt_social_node_new(&nd, 1, &pos, f32_from(0.5), "x", past);
+    var ed: JntSocialEdge;
+    var t11, e11 = jnt_social_edge_new(&ed, 1, 2, "x", past, f32_from(0.5));
+    assert(is_err_result(t9) == 1 && is_err_result(t10) == 1 && is_err_result(t11) == 1,
+      "a label, role or relation past 2^62 bytes");
+    return 0;
+}
+
+# 2.0.1 (audit S2): each type that owns blocks clones as Rust's derived Clone does. The clone equals its source,
+# holds blocks of its own, and outlives the source's drop with the same serde_json text. Empty values clone empty.
+fn clones() {
+    test_group("soorat: clones of the eight owning types (2.0.1, S2)");
+    var pos: f32[3];
+    var head: f32[3];
+    triple(&pos, f32_from(1.0), f32_from(0.0), f32_from(2.0));
+    triple(&head, f32_from(0.0), f32_from(0.0), f32_from(1.0));
+    var v: JntAgentViz;
+    jnt_agent_viz_new(&v, &pos, &head, "Fleeing", 7, f32_from(3.0), f32_from(0.9));
+    var vc: JntAgentViz;
+    var t1, e1 = jnt_agent_viz_clone(&vc, &v);
+    var n = snap(jnt_agent_viz_to_json(jbuf(), &v));
+    assert(is_err_result(t1) == 0 && jnt_agent_viz_eq(&v, &vc) == 1 && vc.state != v.state,
+      "AgentViz: equal, own text");
+    jnt_agent_viz_drop(&v);
+    var m = jnt_agent_viz_to_json(jbuf(), &vc);
+    assert(m == n && memeq(_t_json, _t_snap, n) == 1, "AgentViz: outlives its source");
+    var field: JntAgentField;
+    jnt_agent_field_new(&field);
+    jnt_agent_field_push(&field, &vc);
+    jnt_agent_viz_new(&v, &pos, &head, "Resting", 7, f32_from(0.0), f32_from(0.1));
+    jnt_agent_field_push(&field, &v);
+    var fc: JntAgentField;
+    var t2, e2 = jnt_agent_field_clone(&fc, &field);
+    n = snap(jnt_agent_field_to_json(jbuf(), &field));
+    assert(is_err_result(t2) == 0 && jnt_agent_field_eq(&field, &fc) == 1 && fc.agents != field.agents,
+      "AgentField: equal, own block");
+    var a0: *JntAgentViz = jnt_agent_field_at(&field, 0);
+    var c0: *JntAgentViz = jnt_agent_field_at(&fc, 0);
+    assert(c0.state != a0.state, "AgentField: own texts");
+    jnt_agent_field_drop(&field);
+    m = jnt_agent_field_to_json(jbuf(), &fc);
+    assert(m == n && memeq(_t_json, _t_snap, n) == 1, "AgentField: outlives its source");
+    jnt_agent_field_drop(&fc);
+    var empty: JntAgentField;
+    jnt_agent_field_new(&empty);
+    var t3, e3 = jnt_agent_field_clone(&fc, &empty);
+    assert(is_err_result(t3) == 0 && fc.agents == 0 && fc.agents_len == 0, "AgentField: empty clones empty");
+    var c: f32[2];
+    pair(&c, f32_from(5.0), f32_from(5.0));
+    var r: JntTerritoryRegion;
+    jnt_territory_region_new(&r, &c, f32_from(2.0), 7, f32_from(0.4));
+    var map: JntTerritoryMap;
+    jnt_territory_map_new(&map);
+    jnt_territory_map_push(&map, &r);
+    var mc: JntTerritoryMap;
+    var t4, e4 = jnt_territory_map_clone(&mc, &map);
+    n = snap(jnt_territory_map_to_json(jbuf(), &map));
+    assert(is_err_result(t4) == 0 && jnt_territory_map_eq(&map, &mc) == 1 && mc.territories != map.territories,
+      "TerritoryMap: equal, own block");
+    jnt_territory_map_drop(&map);
+    m = jnt_territory_map_to_json(jbuf(), &mc);
+    assert(m == n && memeq(_t_json, _t_snap, n) == 1, "TerritoryMap: outlives its source");
+    jnt_territory_map_drop(&mc);
+    var path: JntMigrationPath;
+    jnt_migration_path_new(&path, "arctic tern", 11);
+    var w: f32[3];
+    triple(&w, f32_from(1.0), f32_from(2.0), f32_from(3.0));
+    jnt_migration_path_push_waypoint(&path, &w);
+    jnt_migration_path_push_timestamp(&path, f32_from(0.25));
+    jnt_migration_path_push_timestamp(&path, f32_from(0.75));
+    var pc: JntMigrationPath;
+    var t5, e5 = jnt_migration_path_clone(&pc, &path);
+    n = snap(jnt_migration_path_to_json(jbuf(), &path));
+    assert(is_err_result(t5) == 0 && jnt_migration_path_eq(&path, &pc) == 1, "MigrationPath: equal");
+    assert(pc.waypoints != path.waypoints && pc.timestamps != path.timestamps && pc.label != path.label,
+      "MigrationPath: own blocks and label");
+    jnt_migration_path_drop(&path);
+    m = jnt_migration_path_to_json(jbuf(), &pc);
+    assert(m == n && memeq(_t_json, _t_snap, n) == 1, "MigrationPath: outlives its source");
+    jnt_migration_path_drop(&pc);
+    var np: f32[2];
+    pair(&np, f32_from(0.0), f32_from(1.0));
+    var nd: JntSocialNode;
+    jnt_social_node_new(&nd, 1, &np, f32_from(0.8), "Sentinel", 8);
+    var ndc: JntSocialNode;
+    var t6, e6 = jnt_social_node_clone(&ndc, &nd);
+    assert(is_err_result(t6) == 0 && jnt_social_node_eq(&nd, &ndc) == 1 && ndc.role != nd.role,
+      "SocialNode: equal, own text");
+    var ed: JntSocialEdge;
+    jnt_social_edge_new(&ed, 1, 2, "Affiliation", 11, f32_from(0.5));
+    var edc: JntSocialEdge;
+    var t7, e7 = jnt_social_edge_clone(&edc, &ed);
+    assert(is_err_result(t7) == 0 && jnt_social_edge_eq(&ed, &edc) == 1 && edc.relation != ed.relation,
+      "SocialEdge: equal, own text");
+    var graph: JntSocialGraph;
+    jnt_social_graph_new(&graph);
+    jnt_social_graph_push_node(&graph, &nd);
+    jnt_social_graph_push_edge(&graph, &ed);
+    jnt_social_graph_push_node(&graph, &ndc);
+    jnt_social_graph_push_edge(&graph, &edc);
+    var gc: JntSocialGraph;
+    var t8, e8 = jnt_social_graph_clone(&gc, &graph);
+    n = snap(jnt_social_graph_to_json(jbuf(), &graph));
+    assert(is_err_result(t8) == 0 && jnt_social_graph_eq(&graph, &gc) == 1, "SocialGraph: equal");
+    assert(gc.nodes != graph.nodes && gc.edges != graph.edges, "SocialGraph: own blocks");
+    jnt_social_graph_drop(&graph);
+    m = jnt_social_graph_to_json(jbuf(), &gc);
+    assert(m == n && memeq(_t_json, _t_snap, n) == 1, "SocialGraph: outlives its source");
+    jnt_social_graph_drop(&gc);
+    var ap: f32[2];
+    var av: f32[2];
+    pair(&ap, f32_from(1.0), f32_from(1.0));
+    pair(&av, f32_from(0.5), f32_from(-0.5));
+    var lo: f32[2];
+    var hi: f32[2];
+    pair(&lo, f32_from(0.0), f32_from(0.0));
+    pair(&hi, f32_from(4.0), f32_from(4.0));
+    var sf: JntSwarmField;
+    build(&sf, &ap, 1, &av, 1, &lo, &hi, f32_from(2.0));
+    var sc: JntSwarmField;
+    var t9, e9 = jnt_swarm_field_clone(&sc, &sf);
+    n = snap(jnt_swarm_field_to_json(jbuf(), &sf));
+    assert(is_err_result(t9) == 0 && jnt_swarm_field_eq(&sf, &sc) == 1, "SwarmField: equal");
+    assert(sc.density != sf.density && sc.velocity != sf.velocity, "SwarmField: own buffers");
+    jnt_swarm_field_drop(&sf);
+    m = jnt_swarm_field_to_json(jbuf(), &sc);
+    assert(m == n && memeq(_t_json, _t_snap, n) == 1, "SwarmField: outlives its source");
+    jnt_swarm_field_drop(&sc);
+    var t10, e10 = jnt_swarm_field_clone(&sc, &sf);
+    assert(is_err_result(t10) == 0 && sc.density == 0 && sc.velocity == 0 && sc.density_len == 0,
+      "SwarmField: an empty field clones empty");
+    return 0;
+}
+
+# 10,000 clone-and-drop cycles of a graph and a path: each clone takes the blocks the last drop returned, so the
+# freelist's arena stays where ten cycles left it.
+fn clone_soak() {
+    test_group("soorat: 10,000 clone cycles");
+    var pos: f32[2];
+    pair(&pos, f32_from(0.0), f32_from(1.0));
+    var graph: JntSocialGraph;
+    jnt_social_graph_new(&graph);
+    var nd: JntSocialNode;
+    jnt_social_node_new(&nd, 0, &pos, f32_from(1.0), "Alpha", 5);
+    jnt_social_graph_push_node(&graph, &nd);
+    var ed: JntSocialEdge;
+    jnt_social_edge_new(&ed, 0, 1, "Dominance", 9, f32_from(0.9));
+    jnt_social_graph_push_edge(&graph, &ed);
+    var path: JntMigrationPath;
+    jnt_migration_path_new(&path, "caribou", 7);
+    var w: f32[3];
+    triple(&w, f32_from(1.0), f32_from(2.0), f32_from(3.0));
+    jnt_migration_path_push_waypoint(&path, &w);
+    jnt_migration_path_push_timestamp(&path, f32_from(0.5));
+    var arena = 0;
+    var ok = 1;
+    var k = 0;
+    while (k < 10000) {
+        if (k == 10) { arena = _fl_arena_pos; }
+        var gc: JntSocialGraph;
+        var t1, e1 = jnt_social_graph_clone(&gc, &graph);
+        var pc: JntMigrationPath;
+        var t2, e2 = jnt_migration_path_clone(&pc, &path);
+        if (is_err_result(t1) == 1 || is_err_result(t2) == 1) { ok = 0; }
+        if (jnt_social_graph_eq(&gc, &graph) == 0 || jnt_migration_path_eq(&pc, &path) == 0) { ok = 0; }
+        jnt_social_graph_drop(&gc);
+        jnt_migration_path_drop(&pc);
+        k = k + 1;
+    }
+    assert_eq(ok, 1, "every clone succeeds and equals its source");
+    assert_eq(_fl_arena_pos, arena, "no arena growth after the first ten");
+    jnt_social_graph_drop(&graph);
+    jnt_migration_path_drop(&path);
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -1103,6 +1449,11 @@ fn main() {
     codec_surface();
     codec_soak();
     debug_and_read_surface();
+    _t_snap = alloc(16384);
+    aliased_push();
+    reserve_and_text_limits();
+    clones();
+    clone_soak();
     return assert_summary();
 }
 

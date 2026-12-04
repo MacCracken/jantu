@@ -34,7 +34,8 @@ var percent: f32 = success * f32_from(100.0);
 ```
 
 **Records and methods.** A type is a record with Rust's fields; a method takes it by pointer and updates it in place,
-as `&mut self` does. Assignment copies a record:
+as `&mut self` does. Assignment copies a plain record (soorat's types that own memory clone with
+`jnt_<type>_clone` instead):
 
 ```cyrius
 var stress: JntStressState;

@@ -89,8 +89,9 @@ Every function that takes an `f32` takes a typed f32 local or an `f32_from(…)`
 
 ## Types, methods and constructors (rows 3, 16, 17)
 
-A struct is a plain record with Rust's field names; a method takes it by pointer. A record is copied by assignment,
-which is Rust's `Clone`:
+A struct is a plain record with Rust's field names; a method takes it by pointer. A plain record is copied by
+assignment, which is Rust's `Clone` for it. soorat's types that own memory are the exception (below): they clone with
+`jnt_<type>_clone`.
 
 ```cyrius
 var stress: JntStressState;
@@ -180,9 +181,15 @@ if (is_err_result(t) == 0) {
 }
 ```
 
+- **`Clone` is `jnt_<type>_clone(&out, &src)`** for the eight types that own memory (all but `TerritoryRegion`): a
+  deep copy with blocks of its own. Plain assignment would share the blocks, and dropping both copies would free them
+  twice (2.0.0 had no `_clone`; 2.0.1 adds it).
 - Each Vec is a freelist block. A failed allocation is `Err(JNT_ERR_OUT_OF_MEMORY)` with nothing kept, never an abort.
 - A container starts with `_new`, grows with `_reserve` and `_push`, and is read with `_len` and `_at`. A push is a
-  move, as `Vec::push` is: the pushed record keeps no text afterwards.
+  move, as `Vec::push` is: the pushed record keeps no text afterwards. Its argument may be the container's own element
+  (`push(&f, at(&f, 0))`), and then that element is the one left with no text (fixed in 2.0.1).
+- `_new`, `_clone` and the JSON readers fill `*out` without dropping what it held: drop a value before building into
+  it again.
 - `jnt_<type>_drop` frees what a value owns and leaves it empty.
 - A read past the end gives NaN or 0 where Rust's indexing panics.
 - `JntSwarmField` has `density_len` and `velocity_len`. 1.2.0's derive never tied the two lists to `dimensions`, so a

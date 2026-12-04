@@ -1,6 +1,7 @@
 # P(-1) audit for 2.0.1
 
-The hardening pass on 2.0.0 (CLAUDE.md's P(-1) process), released as 2.0.1. M8, the f64 tier, follows as 2.1.0. This
+The hardening pass on 2.0.0 (CLAUDE.md's P(-1) process), released as 2.0.1. Every finding is in jantu's own code;
+"soorat" below always means jantu's `soorat` module, never the soorat repository. M8, the f64 tier, follows as 2.1.0. This
 file is the audit's ledger: what was checked, every finding with its evidence, the repair plan by part, and each
 finding's outcome as the parts land.
 
@@ -14,7 +15,8 @@ finding's outcome as the parts land.
   what it could with a probe program:
   - the text layer: `json`, `error`, `debug`, `logging`;
   - the math layer: `crf32`, `mathx`;
-  - soorat, the only code that allocates;
+  - jantu's `soorat` module (`src/soorat.cyr`, the port of 1.2.0's `integration::soorat`: the data jantu hands the
+    soorat renderer), the only code that allocates;
   - the 22 behaviour modules.
 
   The tooling, CI and docs were reviewed by hand. The probes are kept outside the repo; each finding below quotes its
@@ -88,7 +90,37 @@ the out-of-memory paths keep `*out` and leak no mapping. The suites and the pari
 | Part | Scope | Proof |
 |---|---|---|
 | 1 | this audit; the roadmap's 2.0.1 and 2.1.0 entries (D1) | — |
-| 2 | soorat: S1 (a push copies its argument first and moves out by index), S2 (`jnt_<type>_clone` for the eight owning types, the guide corrected, Clone counted by `surface_parity.py`), S3, S4, S5, S6 | probes as suites; clone rows; fuzz; poison runs |
+| 2 | jantu's `soorat` module (`src/soorat.cyr`): S1 (a push copies its argument first and moves out by index), S2 (`jnt_<type>_clone` for the eight owning types, the guide corrected, Clone counted by `surface_parity.py`), S3, S4, S5, S6 | probes as suites; clone rows; fuzz; poison runs |
 | 3 | the text layer: J1 (a number-to-text index built once per document), J2, J3 (compare-and-swap), J4, J5, J6, J7 | the midpoint document in linear time; rows unchanged |
 | 4 | math and modules: X1, X2, X3–X5, M1, M3–M6, S7, and M2's note | rows unchanged; post-review benchmarks |
 | 5 | tooling, docs and the release: T1, T2, D2; CHANGELOG, `VERSION` 2.0.1, the final gate run | gates; CI |
+
+## Outcomes
+
+**Part 2 (2026-12-03), jantu's `soorat` module: S1–S6 fixed.**
+- **S1:** a push whose argument lies inside the container copies that record before the container grows, and clears
+  the text of the element at the argument's index (`_jnt_soorat_index`). This applies to AgentField, SocialGraph's
+  nodes and edges, TerritoryMap and a path's waypoints. Any other argument takes 2.0.0's path, and the range test
+  is written inline. An interleaved, pinned timing of 2.0.0's push against the new one, on a loaded host, puts the
+  cost at about 2% of a 1,000-agent build, within the noise.
+- **S2:** `jnt_<type>_clone` is added for the eight owning types. The guides and ADR 002 row 6 say a record that owns
+  blocks is never copied by assignment. `surface_parity.py` counts the eight `Clone` derives: soorat is 55 of 55, and
+  2.0.0 would have shown 8 missing.
+- **S3:** each reserve refuses a count past 2⁶² before it adds.
+- **S4:** `_jnt_soorat_text` refuses a length past 2⁶².
+- **S5:** the six readers check each push and release what they built.
+- **S6:** the module header and the readers' docs say `*out` is overwritten without being dropped.
+
+**Evidence:**
+- **Tests:** `tests/soorat.tcyr` reaches 172 assertions in both tiers (from 123):
+  - an aliased push into each container at full capacity, including a 128-agent field in a block of its own mapping;
+  - the reserve and text limits;
+  - each clone equal to its source, holding its own blocks, and outliving the source's drop;
+  - 10,000 clone cycles with no arena growth.
+- **Golden rows:** 65 `clone` rows (class A) over the codec rows' values, read after the source's drop: 65 ok. The 969
+  earlier rows are an exact prefix of the new file, and the corpus is 177,234 rows.
+- **Fuzz:** the harness clones every value it reads and pushes a clone's own first element. It passes under
+  `--poison=ab`.
+- **Probes:** the audit's probes now show one owner per text, and the large-block push survives.
+- **Gates:** exit 0 in 683 s; coverage 612 of 615 functions. The first run failed `cyrius audit` on a generated f64
+  line past 120 columns, which the gates' lint loop did not read; it now lints `src/f64/` and `tests/f64/` (part of T2, done early).

@@ -10,9 +10,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 the f64 tier, follows as 2.1.0.
 
 ### Added
+- **soorat: `jnt_<type>_clone`** (2.0.1 part 2; audit S2) for the eight types that own blocks: AgentViz, AgentField,
+  TerritoryMap, MigrationPath, SocialNode, SocialEdge, SocialGraph and SwarmField. This is Rust's derived `Clone`, a
+  deep copy built in full before `*out` is written (Err(`JNT_ERR_OUT_OF_MEMORY`) with nothing kept). 2.0.0 had none,
+  and assigning such a record shares its blocks. 65 golden rows check each clone after its source's drop.
+  `surface_parity.py` now counts the eight derives.
 - **The audit** (2.0.1 part 1): four independent reviews of `src/` against the Rust spec and CLAUDE.md, with probes; the
   tooling and docs; the fuzz harness over 1,000,000 inputs with a new seed and under `--poison=ab` (both pass). Its
   ledger lists every finding with its evidence and the repair plan by part.
+
+### Fixed
+- **soorat: a push of the container's own element** (audit S1). In 2.0.0, `push(&f, at(&f, i))` on a full container
+  read the element after the growth had freed its block: two elements then owned one text, which was freed twice, and
+  a block over 4 KiB faulted. The push now copies such an argument first and leaves element i with no text. It applies
+  to AgentField, SocialGraph's nodes and edges, TerritoryMap and a path's waypoints.
+- **soorat: hardening** (audit S3–S6). A reserve past 2⁶² items no longer wraps its count and answers Ok without room.
+  A text past 2⁶² bytes is out of memory. The readers check every push, and the docs say `*out` is overwritten without
+  being dropped.
+- **Migration and getting-started guides:** only a plain record is copied by assignment; soorat's owning types use
+  `_clone`.
+- **Gates:** the per-file fmt, lint and doc loop now reads the generated `src/f64/` and `tests/f64/` as well; only
+  `cyrius audit` had covered them.
 
 ### Changed
 - **Roadmap:** 2.0.1 is the P(-1) release, and M8 (2.1.0) follows it. 2.0.0's shipped D11 items are checked off.

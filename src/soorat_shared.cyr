@@ -23,10 +23,12 @@ fn _jnt_soorat_copy(dst, src, n): i64 {
 }
 
 # An owned copy of the n bytes at text: a freelist block, which the owner releases with fl_free. 0 for n ≤ 0 (an empty
-# text needs no block), and 0 when the block can't be had; the caller tells the two apart by n. The bytes are kept as
-# given: a writer reads them as Rust's String::from_utf8_lossy would (ADR 002 row 6, as built).
+# text needs no block), and 0 when the block can't be had or n passes 2^62 bytes (no allocator size wraps); the caller
+# tells the two apart by n. The bytes are kept as given: a writer reads them as Rust's String::from_utf8_lossy would
+# (ADR 002 row 6, as built).
 fn _jnt_soorat_text(text, n): i64 {
     if (n <= 0) { return 0; }
+    if (n > _JNT_SOORAT_MAX_BYTES) { return 0; }
     var p = fl_alloc(n);
     if (p == 0) { return 0; }
     _jnt_soorat_copy(p, text, n);
@@ -48,6 +50,17 @@ fn _jnt_soorat_cap(cap, need): i64 {
     if (c < 4) { c = 4; }
     if (c < need) { c = need; }
     return c;
+}
+
+# The index of the item at ptr among the len items of size bytes at base, or -1 when ptr lies outside them. A push
+# finds by it an argument that is the container's own element, which the push's growth may move or free (2.0.1, audit
+# S1).
+#must_use
+fn _jnt_soorat_index(base, len, size, ptr): i64 {
+    if (base == 0 || len <= 0 || ptr < base) { return 0 - 1; }
+    var off = ptr - base;
+    if (off >= len * size) { return 0 - 1; }
+    return off / size;
 }
 
 # A new freelist block of cap items of size bytes holding the first len items of old, which is then freed (old may be

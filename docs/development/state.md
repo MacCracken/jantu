@@ -61,8 +61,21 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | done 2026-12-03 |
 | M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | done 2026-12-03: **M7 complete, 2.0.0** |
 | 2.0.1 part 1: the P(-1) audit (`audit-2.0.1.md`): four reviews of `src/`, the tooling and docs, 1,000,000-input fuzz | done 2026-12-03 |
-| 2.0.1 parts 2–5: the repairs (soorat, the text layer, math and modules, tooling and the release) | next |
+| 2.0.1 part 2: jantu's soorat module repaired (audit S1–S6): aliased push, `_clone` ×8, limits, readers | done 2026-12-03 |
+| 2.0.1 parts 3–5: the text layer, math and modules, tooling and the release | next |
 | M8: release 2.1.0, the f64 tier, after 2.0.1 | — |
+
+**2.0.1 part 2, 2026-12-03: jantu's soorat module repaired** (audit S1–S6; port-parity.md §40):
+- **Fixed:** a push copies an argument that is the container's own element before the container grows, and leaves
+  that element with no text (S1). `jnt_<type>_clone` is added for the eight owning types (S2). Reserves and texts past
+  2⁶² are refused (S3, S4). The readers check every push (S5). The docs are fixed (S6).
+- **Proof:** `tests/soorat.tcyr` has 172 assertions in both tiers (from 123). 65 new `clone` rows pass (the corpus is
+  177,234, the earlier soorat rows an exact prefix). The fuzz harness clones and pushes aliased under `--poison=ab`.
+  The audit's probes are clean.
+- **Cost:** the aliased-push check is inline, so an ordinary push takes 2.0.0's path; about 2% on a 1,000-agent
+  build, paired and pinned on a loaded host.
+- **Gates:** `scripts/gates.sh` exits 0 in 683 s; the corpus is 177,234 rows on four targets; coverage 612 of 615 functions (99%). The first run failed `cyrius audit` on one line of the generated f64 suite past 120 columns,
+  which the gates' own lint loop skipped: the loop now lints `src/f64/` and `tests/f64/` too (audit T2, early).
 
 **2.0.1 part 1, 2026-12-03: the P(-1) audit** ([`audit-2.0.1.md`](audit-2.0.1.md)):
 - **Method:** the 2.0.0 gate run and bench rounds as the sweep and baseline; four independent reviews of `src/` (the
@@ -940,8 +953,8 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-2.0.1 part 2: soorat's repairs (audit S1–S6). A push copies its argument before it reserves and, when the argument is
-the container's own element, moves its text out by index. `jnt_<type>_clone` for the eight owning types (a deep copy,
-Err(OOM) with nothing kept), with equality rows and the migration guide corrected. `surface_parity.py` counts the
-derives. The reserve and text-length caps, the readers' push results checked, and the docs. Then part 3 (the text
-layer), part 4 (math and modules, the speedups proven), part 5 (tooling and the 2.0.1 release). M8 (2.1.0) after.
+2.0.1 part 3: the text layer (audit J1–J7). The f32 JSON reader's midpoint path gets a number-to-text index built once
+per document, so a document of midpoint numbers reads in linear time. `_jnt_jr_nums` refuses a negative count.
+`jnt_log_try_init` installs with a compare-and-swap. Texts compare as the lossy Strings they stand for
+(`jnt_error_eq`, soorat's `_eq`). SECURITY.md and ADR 002 row 13 record the environment read and its cache. The two
+doc fixes. Then part 4 (math and modules, the speedups proven) and part 5 (tooling and the 2.0.1 release).

@@ -17,6 +17,10 @@ public items before `#[cfg(test)]` and checks that src/*.cyr defines the name D4
 - `#[derive(PartialEq)]` on a struct or a
   data-carrying enum / `PartialOrd`        -> `fn jnt_<t>_eq(` / `fn jnt_<t>_cmp(` (D13; a unit enum compares as
                                                its integer)
+- `#[derive(Clone)]` on a soorat struct
+  holding a `Vec` or `String`               -> `fn jnt_<t>_clone(` (2.0.1, audit S2: the port's record owns freelist
+                                               blocks, so assignment would share them; every other type's Clone is
+                                               its record's assignment, which needs no name)
 - `impl Default for T`                      -> `fn jnt_<t>_default(`
 - `pub const X: <scalar>` (in `impl T` too) -> `const`/`var JNT_<MODULE>_[<SCOPE>_]X =` (src/constants.cyr,
                                                generated at M0 for every module; soorat's module is `SOORAT`)
@@ -146,6 +150,14 @@ def data_enum(src, ty):
     return m is not None and re.search(r"^\s{4}[A-Z]\w*\s*[({]", m.group(1), re.M) is not None
 
 
+def owns_blocks(module, src, ty):
+    """A soorat struct whose fields hold a Vec or a String: the port's record owns freelist blocks (D8)."""
+    if module != "integration/soorat":
+        return False
+    m = re.search(rf"pub struct {ty}\b[^{{]*\{{(.*?)^\}}", src, re.M | re.S)
+    return m is not None and re.search(r"\b(Vec<|String\b)", m.group(1)) is not None
+
+
 def rust_items(module):
     """(label, kind, type, name) for each public item; a const in an `impl T` has type `T::<scalar>`."""
     src = rust_source(module)
@@ -171,6 +183,8 @@ def rust_items(module):
                         items.append((f"{ty}: {d}", d, ty, ty))
                 if "PartialEq" in derives and (kind == "struct" or data_enum(src, ty)):
                     items.append((f"{ty}: PartialEq", "PartialEq", ty, ty))
+                if "Clone" in derives and kind == "struct" and owns_blocks(module, src, ty):
+                    items.append((f"{ty}: Clone", "Clone", ty, ty))
                 if "Error" in derives:
                     items.append((f"{ty}: Display", "Display", ty, ty))
                 derives = []
@@ -245,6 +259,8 @@ def counterpart(module, kind, ty, name):
         return [f"fn jnt_{t[1]}_eq"]
     if kind == "PartialOrd" and t:
         return [f"fn jnt_{t[1]}_cmp"]
+    if kind == "Clone" and t:
+        return [f"fn jnt_{t[1]}_clone"]
     if kind == "Default" and t:
         return [f"fn jnt_{t[1]}_default"]
     if kind == "const" and ty in SCALAR:

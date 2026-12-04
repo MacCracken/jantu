@@ -3780,10 +3780,127 @@ fn _par_soorat_codec(fp, fl): i64 {
     return 0;
 }
 
+# One `soorat::<Type>::clone` row (2.0.1 part 2, audit S2): the source built from the row's tokens, cloned and dropped,
+# then the clone's tokens appended, so the clone is read after its source is gone. 1, -1, or 0 for another name.
+fn _par_soorat_clone(fp, fl): i64 {
+    if (_par_eq(fp, fl, "soorat::AgentViz::clone") == 1) {
+        var va: JntAgentViz;
+        if (_par_viz_in(&va, 0) < 0) { return 0 - 1; }
+        var vc: JntAgentViz;
+        var t1, e1 = jnt_agent_viz_clone(&vc, &va);
+        jnt_agent_viz_drop(&va);
+        if (is_err_result(t1) == 1) { return 0 - 1; }
+        _par_got_viz(&vc);
+        jnt_agent_viz_drop(&vc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::AgentField::clone") == 1) {
+        var fa: JntAgentField;
+        if (_par_field_in(&fa, 0) < 0) { return 0 - 1; }
+        var fc: JntAgentField;
+        var t2, e2 = jnt_agent_field_clone(&fc, &fa);
+        jnt_agent_field_drop(&fa);
+        if (is_err_result(t2) == 1) { return 0 - 1; }
+        _par_got_i(fc.agents_len);
+        var i = 0;
+        while (i < fc.agents_len) {
+            _par_got_viz(fc.agents + i);
+            i = i + 1;
+        }
+        jnt_agent_field_drop(&fc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::TerritoryMap::clone") == 1) {
+        var ma: JntTerritoryMap;
+        if (_par_map_in(&ma, 0) < 0) { return 0 - 1; }
+        var mc: JntTerritoryMap;
+        var t3, e3 = jnt_territory_map_clone(&mc, &ma);
+        jnt_territory_map_drop(&ma);
+        if (is_err_result(t3) == 1) { return 0 - 1; }
+        _par_got_i(mc.territories_len);
+        var j = 0;
+        while (j < mc.territories_len) {
+            _par_got_region(mc.territories + j);
+            j = j + 1;
+        }
+        jnt_territory_map_drop(&mc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::MigrationPath::clone") == 1) {
+        var pa: JntMigrationPath;
+        if (_par_path_in(&pa, 0) < 0) { return 0 - 1; }
+        var pc: JntMigrationPath;
+        var t4, e4 = jnt_migration_path_clone(&pc, &pa);
+        jnt_migration_path_drop(&pa);
+        if (is_err_result(t4) == 1) { return 0 - 1; }
+        _par_got_path(&pc);
+        jnt_migration_path_drop(&pc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialNode::clone") == 1) {
+        var na: JntSocialNode;
+        if (_par_node_in(&na, 0) < 0) { return 0 - 1; }
+        var nc: JntSocialNode;
+        var t5, e5 = jnt_social_node_clone(&nc, &na);
+        jnt_social_node_drop(&na);
+        if (is_err_result(t5) == 1) { return 0 - 1; }
+        _par_got_node(&nc);
+        jnt_social_node_drop(&nc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialEdge::clone") == 1) {
+        var ea: JntSocialEdge;
+        if (_par_edge_in(&ea, 0) < 0) { return 0 - 1; }
+        var ec: JntSocialEdge;
+        var t6, e6 = jnt_social_edge_clone(&ec, &ea);
+        jnt_social_edge_drop(&ea);
+        if (is_err_result(t6) == 1) { return 0 - 1; }
+        _par_got_edge(&ec);
+        jnt_social_edge_drop(&ec);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SocialGraph::clone") == 1) {
+        var ga: JntSocialGraph;
+        if (_par_graph_in(&ga, 0) < 0) { return 0 - 1; }
+        var gc: JntSocialGraph;
+        var t7, e7 = jnt_social_graph_clone(&gc, &ga);
+        jnt_social_graph_drop(&ga);
+        if (is_err_result(t7) == 1) { return 0 - 1; }
+        _par_got_i(gc.nodes_len);
+        var q = 0;
+        while (q < gc.nodes_len) {
+            _par_got_node(gc.nodes + q);
+            q = q + 1;
+        }
+        _par_got_i(gc.edges_len);
+        q = 0;
+        while (q < gc.edges_len) {
+            _par_got_edge(gc.edges + q);
+            q = q + 1;
+        }
+        jnt_social_graph_drop(&gc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "soorat::SwarmField::clone") == 1) {
+        var sa: JntSwarmField;
+        if (_par_swarm_in(&sa, 0) < 0) { return 0 - 1; }
+        var sc: JntSwarmField;
+        var t8, e8 = jnt_swarm_field_clone(&sc, &sa);
+        jnt_swarm_field_drop(&sa);
+        if (is_err_result(t8) == 1) { return 0 - 1; }
+        _par_got_swarm(&sc);
+        jnt_swarm_field_drop(&sc);
+        return 1;
+    }
+    return 0;
+}
+
 # One `soorat` row (src/soorat.cyr).
 fn _par_soorat(fp, fl): i64 {
     var cr = _par_soorat_codec(fp, fl);
     if (cr != 0) { return cr; }
+    var clr = _par_soorat_clone(fp, fl);
+    if (clr != 0) { return clr; }
     var eqr = _par_soorat_eq(fp, fl);
     if (eqr != 0) { return eqr; }
     if (_par_eq(fp, fl, "soorat::SwarmField::from_agents") == 1) {
