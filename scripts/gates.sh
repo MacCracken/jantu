@@ -131,6 +131,8 @@ for t in --bounds --win --aarch64; do
 done
 
 # ── 4. Benchmarks, fuzzing, coverage, hygiene, lock, audit ───────────────────────────────────────────────────────
+# The benchmark record (M7): every criterion bench of 1.2.0 has its Cyrius twin, by name (56 of 56).
+PAT='bench record' run python3 -I -B scripts/bench_record.py . --check
 PAT='passed|failed|ns avg' TAILN=14 run cyrius bench
 grep -qE '^=== [1-9][0-9]* passed, 0 failed ===$' "$OUT/step.out" || FAILED+=("cyrius bench (no clean summary)")
 PAT='passed|failed|FAIL|fuzz:' run cyrius fuzz --poison --bounds

@@ -5,8 +5,9 @@
 
 ## Version
 
-**1.2.0** in `VERSION`, which stays at 1.2.0 until the port's release milestone (M7) sets 2.0.0. The Rust crate 1.2.0
-(tag `1.2.0`, `035b1d6`) is the last Rust release, and the functional spec for the port.
+**2.0.0** in `VERSION` (M7 part 4, 2026-12-03): the f32 tier, the Cyrius port's first release; the tag is the
+maintainer's. 2.1.0 (M8) adds the f64 tier. The Rust crate 1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release,
+and the functional spec for the port.
 
 ## Port progress
 
@@ -58,8 +59,16 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M7 part 1: 1.2.0's four examples as `docs/examples/*.cyr`, their output gated against gen.py's `.expected` | done 2026-12-03 |
 | M7 part 2: the docs for Cyrius: the migration guide, README, getting-started guide, architecture overview, CONTRIBUTING, SECURITY; this file's Source, Tests and Dependencies | done 2026-12-03 |
 | M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | done 2026-12-03 |
-| M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | next |
-| M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+| M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | done 2026-12-03: **M7 complete, 2.0.0** |
+| M8: release 2.1.0, the f64 tier | next |
+
+**M7 part 4, 2026-12-03: release 2.0.0. M7 complete.**
+- **Benchmarks:** `scripts/bench_record.py` (`--check` in the gates) proves all 56 of 1.2.0's criterion benches have a
+  twin of the same name, and builds the record's M7 table from three pinned rounds. Cyrius / Rust: geometric mean
+  12.7×, median 14×, 4.2× to 36.8× over the 51 rows Rust did not fold to 0 ns.
+- **Version:** `VERSION` 2.0.0, and `dist/jantu.cyr` regenerated with it. The CHANGELOG's section is `[2.0.0] -
+  2026-12-03`, with Breaking (the migration guide) and Removed sections; `[Unreleased]` is empty.
+- **Gates:** `scripts/gates.sh` exits 0 in 654 s at 2.0.0, the twin check among its steps; the corpus is 177,169 rows on four targets; coverage 596 of 599 functions (99%).
 
 **M7 part 3, 2026-12-03** (ADR 005's class F (1) report; port-parity.md §39):
 - **`scripts/oracle/libm_model.py`:** gen.py's f32 models with glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf`
@@ -917,6 +926,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M7 part 4: release 2.0.0. The benchmark record checked at 56 twins; `VERSION` 2.0.0 (and `cyrius.cyml` through
-`${file:VERSION}`); the CHANGELOG's `[Unreleased]` section becomes `[2.0.0]`; `state.md`'s Version section; a last
-full gate run. The tag is the maintainer's.
+Tag 2.0.0 (the maintainer's). Then M8: release 2.1.0, the f64 tier (port plan §7's M8 row). Every module's twin is
+already generated, compiled and tested; M8 adds the f64 golden rows (`gen.py`'s 64-bit models, gated at 0 ulp), the
+`_jnt64_cr_*` primitives exposed, `[lib.f64]` and `[lib.dual]`, the class F (2) report with P6's stall table in both
+tiers, `docs/guides/precision.md`, and `VERSION` 2.1.0. In parts.

@@ -625,3 +625,91 @@ first, which ran under load).
 - bayan's tree, in a freelist arena that the read releases;
 - eight floats, each read as the binary32 nearest its decimal text;
 - the state's block, the record's move into the field, and the field's growth.
+
+## M7: all 56 twins, for 2.0.0 (2026-12-03)
+
+Every criterion bench of 1.2.0 against its Cyrius twin, in one table. `scripts/bench_record.py --check` (in the gates)
+proves each of the 56 benches in 1.2.0's last recorded run has a twin of the same name in `tests/jantu.bcyr`, and no
+name twice. The Cyrius column is the median of three `cyrius bench` rounds, pinned to core 5 at a load average of 2
+to 3.5, with the rounds within 1% of each other (`swarm_field_1000_agents_64x64` 125.0–125.6 µs, `crossover` 147 ns in
+all three). Nothing in `src/` changed for it.
+
+| Bench | Rust 1.2.0 | Cyrius 2.0.0 | Cyrius / Rust |
+|---|---:|---:|---:|
+| `instinct/drive_level_new` | 0 ns | 12 ns | — |
+| `instinct/update_priority` | 1 ns | 20 ns | 20.0× |
+| `instinct/dominant_instinct_9` | 4 ns | 44 ns | 11.0× |
+| `select_threat_response` | 2 ns | 23 ns | 11.5× |
+| `lifecycle/basal_metabolic_rate` | 5 ns | 97 ns | 19.4× |
+| `lifecycle/estimated_lifespan` | 5 ns | 97 ns | 19.4× |
+| `lifecycle/heart_rate_bpm` | 5 ns | 97 ns | 19.4× |
+| `pack/hunt_success_probability` | 5 ns | 49 ns | 9.8× |
+| `pack/food_share` | 1 ns | 20 ns | 20.0× |
+| `pack/food_share_10000` | 1 ns | 20 ns | 20.0× |
+| `social/hierarchy_contest` | 1 ns | 6 ns | 6.0× |
+| `social/group_cohesion_100` | 40 ns | 272 ns | 6.8× |
+| `swarm/path_selection_probability` | 3 ns | 17 ns | 5.7× |
+| `swarm/quorum_reached` | 1 ns | 17 ns | 17.0× |
+| `territorial_response` | 1 ns | 14 ns | 14.0× |
+| `habituation/expose` | 5 ns | 25 ns | 5.0× |
+| `habituation/decay` | 5 ns | 63 ns | 12.6× |
+| `habituation/response_multiplier` | 0 ns | 5 ns | — |
+| `circadian/activity_level` | 2 ns | 70 ns | 35.0× |
+| `circadian/drive_modifier` | 5 ns | 72 ns | 14.4× |
+| `circadian/zeitgeber_correction` | 2 ns | 17 ns | 8.5× |
+| `contagion/emotional_influence` | 2 ns | 25 ns | 12.5× |
+| `contagion/aggregate_pressure_20` | 26 ns | 111 ns | 4.3× |
+| `migration/migratory_urge_obligate` | 6 ns | 70 ns | 11.7× |
+| `migration/migration_energy_cost` | 6 ns | 106 ns | 17.7× |
+| `mating/attractiveness` | 1 ns | 15 ns | 15.0× |
+| `mating/mate_acceptance` | 9 ns | 80 ns | 8.9× |
+| `mating/display_cost` | 1 ns | 19 ns | 19.0× |
+| `mating/selection_pressure` | 4 ns | 41 ns | 10.2× |
+| `coevolution/trait_pressure` | 1 ns | 24 ns | 24.0× |
+| `coevolution/functional_response_type2` | 1 ns | 14 ns | 14.0× |
+| `stress/apply_stressor` | 3 ns | 26 ns | 8.7× |
+| `stress/recover` | 20 ns | 90 ns | 4.5× |
+| `stress/stress_drive_modifier` | 2 ns | 10 ns | 5.0× |
+| `memory/reinforce` | 5 ns | 21 ns | 4.2× |
+| `memory/forget` | 3 ns | 50 ns | 16.7× |
+| `memory/social_recognition` | 5 ns | 75 ns | 15.0× |
+| `signals/signal_range` | 1 ns | 9 ns | 9.0× |
+| `signals/detection_probability` | 6 ns | 72 ns | 12.0× |
+| `genetics/crossover` | 4 ns | 147 ns | 36.8× |
+| `genetics/genome_fitness` | 5 ns | 116 ns | 23.2× |
+| `foraging/should_pursue` | 0 ns | 8 ns | — |
+| `foraging/giving_up_density` | 1 ns | 16 ns | 16.0× |
+| `foraging/vigilance_fraction` | 2 ns | 37 ns | 18.5× |
+| `gametheory/hawk_dove_ess` | 1 ns | 11 ns | 11.0× |
+| `gametheory/war_of_attrition_duration` | 1 ns | 16 ns | 16.0× |
+| `gametheory/producer_payoff` | 2 ns | 30 ns | 15.0× |
+| `kin/hamiltons_rule` | 0 ns | 6 ns | — |
+| `kin/should_alarm_call` | 1 ns | 25 ns | 25.0× |
+| `landscape/perceived_risk` | 6 ns | 66 ns | 11.0× |
+| `landscape/fear_foraging_efficiency` | 1 ns | 20 ns | 20.0× |
+| `landscape/group_dilution` | 4 ns | 27 ns | 6.8× |
+| `bridge/temperature_to_activity_scale` | 3 ns | 46 ns | 15.3× |
+| `bridge/precipitation_to_shelter_urgency` | 0 ns | 9 ns | — |
+| `bridge/locomotion_to_footstep_params` | 1 ns | 13 ns | 13.0× |
+| `soorat/swarm_field_1000_agents_64x64` | 7066 ns | 125.60 µs | 17.8× |
+
+**Findings.**
+- **Cyrius / Rust** over the 51 rows where Rust's time is not 0: geometric mean 12.7×, median 14×, from 4.2×
+  (`memory/reinforce`) to 36.8× (`genetics/crossover`). Rust's five 0 ns rows are calls the compiler folded into
+  criterion's loop; their twins stand on their own (5–12 ns).
+- **Where it goes**, from the sections above:
+  - **The NaN-semantic clamps.** `_jnt_clamp` and its siblings are calls at 118 sites, since 6.7.18's `#inline`
+    refuses them; written in place, `crossover` drops from 146 to 64 ns. It is filed with the cyrius inline issue and
+    not done by hand.
+  - **The correctly rounded transcendentals.** Each has a fast path with an accurate fallback (the exp, log1p, pow, and
+    sin and cos sections). The rows with one are 41–106 ns, against port plan §9's expected 40–70 ns. The two `powf`
+    rows run above it: Kleiber scaling at 97 ns and `migration_energy_cost` at 106 ns.
+  - **Arithmetic rows over one value** are 5–44 ns, `dominant_instinct_9` (nine priorities compared) the highest.
+    Those over a slice or a genome are 111–272 ns: `aggregate_pressure_20`, `genome_fitness` and `crossover` (five
+    traits, each clamped) and `group_cohesion_100`.
+- **SwarmField** at 1,000 agents on a 64 × 64 grid is 126 µs against Rust's 7.07 µs. M6 part 1's profile puts about
+  100 ns of it on each agent (the `as usize` casts and slice writes are calls, past `#inline`'s limit) and about 28 µs
+  on the two zeroed buffers, each a mapping of its own.
+
+Speed is measured, not gated. Every row returns the reference's bits, which Rust's do not always (ADR 005's class F
+(1) report).

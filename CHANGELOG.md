@@ -6,12 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
-[`docs/development/jantu-port-plan.md`](docs/development/jantu-port-plan.md); decisions in `docs/adr/`.
+## [2.0.0] - 2026-12-03
+
+The Cyrius port of the Rust crate 1.2.0: the f32 tier. Every Rust module, public item, test (363 of 363), benchmark
+(56 of 56) and example (4 of 4) has its Cyrius counterpart. Every result is the source's formula in binary32, in
+1.2.0's operation order, with the transcendentals correctly rounded, and the same bits on every target. 177,169 golden
+rows hold the accurate values, written by Python models on MPFR (no Rust runs anywhere, ADR 001), and pass at 0 ulp on
+x86_64 ELF, x86_64 PE and aarch64. Plan of record:
+[`docs/development/jantu-port-plan.md`](docs/development/jantu-port-plan.md); decisions in `docs/adr/`. 2.1.0 adds
+the f64 tier.
+
+### Breaking
+- **Language**: jantu is a Cyrius library (6.7.18). The Rust crate 1.2.0 is frozen in `rust-old/` as the functional
+  spec and stays on crates.io for Rust users; it gets no further releases.
+- **The API's shapes** (ADR 002), each mapped in the migration guide,
+  [`docs/guides/migration-2.0.md`](docs/guides/migration-2.0.md):
+  - every name carries jantu's prefix (`jnt_`, `Jnt`, `JNT_`; port plan D4);
+  - a function that returns an f32 returns its bits in an `i64`, to bind to a typed `f32` (Cyrius refuses `: f32`
+    returns);
+  - methods are free functions over a pointer, constructors fill an out-pointer, and `JantuError` is a `JNT_ERR_*`
+    code in a value-form `Result`;
+  - slices are a pointer and a count, an `Option` is an index or a presence flag, and soorat's structures live in the
+    caller's storage with an explicit `_drop`;
+  - JSON and Debug write into a caller's buffer, byte-identical to 1.2.0's serde_json and derived Debug.
+- **Behaviour, on purpose** (D11, ADR 002 rows 8–11, 18): `bourgeois_payoff` drops its unused cost parameter;
+  `dominant_instinct` ranks a NaN priority below every number; the JSON readers of `Susceptibility`, `TraitMatchup`,
+  `HeritableTrait`, `Signal` and `MemoryTrace` clamp as their constructors do; `TerritoryRegion::owner_id` is a u64;
+  `StimulusResponse::expose` answers where 1.2.0 panicked on a negative or NaN `habituation_max`.
+- **Results**: correctly rounded, so they can differ from 1.2.0's in the last bit where glibc misrounds. Against a
+  model of 1.2.0 on glibc 2.44, 33 of the 177,169 rows differ, by 1 or 2 ulp, and no discrete result changes (ADR
+  005's class F (1) report).
+
+### Removed
+- **The `personality` feature**, a no-op since 1.2.0, and the `std` / `logging` / `soorat-compat` switches: Cyrius
+  has no `std` split, logging is in the bundle, and the compiler drops the soorat code a program never calls.
+- **The WASM and bare-metal ARM targets** (D10, ADR 002 row 15): Cyrius has no WASM target. A WASM consumer stays on
+  Rust 1.2.x.
 
 ### Changed
-- **Language**: jantu is being ported from Rust to Cyrius 6.7.18. The Rust crate 1.2.0 moved to `rust-old/` as the
-  functional spec, read as text only (ADR 001). Rust users stay on crates.io 1.2.x.
 - **Build**: `cyrius.cyml` replaces `Cargo.toml` (`version = "${file:VERSION}"`, `dce = true`); the scaffold's Cyrius
   CI and release workflows replace the Rust ones, which moved to `rust-old/.github/workflows/`.
 - **Docs**: `CLAUDE.md` rewritten for the Cyrius process (the f32 conventions, the generated f64 tier, no Rust in the
@@ -20,6 +52,38 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **Docs for 2.0.0** (M7 part 2): the README, `docs/guides/getting-started.md`, `docs/architecture/README.md` (the
   layers, a call's data flow, the two tiers, the reference), `CONTRIBUTING.md` and `SECURITY.md` rewritten for the
   Cyrius library. `state.md`'s Source, Tests and Dependencies sections are brought up to the port as it stands.
+- **Gates** (M4 part 2): a PE corpus run that exits 0 with no parity summary runs once more, named in the log.
+  wine dropped the tail of that run's output twice (in M3 and M4, cut off mid-module, every file passing); the probes'
+  runner already retried PE runs the same way. A real failure repeats and still fails the gates.
+- **Manifest**: `bayan` and `freelist` join `[deps] stdlib`, and the lock follows. `[lib]` gains `src/ucd.cyr` and
+  `src/error.cyr`, and the bundle's sidecar (`dist/jantu.deps`) names the stdlib's `unicode` and `string`.
+- **ADR 002 row 2** records `JantuError` as built, and row 13 the logging grammar.
+- **Manifest**: `result`, `sakshi` and `log` join `[deps] stdlib`, and `src/logging.cyr` joins `[lib]`.
+- **CI and the gates** check `src/fmtf.cyr` against selah's tag (`vendor_fmtf.py --check`).
+- **`CLAUDE.md`** gains the rules the probes found:
+  - no subscript on an array of structs;
+  - packed struct layout;
+  - `>>` is zero-fill and `>>>` arithmetic;
+  - the f64 transform rewrites comments too.
+- **ADR 002 row 15** says what a bare-metal consumer can use (P10).
+- **The port plan** gains ledger row L7: bayan's tree gaps, read through pramana's pre-pass; and at M1 part 3 rows L9
+  (the f64 parse's long exponents), L10 (no binary32 decimal parse) and L11 (`vec`'s abort past `VEC_CAP_MAX`).
+- **Manifest** (M1 part 3): `src/fmtf.cyr` and `src/json.cyr` join `[lib]`; the bundle's sidecar names `vec`. At
+  part 4, `src/debug.cyr` joins it.
+- **`src/fmtf.cyr`'s header** names jantu's ledger row for the printer, L12; it had carried selah's numbering, which
+  read as jantu's L7.
+- **`scripts/probes/run.sh`**: a probe's PE run whose output is shorter than its ELF run's gets one more try, and the
+  log says so. On a loaded host wine sometimes drops the tail of a program's output and still exits 0; this happened to
+  P7 at a load average of 16, and three runs by hand were whole. A real difference still repeats, and the whole output
+  is still compared.
+- **`scripts/gen_f64.py`**: a shared file's helper with no `_jnt64_` twin (`_jnt_jw_key`, `jnt_sb_on`) keeps its name
+  in the f64 tier, and one with a twin (`_jnt_jw_num`) is renamed to it. At M2 part 1 it also treats a module's
+  `src/<module>_shared.cyr` as shared, transforms each module's suite into `tests/f64/`, and compiles the f64 tier in
+  the gates (`--build`; ADR 005 as built).
+- **`scripts/oracle/mpfr_ref.py --check`** counts a module's class C and T rows, which `gen.py --check` re-derives,
+  and still checks every primitive row against MPFR.
+- **`scripts/surface_parity.py` and `scripts/rust_test_ledger.py`** drop their M1 part 3 LATER entries: error has all
+  11 items, and 9 of 363 Rust tests are ported.
 
 ### Added
 - **error** (M1 part 1, `src/error.cyr`, shared by both tiers):
@@ -237,6 +301,10 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   out-pointer (ADR 002 rows 4 and 5, as built). Its 3,488 rows pass at 0 ulp, the 834 class-C rows among them.
   `tests/bridge.tcyr` holds bridge.rs's 11 tests (45 assertions), and its f64 twin passes. The fuzz harness bounds
   every conversion on the input's bits.
+- **The benchmark record's 56 twins** (M7 part 4): `scripts/bench_record.py` checks, in the gates, that each of
+  1.2.0's 56 criterion benches has a Cyrius twin of the same name, and builds `docs/benchmarks-rust-v-cyrius.md`'s M7
+  table from pinned `cyrius bench` rounds. Cyrius / Rust: geometric mean 12.7×, median 14×, 4.2× to 36.8× (the clamp
+  calls `#inline` refuses and the correctly rounded transcendentals; each row returns the reference's bits).
 - **Class F (1)** (M7 part 3; ADR 005's report; port-parity.md §39): `scripts/oracle/libm_model.py` models 1.2.0's
   `std` build: gen.py's f32 models with the host glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf` (ctypes), the
   whole corpus and the examples regenerated and compared row by row. On glibc 2.44, 33 of 177,169 rows differ, by 1
@@ -404,40 +472,6 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   new cyrius requests (a WASM target; `f32` as a generic type argument).
 - **ADR 005** gains P6's stall and rate tables in both tiers. They also list the slow processes the plan's model had
   missed: chronic-stress decay, small per-call amounts, sensitization at large values, and pheromone evaporation.
-
-### Changed
-- **Gates** (M4 part 2): a PE corpus run that exits 0 with no parity summary runs once more, named in the log.
-  wine dropped the tail of that run's output twice (in M3 and M4, cut off mid-module, every file passing); the probes'
-  runner already retried PE runs the same way. A real failure repeats and still fails the gates.
-- **Manifest**: `bayan` and `freelist` join `[deps] stdlib`, and the lock follows. `[lib]` gains `src/ucd.cyr` and
-  `src/error.cyr`, and the bundle's sidecar (`dist/jantu.deps`) names the stdlib's `unicode` and `string`.
-- **ADR 002 row 2** records `JantuError` as built, and row 13 the logging grammar.
-- **Manifest**: `result`, `sakshi` and `log` join `[deps] stdlib`, and `src/logging.cyr` joins `[lib]`.
-- **CI and the gates** check `src/fmtf.cyr` against selah's tag (`vendor_fmtf.py --check`).
-- **`CLAUDE.md`** gains the rules the probes found:
-  - no subscript on an array of structs;
-  - packed struct layout;
-  - `>>` is zero-fill and `>>>` arithmetic;
-  - the f64 transform rewrites comments too.
-- **ADR 002 row 15** says what a bare-metal consumer can use (P10).
-- **The port plan** gains ledger row L7: bayan's tree gaps, read through pramana's pre-pass; and at M1 part 3 rows L9
-  (the f64 parse's long exponents), L10 (no binary32 decimal parse) and L11 (`vec`'s abort past `VEC_CAP_MAX`).
-- **Manifest** (M1 part 3): `src/fmtf.cyr` and `src/json.cyr` join `[lib]`; the bundle's sidecar names `vec`. At
-  part 4, `src/debug.cyr` joins it.
-- **`src/fmtf.cyr`'s header** names jantu's ledger row for the printer, L12; it had carried selah's numbering, which
-  read as jantu's L7.
-- **`scripts/probes/run.sh`**: a probe's PE run whose output is shorter than its ELF run's gets one more try, and the
-  log says so. On a loaded host wine sometimes drops the tail of a program's output and still exits 0; this happened to
-  P7 at a load average of 16, and three runs by hand were whole. A real difference still repeats, and the whole output
-  is still compared.
-- **`scripts/gen_f64.py`**: a shared file's helper with no `_jnt64_` twin (`_jnt_jw_key`, `jnt_sb_on`) keeps its name
-  in the f64 tier, and one with a twin (`_jnt_jw_num`) is renamed to it. At M2 part 1 it also treats a module's
-  `src/<module>_shared.cyr` as shared, transforms each module's suite into `tests/f64/`, and compiles the f64 tier in
-  the gates (`--build`; ADR 005 as built).
-- **`scripts/oracle/mpfr_ref.py --check`** counts a module's class C and T rows, which `gen.py --check` re-derives,
-  and still checks every primitive row against MPFR.
-- **`scripts/surface_parity.py` and `scripts/rust_test_ledger.py`** drop their M1 part 3 LATER entries: error has all
-  11 items, and 9 of 363 Rust tests are ported.
 
 ### Fixed
 - **`rustsrc.decimal_to`** took MPFR's success flag for its ternary value, so a decimal text could double-round on its
