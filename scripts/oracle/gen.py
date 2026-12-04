@@ -5715,7 +5715,130 @@ def soorat_rows():
         nv = n if rng.int(0, 4) else rng.int(0, 30)
         vel = [(rng.uniform(-3.0, 3.0), rng.uniform(-3.0, 3.0)) for _ in range(nv)]
         row(pos, vel, mn, mx, cell)
+
+    soorat_eq_rows(m)
     return m
+
+
+def soorat_eq_rows(m):
+    """M6 part 2, appended: the derived PartialEq of soorat's eight other types (A), each over every ordered pair of a
+    few values: equal ones, a field an ulp or a sign of zero apart (−0 equals +0), a NaN field (unequal even to
+    itself), another text (byte for byte: UTF-8 and bytes that are not UTF-8, stored as given), another length or
+    order, and ids past u32's range (saturated on construction, so equal to u32::MAX's; ADR 002 row 7) or a u64 owner's
+    whole word (row 8). A value's tokens: AgentViz its position's and heading's three `g:` each, its state `s:`, its
+    speed and alertness; TerritoryRegion its center's two, radius, `i:` owner word and strength; SocialNode `i:` id,
+    position's two, rank, `s:` role; SocialEdge `i:` from and to, `s:` relation, strength; a list `i:` its count then
+    its items; MigrationPath its waypoints (a count, three each), its timestamps (a count, one each) and `s:` label."""
+    tok, R = T32.tok, T32.rnd
+    up = T32.next_up
+
+    def feq(a, b):
+        return all(x == y for x, y in zip(a, b))
+
+    def viz(px, py, pz, hx, hy, hz, state, speed, alert):
+        return (tuple(R(x) for x in (px, py, pz)), tuple(R(x) for x in (hx, hy, hz)), state, R(speed), R(alert))
+
+    def viz_toks(v):
+        return [tok(x) for x in v[0] + v[1]] + [g.sb(v[2]), tok(v[3]), tok(v[4])]
+
+    def viz_eq(a, b):
+        return feq(a[0], b[0]) and feq(a[1], b[1]) and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+
+    def region(cx, cz, r, owner, st):
+        return (R(cx), R(cz), R(r), owner, R(st))
+
+    def region_toks(t):
+        return [tok(t[0]), tok(t[1]), tok(t[2]), g.i(t[3]), tok(t[4])]
+
+    def region_eq(a, b):
+        return a[0] == b[0] and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+
+    def node(i, px, pz, rank, role):
+        return (i, R(px), R(pz), R(rank), role)
+
+    def node_toks(n):
+        return [g.i(n[0]), tok(n[1]), tok(n[2]), tok(n[3]), g.sb(n[4])]
+
+    def node_eq(a, b):
+        return sat_u32(a[0]) == sat_u32(b[0]) and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+
+    def edge(f, t, rel, st):
+        return (f, t, rel, R(st))
+
+    def edge_toks(e):
+        return [g.i(e[0]), g.i(e[1]), g.sb(e[2]), tok(e[3])]
+
+    def edge_eq(a, b):
+        return sat_u32(a[0]) == sat_u32(b[0]) and sat_u32(a[1]) == sat_u32(b[1]) and a[2] == b[2] and a[3] == b[3]
+
+    def list_toks(xs, item_toks):
+        return [g.i(len(xs))] + [t for x in xs for t in item_toks(x)]
+
+    def list_eq(a, b, item_eq):
+        return len(a) == len(b) and all(item_eq(x, y) for x, y in zip(a, b))
+
+    def path_toks(pth):
+        wps, ts, label = pth
+        return ([g.i(len(wps))] + [tok(x) for w in wps for x in w] + [g.i(len(ts))] + [tok(x) for x in ts]
+                + [g.sb(label)])
+
+    def path_eq(a, b):
+        return list_eq(a[0], b[0], feq) and list_eq(a[1], b[1], lambda x, y: x == y) and a[2] == b[2]
+
+    def graph_toks(gr):
+        return list_toks(gr[0], node_toks) + list_toks(gr[1], edge_toks)
+
+    def graph_eq(a, b):
+        return list_eq(a[0], b[0], node_eq) and list_eq(a[1], b[1], edge_eq)
+
+    def pairs(name, values, toks, eq):
+        for a in values:
+            for b in values:
+                m.row(f"soorat::{name}::eq", "A", toks(a) + toks(b), [g.i(1 if eq(a, b) else 0)])
+
+    v0 = viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
+    v4 = viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Fleeing", 1.5, 0.3)
+    v3 = viz(NAN, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
+    vizs = [v0, viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3),
+            viz(1.0, 0.0, 2.0, 1.0, -0.0, 0.0, b"Foraging", 1.5, 0.3), v3, v4,
+            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"", 1.5, 0.3),
+            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Forag\xc3\xa9", 1.5, 0.3),
+            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"\xff\xfe", 1.5, 0.3),
+            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", up(R(1.5)), 0.3),
+            viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, NAN)]
+    pairs("AgentViz", vizs, viz_toks, viz_eq)
+    pairs("AgentField", [[], [v0], [v0, v4], [v4, v0], [v3], [v0, v0]],
+          lambda xs: list_toks(xs, viz_toks), lambda a, b: list_eq(a, b, viz_eq))
+
+    r0 = region(50.0, 50.0, 20.0, 0, 0.8)
+    r3 = region(50.0, 50.0, 20.0, 7, 0.8)
+    r4 = region(50.0, 50.0, NAN, 0, 0.8)
+    regions = [r0, region(50.0, 50.0, 20.0, 0, 0.8), region(50.0, 50.0, 20.0, u64_word((1 << 64) - 1), 0.8), r3, r4,
+               region(-0.0, 50.0, 20.0, 0, 0.8), region(0.0, 50.0, 20.0, 0, 0.8),
+               region(50.0, 50.0, 20.0, 0, up(R(0.8)))]
+    pairs("TerritoryRegion", regions, region_toks, region_eq)
+    pairs("TerritoryMap", [[], [r0], [r0, r3], [r3, r0], [r4]],
+          lambda xs: list_toks(xs, region_toks), lambda a, b: list_eq(a, b, region_eq))
+
+    wp = [(0.0, 0.0, 0.0), (100.0, 0.0, 50.0)]
+    paths = [(wp, [0.0, 0.5], b"caribou"), ([tuple(R(x) for x in w) for w in wp], [0.0, R(0.5)], b"caribou"),
+             (wp, [0.0, 0.5], b"arctic tern"), (wp, [0.0], b"caribou"), ([(NAN, 0.0, 0.0)], [0.0], b"caribou"),
+             ([], [], b""), ([(-0.0, 0.0, 0.0), (100.0, 0.0, 50.0)], [0.0, 0.5], b"caribou")]
+    paths = [([tuple(R(x) for x in w) for w in wps], [R(t) for t in ts], lab) for wps, ts, lab in paths]
+    pairs("MigrationPath", paths, path_toks, path_eq)
+
+    n0 = node(0, 0.0, 0.0, 1.0, b"Alpha")
+    n1 = node(1, 1.0, 0.0, 0.5, b"Beta")
+    n5 = node(0, 0.0, 0.0, NAN, b"Alpha")
+    nodes = [n0, n1, node(1 << 40, 0.0, 0.0, 1.0, b"Alpha"), node(U32_MAX, 0.0, 0.0, 1.0, b"Alpha"),
+             node(-1, 0.0, 0.0, 1.0, b"Alpha"), n5, node(0, 0.0, 0.0, 1.0, b"")]
+    pairs("SocialNode", nodes, node_toks, node_eq)
+    e0 = edge(0, 1, b"Dominance", 0.9)
+    edges = [e0, edge(1, 2, b"Affiliation", 0.5), edge(0, 1, b"Dominance", NAN), edge(1 << 33, 1, b"Dominance", 0.9),
+             edge(U32_MAX, 1, b"Dominance", 0.9), edge(0, 1, b"Kin", 0.9)]
+    pairs("SocialEdge", edges, edge_toks, edge_eq)
+    pairs("SocialGraph", [([n0, n1], [e0]), ([n0, n1], [e0]), ([n0, n1], []), ([n1, n0], [e0]), ([n5], [])],
+          graph_toks, graph_eq)
 
 
 # ── the M3 exit: reference scenarios ──

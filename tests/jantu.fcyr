@@ -9,7 +9,8 @@
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
 # territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), M5's
 # (migration), with a round trip on what they take; bridge's conversions, which read no text, on the input's
-# bits. M6: SwarmField::from_agents on the input's bits as bounds, cell size and agents.
+# bits. M6: SwarmField::from_agents on the input's bits as bounds, cell size and agents, and the other structures
+# built from its bytes.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -72,6 +73,7 @@ include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
 include "src/bridge.cyr"
+include "src/soorat_shared.cyr"
 include "src/soorat.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
@@ -381,6 +383,7 @@ fn fuzz_modules(data, len) {
     fuzz_migration(data, len);
     fuzz_bridge(data, len);
     fuzz_soorat(data, len);
+    fuzz_soorat_structures(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -1423,6 +1426,82 @@ fn fuzz_soorat(data, len) {
     }
     jnt_swarm_field_drop(&f);
     if (f.density != 0 || jnt_swarm_field_cells(&f) != 0) { bad = 1; }
+    _fz_bad = _fz_bad + bad;
+    return 0;
+}
+
+# The four other soorat structures built from the input: an agent, a node and an edge whose texts are the input's
+# bytes (any bytes, kept as given) and whose numbers are its first words' bits, ids and owner from its first 8 bytes;
+# a path of the input's words as waypoints and timestamps. Each element equals itself unless a number is NaN, a pushed
+# element moves (the moved-from record keeps no text) and equals the container's copy of a rebuilt twin, the lengths
+# and reads agree, and each drop leaves the empty structure.
+fn fuzz_soorat_structures(data, len) {
+    if (len < 24) { return 0; }
+    var bad = 0;
+    var three: f32[3];
+    var k = 0;
+    while (k < 3) {
+        var w: f32 = load32(data + 4 * k) & 0xFFFFFFFF;
+        _jnt_put(&three, k, w);
+        k = k + 1;
+    }
+    var x: f32 = load32(data + 12) & 0xFFFFFFFF;
+    var y: f32 = load32(data + 16) & 0xFFFFFFFF;
+    var nan_in = 0;
+    k = 0;
+    while (k < 5) {
+        var q: f32 = load32(data + 4 * k) & 0xFFFFFFFF;
+        if (_jnt_is_nan(q) == 1) { nan_in = 1; }
+        k = k + 1;
+    }
+    var v: JntAgentViz;
+    var twin: JntAgentViz;
+    jnt_agent_viz_new(&v, &three, &three, data, len, x, y);
+    jnt_agent_viz_new(&twin, &three, &three, data, len, x, y);
+    if (jnt_agent_viz_eq(&v, &v) != 1 - nan_in) { bad = 1; }
+    var field: JntAgentField;
+    jnt_agent_field_new(&field);
+    jnt_agent_field_push(&field, &v);
+    if (v.state != 0 || v.state_len != 0 || jnt_agent_field_len(&field) != 1) { bad = 1; }
+    var first: *JntAgentViz = jnt_agent_field_at(&field, 0);
+    if (jnt_agent_viz_eq(first, &twin) != 1 - nan_in) { bad = 1; }
+    jnt_agent_viz_drop(&twin);
+    jnt_agent_field_drop(&field);
+    if (jnt_agent_field_len(&field) != 0) { bad = 1; }
+    var n: JntSocialNode;
+    jnt_social_node_new(&n, load64(data), &three, x, data + 1, len - 1);
+    if (n.id < 0 || n.id > 4294967295 || n.role_len != len - 1) { bad = 1; }
+    var e: JntSocialEdge;
+    jnt_social_edge_new(&e, load64(data), load64(data + 8), data + 2, len - 2, y);
+    if (e.from < 0 || e.from > 4294967295 || e.to < 0 || e.to > 4294967295) { bad = 1; }
+    var graph: JntSocialGraph;
+    jnt_social_graph_new(&graph);
+    jnt_social_graph_push_node(&graph, &n);
+    jnt_social_graph_push_edge(&graph, &e);
+    if (jnt_social_graph_node_count(&graph) != 1 || jnt_social_graph_edge_count(&graph) != 1) { bad = 1; }
+    jnt_social_graph_drop(&graph);
+    var r: JntTerritoryRegion;
+    jnt_territory_region_new(&r, &three, x, load64(data), y);
+    if (r.owner_id != load64(data)) { bad = 1; }
+    var path: JntMigrationPath;
+    jnt_migration_path_new(&path, data, len);
+    var words = len / 4;
+    if (words > 64) { words = 64; }
+    k = 0;
+    while (k + 3 <= words) {
+        jnt_migration_path_push_waypoint(&path, data + 4 * k);
+        var ts: f32 = load32(data + 4 * k) & 0xFFFFFFFF;
+        jnt_migration_path_push_timestamp(&path, ts);
+        k = k + 3;
+    }
+    var nw = jnt_migration_path_waypoints(&path);
+    if (nw != words / 3 || jnt_migration_path_timestamps(&path) != nw) { bad = 1; }
+    if (nw > 0) {
+        var w0: f32 = jnt_migration_path_waypoint_at(&path, 0, 1);
+        if ((load32(&w0) & 0xFFFFFFFF) != (load32(data + 4) & 0xFFFFFFFF)) { bad = 1; }
+    }
+    jnt_migration_path_drop(&path);
+    if (path.label != 0 || jnt_migration_path_waypoints(&path) != 0) { bad = 1; }
     _fz_bad = _fz_bad + bad;
     return 0;
 }

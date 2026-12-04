@@ -46,10 +46,6 @@ MILESTONE = {
 }
 # Due tests a later part of their milestone ports, with that part (a stale entry is an error).
 LATER = {
-    ("src/integration/soorat.rs", "agent_field_manual"): "M6 part 2 (the four structures)",
-    ("src/integration/soorat.rs", "territory_map_manual"): "M6 part 2 (the four structures)",
-    ("src/integration/soorat.rs", "migration_path_manual"): "M6 part 2 (the four structures)",
-    ("src/integration/soorat.rs", "social_graph_manual"): "M6 part 2 (the four structures)",
     ("src/integration/soorat.rs", "agent_field_serializes"): "M6 part 3 (the JSON)",
     ("src/integration/soorat.rs", "serde_roundtrip_all_soorat_types"): "M6 part 3 (the JSON)",
 }

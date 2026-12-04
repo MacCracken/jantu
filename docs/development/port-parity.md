@@ -1986,3 +1986,73 @@ address-space growth.
 
 **Surface.** soorat has 4 of its 47 public items (`struct SwarmField`, its `PartialEq`, `MAX_CELLS`, `from_agents`).
 The other 43 are listed for parts 2 and 3. The test ledger has 357 of 363 tests ported, and 6 at a later part.
+
+## 36. soorat, part 2: the four other structures (M6 part 2, 2026-12-03)
+
+`src/soorat.cyr` gains AgentField of AgentViz, TerritoryMap of TerritoryRegion, MigrationPath, and SocialGraph of
+SocialNode and SocialEdge, with `src/soorat_shared.cyr` (precision-free: the owned texts and buffer growth, shared by
+both tiers). Their f64 twins and the suite are generated, and the suite passes. ADR 002 row 6 records the forms as
+built.
+
+**The Cyrius forms.** 1.2.0 builds these as struct literals over `vec![…]` and `String::from(…)`, and gives them no
+methods; the derives are their whole API.
+- **Elements:** `jnt_agent_viz_new`, `jnt_territory_region_new`, `jnt_social_node_new` and `jnt_social_edge_new` stand
+  in for the literals. Each copies its texts into freelist blocks of its own. The bytes are kept as given (any bytes,
+  as Rust's `String` holds only UTF-8): a writer will read them as `String::from_utf8_lossy` does, as for `JantuError`.
+  - The node and edge ids, u32s in 1.2.0, saturate into u32's range (row 7). The region's owner is a u64's word
+    (row 8).
+- **Containers:** each starts empty with `_new`.
+  - It grows by `_reserve` and `_push`. Pushing a text-owning element is a move, as `Vec::push` is: the moved-from
+    record keeps no text, so its drop frees nothing.
+  - The path's two lists grow on their own (`_push_waypoint`, `_push_timestamp`), and may differ in length as in
+    1.2.0.
+  - `_len` / `_at` (the path's and graph's counts and readers) read them, answering 0 or NaN past the end.
+  - Each Vec is a block of records behind a typed pointer field (`agents: *JntAgentViz`), so indexing steps by the
+    record. A raw address assigned to a typed pointer local draws Cyrius's "assigning non-pointer to typed pointer"
+    warning; a typed field does not.
+  - Growth doubles the capacity, at least 4, and copies a word at a time (the stdlib's `memcpy` goes a byte at a time).
+    A capacity past 2⁶² bytes is out of memory, never a wrap.
+- **Drops:** each `_drop` frees what its type owns and leaves the empty structure, or the element with no text. A
+  repeated drop frees nothing.
+- **Equality:** each `_eq` is the derived `PartialEq`: floats as floats (a NaN unequal, −0 equal to +0), texts byte
+  for byte, lists by length and then in order.
+
+| Rows (appended to `tests/golden/soorat.tsv`) | Class | Count |
+|---|---|---|
+| `AgentViz::eq` over 10 agents (equal ones, −0 against +0 in the heading, a NaN position, another state, an empty one, UTF-8 and bytes that are not UTF-8, a speed an ulp up, a NaN alertness), every ordered pair | A | 100 |
+| `AgentField::eq` over 6 lists (empty, one, two in either order, a NaN agent, a repeat) | A | 36 |
+| `TerritoryRegion::eq` over 8 (owners 0, 7 and u64::MAX's word, a NaN radius, ±0 centers, a strength an ulp up) | A | 64 |
+| `TerritoryMap::eq` over 5 lists | A | 25 |
+| `MigrationPath::eq` over 7 (another label, fewer timestamps than waypoints, a NaN waypoint, an empty path, −0) | A | 49 |
+| `SocialNode::eq` over 7 (ids 2⁴⁰ and u32::MAX equal after saturation, −1 and 0 equal, a NaN rank, an empty role) | A | 49 |
+| `SocialEdge::eq` over 6 (2³³ saturating to u32::MAX, a NaN strength, another relation) | A | 36 |
+| `SocialGraph::eq` over 5 (no edges, nodes in another order, a NaN node) | A | 25 |
+
+Each value is built in the dispatcher through the module's own constructors and pushes, compared, and dropped. All
+384 rows passed on the first run on the four targets.
+
+**Tests.** `tests/soorat.tcyr` reaches 91 assertions in both tiers:
+- **The Rust tests:** soorat.rs's four structure tests as written (`agent_field_manual`, `territory_map_manual`,
+  `migration_path_manual`, `social_graph_manual`).
+- **Texts:** a state is the agent's own copy, unchanged when the caller's bytes change.
+- **Moves:** a push leaves the moved-from agent with no text, and the field's copy reads back.
+- **Growth:** 1,000 pushes grow past every reserve and read back in order, and ten pushes into a reserve of ten don't
+  regrow.
+- **Reads past the end:** 0 or NaN.
+- **Ids and owners:** ids saturate both ways, and the owner keeps u64::MAX's word.
+- **Paths:** the two lists keep their own lengths.
+- **Drops:** each leaves the empty structure, and repeats free nothing.
+- **Soak:** 10,000 build-and-drop cycles of a graph and a path, with no arena growth.
+- **Equality in both tiers:** −0 and +0, a NaN, another text, length or order, and a saturated id. The golden rows
+  run the f32 tier only, so this group is what enters the f64 twins' `_eq` (coverage, 540 of 543 functions); the
+  graph's node and edge reads.
+
+**Fuzz.** An agent, a node and an edge are built from the input's bytes as texts and its first words' bits as
+numbers, and a path from its words. Each element equals itself unless a number is NaN, a pushed agent moves and equals
+its rebuilt twin, ids land in u32's range, lengths and reads agree, and each drop leaves the empty structure.
+
+**Bench** (Cyrius only; 1.2.0 has none for these): an AgentField of 1,000 agents built, each pushed in, and dropped,
+153 µs. That is about 153 ns an agent: its text's block, the record's move and the free.
+
+**Surface.** soorat has 20 of its 47 public items. The 27 left are the nine types' Serialize, Deserialize and Debug,
+for part 3. The test ledger has 361 of 363 tests ported; the two left are the JSON's.

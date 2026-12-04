@@ -234,6 +234,17 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   out-pointer (ADR 002 rows 4 and 5, as built). Its 3,488 rows pass at 0 ulp, the 834 class-C rows among them.
   `tests/bridge.tcyr` holds bridge.rs's 11 tests (45 assertions), and its f64 twin passes. The fuzz harness bounds
   every conversion on the input's bits.
+- **soorat, part 2** (M6 part 2, `src/soorat.cyr` with `src/soorat_shared.cyr`; port-parity.md §36; ADR 002 row 6, as
+  built): AgentField of AgentViz, TerritoryMap of TerritoryRegion, MigrationPath, and SocialGraph of SocialNode and
+  SocialEdge.
+  - **Elements:** each `_new` copies its texts into blocks of its own (any bytes, kept as given). Node and edge ids
+    saturate into u32's range, and the region's owner is a u64's word.
+  - **Containers:** they grow by `_reserve` and `_push`, a push moving its element in as `Vec::push` does. `_len` /
+    `_at` read them, `_drop` frees what each owns, and `_eq` is the derived `PartialEq`.
+  - **Rows and tests:** 384 equality rows pass on the first run. `tests/soorat.tcyr` gains soorat.rs's four structure
+    tests and the surface (91 assertions in both tiers).
+  - **Fuzz:** the harness builds each structure from the input's bytes.
+  - **Bench (Cyrius only):** an AgentField of 1,000 agents built and dropped in 153 µs.
 - **soorat, part 1** (M6 part 1, `src/soorat.cyr`; port-parity.md §35; ADR 002 row 6, as built): `SwarmField`, the
   one allocating structure so far.
   - **Ownership:** `JntSwarmField` lives in the caller's storage, and its density and velocity buffers are freelist
@@ -309,7 +320,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,734; `landscape`, 2,241; `gametheory`,
   3,573; `coevolution`, 4,003; `mating`, 2,487; `genetics`, 3,532; `lifecycle`, 3,002; `circadian`, 5,586; `migration`,
-  2,979; `bridge`, 3,488; `soorat`, 331; `bhava`, 2,454. The corpus is 176,531 rows, all ok on four targets.
+  2,979; `bridge`, 3,488; `soorat`, 715; `bhava`, 2,454. The corpus is 176,915 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

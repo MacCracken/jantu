@@ -1,0 +1,62 @@
+# soorat_shared.cyr — soorat's precision-free part, shared by both tiers (ADR 005, as built): the owned texts and the
+# growable buffers its structures keep (D8, ADR 002 row 6). Every block here is the freelist's (fl_alloc / fl_free),
+# never the bump heap's, so a structure's drop returns it; a block that can't be had is a 0 the caller turns into
+# Err(JNT_ERR_OUT_OF_MEMORY), never an abort. src/soorat.cyr (the f32 tier) and its generated f64 twin both use them;
+# scripts/gen_f64.py never transforms this file and keeps its names, so `[lib.dual]` defines them once.
+
+# The largest block this file asks for, 2^62 bytes: a larger capacity is refused as out of memory rather than wrapping.
+const _JNT_SOORAT_MAX_BYTES = 4611686018427387904;
+
+# Copies n bytes from src to dst, eight at a time and then one at a time (the stdlib's memcpy goes a byte at a time).
+# The two ranges must not overlap. Returns 0.
+fn _jnt_soorat_copy(dst, src, n): i64 {
+    var i = 0;
+    while (i + 8 <= n) {
+        store64(dst + i, load64(src + i));
+        i = i + 8;
+    }
+    while (i < n) {
+        store8(dst + i, load8(src + i));
+        i = i + 1;
+    }
+    return 0;
+}
+
+# An owned copy of the n bytes at text: a freelist block, which the owner releases with fl_free. 0 for n ≤ 0 (an empty
+# text needs no block), and 0 when the block can't be had; the caller tells the two apart by n. The bytes are kept as
+# given: a writer reads them as Rust's String::from_utf8_lossy would (ADR 002 row 6, as built).
+fn _jnt_soorat_text(text, n): i64 {
+    if (n <= 0) { return 0; }
+    var p = fl_alloc(n);
+    if (p == 0) { return 0; }
+    _jnt_soorat_copy(p, text, n);
+    return p;
+}
+
+# 1 when the two texts (a pointer and a length each) hold the same bytes, as Rust compares Strings; else 0.
+#must_use
+fn _jnt_soorat_text_eq(a, an, b, bn): i64 {
+    if (an != bn) { return 0; }
+    if (an <= 0) { return 1; }
+    return memeq(a, b, an);
+}
+
+# The capacity a buffer of capacity cap grows to so that it holds need items: twice cap, at least 4, at least need.
+#must_use
+fn _jnt_soorat_cap(cap, need): i64 {
+    var c = cap * 2;
+    if (c < 4) { c = 4; }
+    if (c < need) { c = need; }
+    return c;
+}
+
+# A new freelist block of cap items of size bytes holding the first len items of old, which is then freed (old may be
+# 0, with len 0). 0, old kept as it is, when the block can't be had or cap · size would pass 2^62 bytes.
+fn _jnt_soorat_grow(old, len, cap, size): i64 {
+    if (cap <= 0 || size <= 0 || cap > _JNT_SOORAT_MAX_BYTES / size) { return 0; }
+    var nb = fl_alloc(cap * size);
+    if (nb == 0) { return 0; }
+    _jnt_soorat_copy(nb, old, len * size);
+    fl_free(old);
+    return nb;
+}

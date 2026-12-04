@@ -591,3 +591,20 @@ field and drops it, ten calls a batch and 1,000 batches. Three rounds, pinned to
 
 Putting both buffers in one block would save one map and unmap pair (about 4%) at the cost of a less obvious
 ownership rule, so it was not done.
+
+## M6 part 2: soorat's structures (2026-12-03)
+
+1.2.0 has no bench for AgentField, TerritoryMap, MigrationPath or SocialGraph; this one measures the Cyrius form on its
+own. An AgentField of 1,000 agents is built, each agent's 8-byte state copied into a block of its own and the record
+moved in, then the field dropped. Ten builds a batch, 100 batches; three rounds, pinned to core 5 (memory's
+`reinforce` at 21 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `soorat/agent_field_1000_build_drop` | — | 153–154 µs |
+
+**Findings.** That is about 153 ns an agent:
+- its text's freelist block (a 16-byte size class, reused across builds);
+- the 48-byte record's move, a word at a time;
+- the field's growth, doubling from 4 to 1,024 records: nine regrowths, each copying the records so far;
+- at the drop, a free per text and one for the block.

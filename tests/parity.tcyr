@@ -95,7 +95,8 @@
 #   range, temperature_to_activity_scale (class C, its `expf` at 0 ulp), and the footstep pair as two outputs;
 # - `soorat` rows (M6 part 1): src/soorat.cyr, the f32 tier: SwarmField::from_agents on positions and velocities built
 #   here, its dimensions, cell size, max_density and occupied cells, with every other cell checked +0 in density and
-#   velocity; each field dropped after its row;
+#   velocity; each field dropped after its row; then (M6 part 2) the derived equality of the other eight types, each
+#   value built from its tokens through the module's constructors and pushes, and dropped after its row;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -162,6 +163,7 @@ include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
 include "src/bridge.cyr"
+include "src/soorat_shared.cyr"
 include "src/soorat.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
@@ -3157,8 +3159,240 @@ fn _par_bridge(fp, fl): i64 {
 # The agents of a soorat row: positions, then velocities, each up to 1,024 pairs (allocated on the first row).
 var _par_agents = 0;
 
+# The text of `s:` input k into *ptr and *len (the bytes as written). 1, or 0 for no such token.
+fn _par_text_in(k, ptr, len): i64 {
+    var lw[8];
+    var p = _par_in_bytes(k, &lw);
+    if (p == 0) { return 0; }
+    store64(ptr, p);
+    store64(len, load64(&lw));
+    return 1;
+}
+
+# Builds *out from the AgentViz tokens at k (position 3, heading 3, `s:` state, speed, alertness). The next index, or
+# -1.
+fn _par_viz_in(out: *JntAgentViz, k): i64 {
+    var v: f32[6];
+    var j = 0;
+    while (j < 6) {
+        var x: f32 = _par_in(k + j);
+        _jnt_put(&v, j, x);
+        j = j + 1;
+    }
+    var tp = 0;
+    var tl = 0;
+    if (_par_text_in(k + 6, &tp, &tl) == 0) { return 0 - 1; }
+    var speed: f32 = _par_in(k + 7);
+    var alert: f32 = _par_in(k + 8);
+    var t, e = jnt_agent_viz_new(out, &v, &v + 3 * 4, tp, tl, speed, alert);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    return k + 9;
+}
+
+# Builds *out from the TerritoryRegion tokens at k (center 2, radius, `i:` owner word, strength). The next index.
+fn _par_region_in(out: *JntTerritoryRegion, k): i64 {
+    var c: f32[2];
+    var cx: f32 = _par_in(k);
+    var cz: f32 = _par_in(k + 1);
+    _jnt_put(&c, 0, cx);
+    _jnt_put(&c, 1, cz);
+    var r: f32 = _par_in(k + 2);
+    var st: f32 = _par_in(k + 4);
+    jnt_territory_region_new(out, &c, r, _par_in(k + 3), st);
+    return k + 5;
+}
+
+# Builds *out from the SocialNode tokens at k (`i:` id, position 2, rank, `s:` role). The next index, or -1.
+fn _par_node_in(out: *JntSocialNode, k): i64 {
+    var pos: f32[2];
+    var px: f32 = _par_in(k + 1);
+    var pz: f32 = _par_in(k + 2);
+    _jnt_put(&pos, 0, px);
+    _jnt_put(&pos, 1, pz);
+    var rank: f32 = _par_in(k + 3);
+    var tp = 0;
+    var tl = 0;
+    if (_par_text_in(k + 4, &tp, &tl) == 0) { return 0 - 1; }
+    var t, e = jnt_social_node_new(out, _par_in(k), &pos, rank, tp, tl);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    return k + 5;
+}
+
+# Builds *out from the SocialEdge tokens at k (`i:` from and to, `s:` relation, strength). The next index, or -1.
+fn _par_edge_in(out: *JntSocialEdge, k): i64 {
+    var tp = 0;
+    var tl = 0;
+    if (_par_text_in(k + 2, &tp, &tl) == 0) { return 0 - 1; }
+    var st: f32 = _par_in(k + 3);
+    var t, e = jnt_social_edge_new(out, _par_in(k), _par_in(k + 1), tp, tl, st);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    return k + 4;
+}
+
+# Builds *out from an AgentField's tokens at k (a count, then its agents). The next index, or -1.
+fn _par_field_in(out: *JntAgentField, k): i64 {
+    jnt_agent_field_new(out);
+    var n = _par_in(k);
+    var at = k + 1;
+    var i = 0;
+    while (i < n) {
+        var v: JntAgentViz;
+        at = _par_viz_in(&v, at);
+        if (at < 0) { return 0 - 1; }
+        var t, e = jnt_agent_field_push(out, &v);
+        if (is_err_result(t) == 1) { return 0 - 1; }
+        i = i + 1;
+    }
+    return at;
+}
+
+# Builds *out from a TerritoryMap's tokens at k (a count, then its regions). The next index, or -1.
+fn _par_map_in(out: *JntTerritoryMap, k): i64 {
+    jnt_territory_map_new(out);
+    var n = _par_in(k);
+    var at = k + 1;
+    var i = 0;
+    while (i < n) {
+        var r: JntTerritoryRegion;
+        at = _par_region_in(&r, at);
+        var t, e = jnt_territory_map_push(out, &r);
+        if (is_err_result(t) == 1) { return 0 - 1; }
+        i = i + 1;
+    }
+    return at;
+}
+
+# Builds *out from a MigrationPath's tokens at k (a count and three values a waypoint, a count and the timestamps,
+# `s:` label). The next index, or -1.
+fn _par_path_in(out: *JntMigrationPath, k): i64 {
+    var nw = _par_in(k);
+    var nt = _par_in(k + 1 + 3 * nw);
+    var at_label = k + 2 + 3 * nw + nt;
+    var tp = 0;
+    var tl = 0;
+    if (_par_text_in(at_label, &tp, &tl) == 0) { return 0 - 1; }
+    var t, e = jnt_migration_path_new(out, tp, tl);
+    if (is_err_result(t) == 1) { return 0 - 1; }
+    var i = 0;
+    while (i < nw) {
+        var w: f32[3];
+        var j = 0;
+        while (j < 3) {
+            var x: f32 = _par_in(k + 1 + 3 * i + j);
+            _jnt_put(&w, j, x);
+            j = j + 1;
+        }
+        var t2, e2 = jnt_migration_path_push_waypoint(out, &w);
+        if (is_err_result(t2) == 1) { return 0 - 1; }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < nt) {
+        var ts: f32 = _par_in(k + 2 + 3 * nw + i);
+        var t3, e3 = jnt_migration_path_push_timestamp(out, ts);
+        if (is_err_result(t3) == 1) { return 0 - 1; }
+        i = i + 1;
+    }
+    return at_label + 1;
+}
+
+# Builds *out from a SocialGraph's tokens at k (a count and the nodes, a count and the edges). The next index, or -1.
+fn _par_graph_in(out: *JntSocialGraph, k): i64 {
+    jnt_social_graph_new(out);
+    var nn = _par_in(k);
+    var at = k + 1;
+    var i = 0;
+    while (i < nn) {
+        var nd: JntSocialNode;
+        at = _par_node_in(&nd, at);
+        if (at < 0) { return 0 - 1; }
+        var t, e = jnt_social_graph_push_node(out, &nd);
+        if (is_err_result(t) == 1) { return 0 - 1; }
+        i = i + 1;
+    }
+    var ne = _par_in(at);
+    at = at + 1;
+    i = 0;
+    while (i < ne) {
+        var ed: JntSocialEdge;
+        at = _par_edge_in(&ed, at);
+        if (at < 0) { return 0 - 1; }
+        var t2, e2 = jnt_social_graph_push_edge(out, &ed);
+        if (is_err_result(t2) == 1) { return 0 - 1; }
+        i = i + 1;
+    }
+    return at;
+}
+
+# One `soorat::<Type>::eq` row (M6 part 2): both values built, compared, dropped. 1, -1, or 0 for another name.
+fn _par_soorat_eq(fp, fl): i64 {
+    var eqv = 0 - 1;
+    if (_par_eq(fp, fl, "soorat::AgentViz::eq") == 1) {
+        var va: JntAgentViz;
+        var vb: JntAgentViz;
+        if (_par_viz_in(&vb, _par_viz_in(&va, 0)) < 0) { return 0 - 1; }
+        eqv = jnt_agent_viz_eq(&va, &vb);
+        jnt_agent_viz_drop(&va);
+        jnt_agent_viz_drop(&vb);
+    } elif (_par_eq(fp, fl, "soorat::AgentField::eq") == 1) {
+        var fa: JntAgentField;
+        var fb: JntAgentField;
+        if (_par_field_in(&fb, _par_field_in(&fa, 0)) < 0) { return 0 - 1; }
+        eqv = jnt_agent_field_eq(&fa, &fb);
+        jnt_agent_field_drop(&fa);
+        jnt_agent_field_drop(&fb);
+    } elif (_par_eq(fp, fl, "soorat::TerritoryRegion::eq") == 1) {
+        var ra: JntTerritoryRegion;
+        var rb: JntTerritoryRegion;
+        _par_region_in(&rb, _par_region_in(&ra, 0));
+        eqv = jnt_territory_region_eq(&ra, &rb);
+    } elif (_par_eq(fp, fl, "soorat::TerritoryMap::eq") == 1) {
+        var ma: JntTerritoryMap;
+        var mb: JntTerritoryMap;
+        if (_par_map_in(&mb, _par_map_in(&ma, 0)) < 0) { return 0 - 1; }
+        eqv = jnt_territory_map_eq(&ma, &mb);
+        jnt_territory_map_drop(&ma);
+        jnt_territory_map_drop(&mb);
+    } elif (_par_eq(fp, fl, "soorat::MigrationPath::eq") == 1) {
+        var pa: JntMigrationPath;
+        var pb: JntMigrationPath;
+        var nx = _par_path_in(&pa, 0);
+        if (nx < 0 || _par_path_in(&pb, nx) < 0) { return 0 - 1; }
+        eqv = jnt_migration_path_eq(&pa, &pb);
+        jnt_migration_path_drop(&pa);
+        jnt_migration_path_drop(&pb);
+    } elif (_par_eq(fp, fl, "soorat::SocialNode::eq") == 1) {
+        var na: JntSocialNode;
+        var nb: JntSocialNode;
+        if (_par_node_in(&nb, _par_node_in(&na, 0)) < 0) { return 0 - 1; }
+        eqv = jnt_social_node_eq(&na, &nb);
+        jnt_social_node_drop(&na);
+        jnt_social_node_drop(&nb);
+    } elif (_par_eq(fp, fl, "soorat::SocialEdge::eq") == 1) {
+        var ea: JntSocialEdge;
+        var eb: JntSocialEdge;
+        if (_par_edge_in(&eb, _par_edge_in(&ea, 0)) < 0) { return 0 - 1; }
+        eqv = jnt_social_edge_eq(&ea, &eb);
+        jnt_social_edge_drop(&ea);
+        jnt_social_edge_drop(&eb);
+    } elif (_par_eq(fp, fl, "soorat::SocialGraph::eq") == 1) {
+        var ga: JntSocialGraph;
+        var gb: JntSocialGraph;
+        if (_par_graph_in(&gb, _par_graph_in(&ga, 0)) < 0) { return 0 - 1; }
+        eqv = jnt_social_graph_eq(&ga, &gb);
+        jnt_social_graph_drop(&ga);
+        jnt_social_graph_drop(&gb);
+    } else {
+        return 0;
+    }
+    _par_got_i(eqv);
+    return 1;
+}
+
 # One `soorat` row (src/soorat.cyr).
 fn _par_soorat(fp, fl): i64 {
+    var eqr = _par_soorat_eq(fp, fl);
+    if (eqr != 0) { return eqr; }
     if (_par_eq(fp, fl, "soorat::SwarmField::from_agents") == 1) {
         if (_par_agents == 0) { _par_agents = alloc(16384); }
         var np = _par_in(0);

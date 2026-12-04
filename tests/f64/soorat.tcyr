@@ -3,12 +3,14 @@
 # jantu — src/soorat.cyr: Rust 1.2.0's soorat tests, ported, and the Cyrius surface
 # Stdlib auto-included via cyrius.cyml
 #
-# M6 part 1: soorat.rs's nine SwarmField tests and from_agents's doc example run here as they are written (the other
-# six tests port with parts 2 and 3: the four structures built by hand, and the JSON). tests/golden/soorat.tsv pins
-# from_agents against the model at 0 ulp. Beside them: the accessors and their NaN past the field, the drop (twice, and
-# of an empty field), the derived equality's NaN and −0 rules, an agent whose offset rounds to −0 landing in cell 0,
-# the cap from either axis, and 10,000 build-and-drop cycles with no heap growth. (Comments here name no precision:
-# the f64 transform rewrites the word in comments too.)
+# M6 parts 1 and 2: soorat.rs's nine SwarmField tests, from_agents's doc example and the four structures' tests run
+# here as they are written (the last two tests, the JSON's, port with part 3). tests/golden/soorat.tsv pins
+# from_agents and every type's equality against the model. Beside them: SwarmField's accessors and their NaN past the
+# field, the drop (twice, and of an empty field), the equality's NaN and −0 rules, an agent whose offset rounds to −0
+# landing in cell 0, the cap from either axis; the structures' push (a move: the moved-from record keeps no text),
+# growth past any reserve, texts copied on construction, saturated ids and a u64 owner word, and the reads past the
+# end; and build-and-drop soaks with no heap growth. (Comments here name no precision: the f64 transform rewrites the
+# word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -17,6 +19,7 @@ include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
+include "src/soorat_shared.cyr"
 include "src/f64/soorat.cyr"
 
 # Sets the pair at p to (a, b). Returns 0.
@@ -457,6 +460,323 @@ fn soak() {
     return 0;
 }
 
+# Fills the three values at p with (a, b, c). Returns 0.
+fn triple(p, a: f64, b: f64, c: f64): i64 {
+    _jnt64_put(p, 0, a);
+    _jnt64_put(p, 1, b);
+    _jnt64_put(p, 2, c);
+    return 0;
+}
+
+# An AgentField of one agent.
+# rust src/integration/soorat.rs: agent_field_manual
+fn agent_field_manual() {
+    test_group("soorat: agent_field_manual");
+    var pos: f64[3];
+    var head: f64[3];
+    triple(&pos, 1.0, 0.0, 2.0);
+    triple(&head, 1.0, 0.0, 0.0);
+    var v: Jnt64AgentViz;
+    var t, e = jnt64_agent_viz_new(&v, &pos, &head, "Foraging", 8, 1.5, 0.3);
+    var field: Jnt64AgentField;
+    jnt64_agent_field_new(&field);
+    var t2, e2 = jnt64_agent_field_push(&field, &v);
+    assert(is_err_result(t) == 0 && is_err_result(t2) == 0, "built");
+    assert_eq(jnt64_agent_field_len(&field), 1, "assert_eq!(field.agents.len(), 1)");
+    jnt64_agent_field_drop(&field);
+    return 0;
+}
+
+# A TerritoryMap of one region.
+# rust src/integration/soorat.rs: territory_map_manual
+fn territory_map_manual() {
+    test_group("soorat: territory_map_manual");
+    var c: f64[2];
+    pair(&c, 50.0, 50.0);
+    var r: Jnt64TerritoryRegion;
+    jnt64_territory_region_new(&r, &c, 20.0, 0, 0.8);
+    var map: Jnt64TerritoryMap;
+    jnt64_territory_map_new(&map);
+    jnt64_territory_map_push(&map, &r);
+    assert_eq(jnt64_territory_map_len(&map), 1, "assert_eq!(map.territories.len(), 1)");
+    jnt64_territory_map_drop(&map);
+    return 0;
+}
+
+# A MigrationPath of two waypoints.
+# rust src/integration/soorat.rs: migration_path_manual
+fn migration_path_manual() {
+    test_group("soorat: migration_path_manual");
+    var path: Jnt64MigrationPath;
+    jnt64_migration_path_new(&path, "caribou", 7);
+    var w: f64[3];
+    triple(&w, 0.0, 0.0, 0.0);
+    jnt64_migration_path_push_waypoint(&path, &w);
+    triple(&w, 100.0, 0.0, 50.0);
+    jnt64_migration_path_push_waypoint(&path, &w);
+    jnt64_migration_path_push_timestamp(&path, 0.0);
+    jnt64_migration_path_push_timestamp(&path, 0.5);
+    assert_eq(jnt64_migration_path_waypoints(&path), 2, "assert_eq!(path.waypoints.len(), 2)");
+    jnt64_migration_path_drop(&path);
+    return 0;
+}
+
+# A SocialGraph of two nodes and an edge.
+# rust src/integration/soorat.rs: social_graph_manual
+fn social_graph_manual() {
+    test_group("soorat: social_graph_manual");
+    var graph: Jnt64SocialGraph;
+    jnt64_social_graph_new(&graph);
+    var pos: f64[2];
+    var n: Jnt64SocialNode;
+    pair(&pos, 0.0, 0.0);
+    jnt64_social_node_new(&n, 0, &pos, 1.0, "Alpha", 5);
+    jnt64_social_graph_push_node(&graph, &n);
+    pair(&pos, 1.0, 0.0);
+    jnt64_social_node_new(&n, 1, &pos, 0.5, "Beta", 4);
+    jnt64_social_graph_push_node(&graph, &n);
+    var e: Jnt64SocialEdge;
+    jnt64_social_edge_new(&e, 0, 1, "Dominance", 9, 0.9);
+    jnt64_social_graph_push_edge(&graph, &e);
+    assert_eq(jnt64_social_graph_node_count(&graph), 2, "assert_eq!(graph.nodes.len(), 2)");
+    assert_eq(jnt64_social_graph_edge_count(&graph), 1, "assert_eq!(graph.edges.len(), 1)");
+    jnt64_social_graph_drop(&graph);
+    return 0;
+}
+
+# The structures' surface: a push moves the element in (the moved-from record keeps no text, so dropping it frees
+# nothing) and the field's copy reads back; the text is the field's own copy (changing the caller's bytes afterwards
+# changes nothing); 1,000 pushes grow past every reserve and read back in order; reserve makes room once; reads past
+# the end are 0 or NaN; ids saturate into u32's range and the owner keeps a u64's whole word; a path's two lists keep
+# their own lengths; drops leave the empty structure and may be repeated.
+fn structures_surface() {
+    test_group("soorat: the structures");
+    var pos: f64[3];
+    var head: f64[3];
+    triple(&pos, 1.0, 2.0, 3.0);
+    triple(&head, 0.0, 0.0, 1.0);
+    var name[16];
+    store8(&name, 70);
+    store8(&name + 1, 108);
+    store8(&name + 2, 101);
+    store8(&name + 3, 101);
+    var v: Jnt64AgentViz;
+    jnt64_agent_viz_new(&v, &pos, &head, &name, 4, 3.0, 0.9);
+    store8(&name, 88);
+    assert(v.state_len == 4 && memeq(v.state, "Flee", 4) == 1, "the state is the agent's own copy");
+    var field: Jnt64AgentField;
+    jnt64_agent_field_new(&field);
+    jnt64_agent_field_push(&field, &v);
+    assert(v.state == 0 && v.state_len == 0, "pushed: the moved-from agent keeps no text");
+    assert_eq(jnt64_agent_viz_drop(&v), 0, "and dropping it frees nothing");
+    var first: *Jnt64AgentViz = jnt64_agent_field_at(&field, 0);
+    var sp: f64 = first.speed;
+    assert(first.state_len == 4 && memeq(first.state, "Flee", 4) == 1 && sp == 3.0, "the field's copy");
+    var k = 1;
+    while (k < 1000) {
+        var kf: f64 = _jnt64_of_int(k);
+        triple(&pos, kf, 0.0, 0.0);
+        jnt64_agent_viz_new(&v, &pos, &head, "Resting", 7, kf, 0.5);
+        var t, e = jnt64_agent_field_push(&field, &v);
+        if (is_err_result(t) == 1) { k = 2000; }
+        k = k + 1;
+    }
+    assert_eq(jnt64_agent_field_len(&field), 1000, "1,000 pushes");
+    var last: *Jnt64AgentViz = jnt64_agent_field_at(&field, 999);
+    var lx: f64 = last.position_x;
+    assert(lx == 999.0 && memeq(last.state, "Resting", 7) == 1, "read back in order");
+    assert(jnt64_agent_field_at(&field, 1000) == 0 && jnt64_agent_field_at(&field, 0 - 1) == 0, "0 past the end");
+    jnt64_agent_field_drop(&field);
+    assert(field.agents == 0 && jnt64_agent_field_len(&field) == 0, "dropped: the empty field");
+    jnt64_agent_field_drop(&field);
+    var map: Jnt64TerritoryMap;
+    jnt64_territory_map_new(&map);
+    var t1, e1 = jnt64_territory_map_reserve(&map, 10);
+    var block = map.territories;
+    var c: f64[2];
+    pair(&c, 1.0, 2.0);
+    var r: Jnt64TerritoryRegion;
+    jnt64_territory_region_new(&r, &c, 5.0, 0 - 1, 0.5);
+    k = 0;
+    while (k < 10) {
+        jnt64_territory_map_push(&map, &r);
+        k = k + 1;
+    }
+    assert(is_err_result(t1) == 0 && map.territories == block, "ten pushes into a reserve of ten: no regrowth");
+    var r9: *Jnt64TerritoryRegion = jnt64_territory_map_at(&map, 9);
+    assert_eq(r9.owner_id, 0 - 1, "the owner keeps u64::MAX's whole word");
+    jnt64_territory_map_drop(&map);
+    var n: Jnt64SocialNode;
+    var npos: f64[2];
+    pair(&npos, 0.0, 0.0);
+    jnt64_social_node_new(&n, 1099511627776, &npos, 0.5, "", 0);
+    assert(n.id == 4294967295 && n.role == 0 && n.role_len == 0, "an id past u32 saturates; an empty role, no block");
+    var ed: Jnt64SocialEdge;
+    jnt64_social_edge_new(&ed, 0 - 1, 4294967296, "Kin", 3, 1.0);
+    assert(ed.from == 0 && ed.to == 4294967295, "edge ids saturate both ways");
+    jnt64_social_edge_drop(&ed);
+    jnt64_social_edge_drop(&ed);
+    var path: Jnt64MigrationPath;
+    jnt64_migration_path_new(&path, "arctic tern", 11);
+    var w: f64[3];
+    triple(&w, 1.0, 2.0, 3.0);
+    jnt64_migration_path_push_waypoint(&path, &w);
+    jnt64_migration_path_push_waypoint(&path, &w);
+    jnt64_migration_path_push_timestamp(&path, 0.25);
+    assert(jnt64_migration_path_waypoints(&path) == 2 && jnt64_migration_path_timestamps(&path) == 1, "own lengths");
+    var wz: f64 = jnt64_migration_path_waypoint_at(&path, 1, 2);
+    var ts: f64 = jnt64_migration_path_timestamp_at(&path, 0);
+    assert(wz == 3.0 && ts == 0.25, "read back");
+    var wn: f64 = jnt64_migration_path_waypoint_at(&path, 2, 0);
+    var wa: f64 = jnt64_migration_path_waypoint_at(&path, 0, 3);
+    var tn: f64 = jnt64_migration_path_timestamp_at(&path, 1);
+    assert(_jnt64_is_nan(wn) == 1 && _jnt64_is_nan(wa) == 1 && _jnt64_is_nan(tn) == 1, "NaN past the end");
+    jnt64_migration_path_drop(&path);
+    assert(path.label == 0 && jnt64_migration_path_waypoints(&path) == 0, "dropped: nothing left");
+    return 0;
+}
+
+# 10,000 build-and-drop cycles of a graph of two nodes and an edge, and of a path: each build takes the blocks the
+# last drop returned, so the freelist's arena stays where ten cycles left it.
+fn structures_soak() {
+    test_group("soorat: 10,000 structure cycles");
+    var pos: f64[2];
+    pair(&pos, 0.0, 1.0);
+    var w: f64[3];
+    triple(&w, 1.0, 2.0, 3.0);
+    var arena = 0;
+    var ok = 1;
+    var k = 0;
+    while (k < 10000) {
+        if (k == 10) { arena = _fl_arena_pos; }
+        var graph: Jnt64SocialGraph;
+        jnt64_social_graph_new(&graph);
+        var n: Jnt64SocialNode;
+        jnt64_social_node_new(&n, 0, &pos, 1.0, "Alpha", 5);
+        var t1, e1 = jnt64_social_graph_push_node(&graph, &n);
+        jnt64_social_node_new(&n, 1, &pos, 0.5, "Subordinate", 11);
+        var t2, e2 = jnt64_social_graph_push_node(&graph, &n);
+        var e: Jnt64SocialEdge;
+        jnt64_social_edge_new(&e, 0, 1, "Dominance", 9, 0.9);
+        var t3, e3 = jnt64_social_graph_push_edge(&graph, &e);
+        if (is_err_result(t1) == 1 || is_err_result(t2) == 1 || is_err_result(t3) == 1) { ok = 0; }
+        jnt64_social_graph_drop(&graph);
+        var path: Jnt64MigrationPath;
+        jnt64_migration_path_new(&path, "caribou", 7);
+        jnt64_migration_path_push_waypoint(&path, &w);
+        jnt64_migration_path_push_timestamp(&path, 0.5);
+        jnt64_migration_path_drop(&path);
+        k = k + 1;
+    }
+    assert_eq(ok, 1, "every build succeeds");
+    assert_eq(_fl_arena_pos, arena, "no arena growth after the first ten");
+    return 0;
+}
+
+# The structures' derived equality in both tiers (the golden rows pin the f64 tier's): rebuilt twins are equal; −0
+# equals +0; a NaN makes a value unequal to itself; another text, an id past u32 (saturated to u32::MAX's), another
+# length or order. The graph's node and edge reads give the pushed values back.
+fn equality_surface() {
+    test_group("soorat: the structures' equality");
+    var zero: f64 = 0.0;
+    var mz: f64 = -zero;
+    var pos: f64[3];
+    var head: f64[3];
+    triple(&pos, 1.0, zero, 2.0);
+    triple(&head, 1.0, zero, zero);
+    var a: Jnt64AgentViz;
+    var b: Jnt64AgentViz;
+    jnt64_agent_viz_new(&a, &pos, &head, "Foraging", 8, 1.5, 0.3);
+    triple(&head, 1.0, mz, zero);
+    jnt64_agent_viz_new(&b, &pos, &head, "Foraging", 8, 1.5, 0.3);
+    assert_eq(jnt64_agent_viz_eq(&a, &b), 1, "agents: −0 equals +0");
+    var fa: Jnt64AgentField;
+    var fb: Jnt64AgentField;
+    jnt64_agent_field_new(&fa);
+    jnt64_agent_field_new(&fb);
+    jnt64_agent_field_push(&fa, &a);
+    jnt64_agent_field_push(&fb, &b);
+    assert_eq(jnt64_agent_field_eq(&fa, &fb), 1, "fields of equal agents: equal");
+    jnt64_agent_viz_new(&b, &pos, &head, "Fleeing", 7, 1.5, 0.3);
+    jnt64_agent_field_push(&fb, &b);
+    assert_eq(jnt64_agent_field_eq(&fa, &fb), 0, "another length: unequal");
+    jnt64_agent_field_drop(&fa);
+    jnt64_agent_field_drop(&fb);
+    var c: f64[2];
+    pair(&c, 50.0, 50.0);
+    var r1: Jnt64TerritoryRegion;
+    var r2: Jnt64TerritoryRegion;
+    jnt64_territory_region_new(&r1, &c, 20.0, 7, 0.8);
+    jnt64_territory_region_new(&r2, &c, 20.0, 8, 0.8);
+    var ma: Jnt64TerritoryMap;
+    var mb: Jnt64TerritoryMap;
+    jnt64_territory_map_new(&ma);
+    jnt64_territory_map_new(&mb);
+    jnt64_territory_map_push(&ma, &r1);
+    jnt64_territory_map_push(&ma, &r2);
+    jnt64_territory_map_push(&mb, &r2);
+    jnt64_territory_map_push(&mb, &r1);
+    assert(jnt64_territory_region_eq(&r1, &r1) == 1 && jnt64_territory_region_eq(&r1, &r2) == 0, "regions by owner");
+    assert_eq(jnt64_territory_map_eq(&ma, &mb), 0, "maps: another order is unequal");
+    assert_eq(jnt64_territory_map_eq(&ma, &ma), 1, "a map equals itself");
+    jnt64_territory_map_drop(&ma);
+    jnt64_territory_map_drop(&mb);
+    var pa: Jnt64MigrationPath;
+    var pb: Jnt64MigrationPath;
+    jnt64_migration_path_new(&pa, "caribou", 7);
+    jnt64_migration_path_new(&pb, "caribou", 7);
+    var w: f64[3];
+    triple(&w, 100.0, zero, 50.0);
+    jnt64_migration_path_push_waypoint(&pa, &w);
+    jnt64_migration_path_push_waypoint(&pb, &w);
+    assert_eq(jnt64_migration_path_eq(&pa, &pb), 1, "paths: equal");
+    jnt64_migration_path_push_timestamp(&pb, 0.5);
+    assert_eq(jnt64_migration_path_eq(&pa, &pb), 0, "a timestamp more: unequal");
+    jnt64_migration_path_drop(&pa);
+    jnt64_migration_path_drop(&pb);
+    var np: f64[2];
+    pair(&np, zero, 1.0);
+    var nan: f64 = zero / zero;
+    var n1: Jnt64SocialNode;
+    var n2: Jnt64SocialNode;
+    jnt64_social_node_new(&n1, 1099511627776, &np, 1.0, "Alpha", 5);
+    jnt64_social_node_new(&n2, 4294967295, &np, 1.0, "Alpha", 5);
+    assert_eq(jnt64_social_node_eq(&n1, &n2), 1, "nodes: an id past u32 equals u32::MAX's");
+    var n3: Jnt64SocialNode;
+    jnt64_social_node_new(&n3, 0, &np, nan, "Alpha", 5);
+    assert_eq(jnt64_social_node_eq(&n3, &n3), 0, "a NaN rank: unequal to itself");
+    jnt64_social_node_drop(&n3);
+    var e1: Jnt64SocialEdge;
+    var e2: Jnt64SocialEdge;
+    jnt64_social_edge_new(&e1, 0, 1, "Dominance", 9, 0.9);
+    jnt64_social_edge_new(&e2, 0, 1, "Kin", 3, 0.9);
+    assert_eq(jnt64_social_edge_eq(&e1, &e2), 0, "edges: another relation");
+    var ga: Jnt64SocialGraph;
+    var gb: Jnt64SocialGraph;
+    jnt64_social_graph_new(&ga);
+    jnt64_social_graph_new(&gb);
+    jnt64_social_graph_push_node(&ga, &n1);
+    jnt64_social_graph_push_edge(&ga, &e1);
+    jnt64_social_graph_push_node(&gb, &n2);
+    jnt64_social_graph_push_edge(&gb, &e2);
+    assert_eq(jnt64_social_graph_eq(&ga, &gb), 0, "graphs: the edges differ");
+    var gn: *Jnt64SocialNode = jnt64_social_graph_node_at(&ga, 0);
+    var ge: *Jnt64SocialEdge = jnt64_social_graph_edge_at(&gb, 0);
+    assert(gn.id == 4294967295 && memeq(gn.role, "Alpha", 5) == 1, "the node reads back");
+    assert(ge.relation_len == 3 && memeq(ge.relation, "Kin", 3) == 1, "the edge reads back");
+    assert(jnt64_social_graph_node_at(&ga, 1) == 0 && jnt64_social_graph_edge_at(&ga, 0 - 1) == 0, "0 past the end");
+    jnt64_social_graph_drop(&gb);
+    jnt64_social_graph_new(&gb);
+    jnt64_social_edge_new(&e2, 0, 1, "Dominance", 9, 0.9);
+    jnt64_social_node_new(&n2, 4294967295, &np, 1.0, "Alpha", 5);
+    jnt64_social_graph_push_node(&gb, &n2);
+    jnt64_social_graph_push_edge(&gb, &e2);
+    assert_eq(jnt64_social_graph_eq(&ga, &gb), 1, "rebuilt: equal");
+    jnt64_social_graph_drop(&ga);
+    jnt64_social_graph_drop(&gb);
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -473,6 +793,13 @@ fn main() {
     field_surface();
     eq_surface();
     soak();
+    agent_field_manual();
+    territory_map_manual();
+    migration_path_manual();
+    social_graph_manual();
+    structures_surface();
+    structures_soak();
+    equality_surface();
     return assert_summary();
 }
 

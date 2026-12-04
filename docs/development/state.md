@@ -53,8 +53,27 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M5 part 3: bridge (the eight conversions to and from raasta's, vanaspati's, badal's and garjan's values) | done 2026-12-03 |
 | M5 exit: the reference scenarios (the daily activity waveform, entrainment to a light cycle, the two-peak migration) | done 2026-12-03: **M5 complete** |
 | M6 part 1: soorat's SwarmField (freelist-owned buffers, `from_agents` with its cap; P5 through the module) | done 2026-12-03 |
-| M6 part 2: soorat's four other structures (AgentField, TerritoryMap, MigrationPath, SocialGraph) and their elements | next |
+| M6 part 2: soorat's four other structures (AgentField, TerritoryMap, MigrationPath, SocialGraph) and their elements | done 2026-12-03 |
+| M6 part 3: soorat's JSON and Debug (all nine types), the round-trip test, DCE checked | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M6 part 2, 2026-12-03** (port-parity.md §36; ADR 002 row 6, as built):
+- **`src/soorat.cyr`** gains AgentField of AgentViz, TerritoryMap of TerritoryRegion, MigrationPath, and SocialGraph of
+  SocialNode and SocialEdge; **`src/soorat_shared.cyr`** holds the precision-free text copies and buffer growth. An
+  element's `_new` copies its texts (any bytes, kept as given); a container grows by `_reserve` and `_push` (a move:
+  the moved-from record keeps no text); `_len` / `_at` read; `_drop` frees what each owns; `_eq` is the derived
+  `PartialEq`. Each Vec is a block behind a typed pointer field, which also keeps `cyrius test` free of the
+  typed-pointer warning. Ids saturate into u32's range; the region's owner is a u64's word.
+- **Rows:** 384 equality rows (A), all on the first run; `soorat` has 715. The corpus is 176,915 rows on four targets.
+- **Tests:** `tests/soorat.tcyr`, 91 assertions in both tiers: the four structure tests, texts copied, moves, growth
+  past every reserve, reads past the end, saturation, drops, a 10,000-cycle soak with no arena growth, and every
+  type's equality (the f64 twins' `_eq` entered only here).
+- **Fuzz** builds each structure from the input's bytes. **Bench** (Cyrius only): an AgentField of 1,000 agents built
+  and dropped, 153 µs.
+- **Bookkeeping:** soorat has 20 of 47 items (the 27 left are the JSON and Debug derives); the ledger has 361 of 363
+  tests ported (the two left are the JSON's).
+- **Gates:** `scripts/gates.sh` exits 0 in 633 s; coverage 540 of 543 functions (99%). The first run failed the probe
+  gate: P5 included `src/soorat.cyr` without the new shared file, and the gate allows its build no warnings.
 
 **M6 part 1, 2026-12-03** (port-parity.md §35; ADR 002 row 6, as built):
 - **`src/soorat.cyr`** (the f32 tier): `JntSwarmField` in the caller's storage with freelist buffers (`fl_calloc`,
@@ -839,8 +858,9 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M6 part 2: soorat's four other structures and their elements: AgentField of AgentViz, TerritoryMap of TerritoryRegion
-(its owner a u64, ADR 002 row 8), MigrationPath (waypoints, timestamps and a label), SocialGraph of SocialNode and
-SocialEdge. Each owns freelist buffers in the caller's storage, its Vecs grown with reserved capacity and its Strings
-copied in, with `jnt_<type>_drop` and the derived equality; soorat.rs's four manual tests. Then part 3: the JSON and
-Debug of all nine types, the round-trip test, and DCE checked.
+M6 part 3: the JSON and Debug of soorat's nine types, byte-identical to serde_json and Rust's derived Debug (ADR 004):
+the writers into a caller's buffer (a text as `String::from_utf8_lossy` reads it; non-finite floats as `null`), the
+readers building freelist-owned structures (Err(`JNT_ERR_DESERIALIZE`) or Err(`JNT_ERR_OUT_OF_MEMORY`), nothing kept,
+on a refusal), rows for every type's documents, soorat.rs's `agent_field_serializes` and
+`serde_roundtrip_all_soorat_types`, fuzz on the readers, and DCE confirmed to drop soorat from a consumer that never
+calls it. Then the M6 exit and M7.

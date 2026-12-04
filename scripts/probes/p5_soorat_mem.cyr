@@ -24,6 +24,7 @@ include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
+include "src/soorat_shared.cyr"
 include "src/soorat.cyr"
 
 # One grid of n cells: fills both buffers' sampled words, reads them back; 1 if they hold, 0 on a failed allocation or

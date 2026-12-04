@@ -70,6 +70,7 @@ include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
 include "src/bridge.cyr"
+include "src/soorat_shared.cyr"
 include "src/soorat.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
@@ -1532,6 +1533,48 @@ fn bench_soorat(): i64 {
     return 0;
 }
 
+# soorat's structures (M6 part 2; 1.2.0 has no bench for them, so this measures the Cyrius form on its own): an
+# AgentField of 1,000 agents, each built with its 8-byte state text and pushed (moved) in, then the field dropped. Ten
+# builds a batch, 100 batches. Returns 0.
+fn bench_soorat_structures(): i64 {
+    var pos: f32[3];
+    var head: f32[3];
+    _jnt_put(&pos, 0, f32_from(1.0));
+    _jnt_put(&pos, 1, f32_from(0.0));
+    _jnt_put(&pos, 2, f32_from(2.0));
+    _jnt_put(&head, 0, f32_from(1.0));
+    _jnt_put(&head, 1, f32_from(0.0));
+    _jnt_put(&head, 2, f32_from(0.0));
+    var speed: f32 = f32_from(1.5);
+    var alert: f32 = f32_from(0.3);
+    var field: JntAgentField;
+    var v: JntAgentViz;
+    var total = 0;
+    var b = bench_new("soorat/agent_field_1000_build_drop (Cyrius only)");
+    var k = 0;
+    while (k < 100) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 10) {
+            jnt_agent_field_new(&field);
+            var a = 0;
+            while (a < 1000) {
+                jnt_agent_viz_new(&v, &pos, &head, "Foraging", 8, speed, alert);
+                jnt_agent_field_push(&field, &v);
+                a = a + 1;
+            }
+            total = total + jnt_agent_field_len(&field);
+            jnt_agent_field_drop(&field);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 10);
+        k = k + 1;
+    }
+    bench_report(b);
+    if (total == 7) { println("bench: unreachable"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1742,6 +1785,7 @@ fn main(): i64 {
     bench_migration();
     bench_bridge();
     bench_soorat();
+    bench_soorat_structures();
     return 0;
 }
 

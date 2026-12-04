@@ -120,22 +120,6 @@ MAPPED = {
 # Items of a PORTED module that a later part of its milestone delivers, with that part: counted and listed, never
 # silently passed. An entry whose name is defined is stale, and so is one naming no Rust item.
 LATER = {
-    "integration/soorat::struct AgentField": "M6 part 2 (the four structures)",
-    "integration/soorat::AgentField: PartialEq": "M6 part 2 (the four structures)",
-    "integration/soorat::struct AgentViz": "M6 part 2 (the four structures)",
-    "integration/soorat::AgentViz: PartialEq": "M6 part 2 (the four structures)",
-    "integration/soorat::struct TerritoryMap": "M6 part 2 (the four structures)",
-    "integration/soorat::TerritoryMap: PartialEq": "M6 part 2 (the four structures)",
-    "integration/soorat::struct TerritoryRegion": "M6 part 2 (the four structures)",
-    "integration/soorat::TerritoryRegion: PartialEq": "M6 part 2 (the four structures)",
-    "integration/soorat::struct MigrationPath": "M6 part 2 (the four structures)",
-    "integration/soorat::MigrationPath: PartialEq": "M6 part 2 (the four structures)",
-    "integration/soorat::struct SocialGraph": "M6 part 2 (the four structures)",
-    "integration/soorat::SocialGraph: PartialEq": "M6 part 2 (the four structures)",
-    "integration/soorat::struct SocialNode": "M6 part 2 (the four structures)",
-    "integration/soorat::SocialNode: PartialEq": "M6 part 2 (the four structures)",
-    "integration/soorat::struct SocialEdge": "M6 part 2 (the four structures)",
-    "integration/soorat::SocialEdge: PartialEq": "M6 part 2 (the four structures)",
     "integration/soorat::AgentField: Serialize": "M6 part 3 (the JSON and Debug)",
     "integration/soorat::AgentField: Deserialize": "M6 part 3 (the JSON and Debug)",
     "integration/soorat::AgentField: Debug": "M6 part 3 (the JSON and Debug)",

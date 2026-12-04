@@ -92,5 +92,6 @@ modules = [
     "src/migration_shared.cyr",
     "src/migration.cyr",
     "src/bridge.cyr",
+    "src/soorat_shared.cyr",
     "src/soorat.cyr",
 ]
