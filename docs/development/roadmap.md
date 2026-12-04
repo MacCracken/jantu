@@ -16,7 +16,8 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 | M5 | rhythms, movement and bridges: circadian, migration, bridge; the M5 reference scenarios and bhava's alertness shape (done 2026-12-03) | — |
 | M6 | visualization: soorat, its nine types freelist-owned with their JSON and Debug, DCE checked (done 2026-12-03) | — |
 | M7 | the f32 tier: the same types as 1.2.0, correctly rounded at binary32 (done 2026-12-03: the four examples, the docs for Cyrius, class F (1), the benchmark record, the release) | **2.0.0** |
-| M8 | the f64 tier (`jnt64_*`), generated from the f32 source | **2.1.0** |
+| P(-1) | the hardening pass on 2.0.0: an audit of `src/`, the tooling and the docs, and its repairs ([`audit-2.0.1.md`](audit-2.0.1.md)) | **2.0.1** |
+| M8 | the f64 tier (`jnt64_*`), generated from the f32 source, after 2.0.1 | **2.1.0** |
 
 ## Completed
 
@@ -40,16 +41,16 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 
 ## The 1.2.0 backlog, mapped to the port (port plan D11)
 
-**In 2.0.0** (API fixes; ADR 002 rows 8–11):
-- [ ] **instinct**: `dominant_instinct` demotes a NaN priority instead of depending on input order
-- [ ] **range-documented structs** (`Susceptibility`, `TraitMatchup`, `HeritableTrait`, `Signal`, `MemoryTrace`):
+**In 2.0.0** (API fixes; ADR 002 rows 8–11), shipped:
+- [x] **instinct**: `dominant_instinct` demotes a NaN priority instead of depending on input order
+- [x] **range-documented structs** (`Susceptibility`, `TraitMatchup`, `HeritableTrait`, `Signal`, `MemoryTrace`):
   constructors clamp and the JSON readers clamp on read (Cyrius fields are public, so read-time validation stands in
   for private fields)
-- [ ] **soorat**: `TerritoryRegion::owner_id` becomes u64, like `TerritoryMark::owner_id`
-- [ ] **gametheory**: `bourgeois_payoff` drops its unused `_contest_cost` parameter
+- [x] **soorat**: `TerritoryRegion::owner_id` becomes u64, like `TerritoryMark::owner_id`
+- [x] **gametheory**: `bourgeois_payoff` drops its unused `_contest_cost` parameter
 
 **Met by the port's design:**
-- [ ] Bit-identical results on every platform (the "force `libm`" opt-in): correctly rounded primitives in both tiers
+- [x] Bit-identical results on every platform (the "force `libm`" opt-in): correctly rounded primitives in both tiers
   (ADR 003), checked on three targets
 - Benchmarking the `no_std` path: not applicable, since Cyrius has no `std` / `no_std` split
 
@@ -67,8 +68,10 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 
 ## After the port
 
-- **2.0.x**: delete `rust-old/` (the maintainer); move the zugot recipe to the Cyrius bundle; a deprecation notice for
-  crates.io 1.2.x; bit-identical performance work.
+- **2.0.1**: the P(-1) audit's repairs ([`audit-2.0.1.md`](audit-2.0.1.md)); bit-identical performance work.
+- **After 2.1.0**: replace the tooling's reads of `rust-old/` (gen.py through `rustsrc.py`, the ledgers,
+  `bench_record.py`, `libm_model.py`, the probes) with a committed extract, then delete `rust-old/` (the maintainer).
+  Move the zugot recipe to the Cyrius bundle; a deprecation notice for crates.io 1.2.x.
 - **2.3 onward**, the feature list:
   - [ ] Boids/flocking (Reynolds 1986) — vertebrate herding, schooling, flocking
   - [ ] Play behavior — locomotor/object/social play, context-dependent activation

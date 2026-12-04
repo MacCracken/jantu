@@ -60,7 +60,21 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M7 part 2: the docs for Cyrius: the migration guide, README, getting-started guide, architecture overview, CONTRIBUTING, SECURITY; this file's Source, Tests and Dependencies | done 2026-12-03 |
 | M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | done 2026-12-03 |
 | M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | done 2026-12-03: **M7 complete, 2.0.0** |
-| M8: release 2.1.0, the f64 tier | next |
+| 2.0.1 part 1: the P(-1) audit (`audit-2.0.1.md`): four reviews of `src/`, the tooling and docs, 1,000,000-input fuzz | done 2026-12-03 |
+| 2.0.1 parts 2–5: the repairs (soorat, the text layer, math and modules, tooling and the release) | next |
+| M8: release 2.1.0, the f64 tier, after 2.0.1 | — |
+
+**2.0.1 part 1, 2026-12-03: the P(-1) audit** ([`audit-2.0.1.md`](audit-2.0.1.md)):
+- **Method:** the 2.0.0 gate run and bench rounds as the sweep and baseline; four independent reviews of `src/` (the
+  text layer, the math layer, soorat, the 22 modules), each against the Rust spec and CLAUDE.md, with probes; the
+  tooling and docs by hand; the fuzz harness over 1,000,000 inputs with a new seed, and under `--poison=ab`.
+- **Findings:** two memory-safety bugs in soorat (S1: a push of the container's own element reads freed memory; S2:
+  no `_clone`, so assignment aliases and a second drop double-frees), a quadratic-time f32 JSON read on midpoint
+  numbers (J1), hardening, divergence, doc and tooling items, and five bit-identical speedups. No transcription error
+  in the 22 modules, and the correctly rounded functions agree with MPFR on 9.8 million more inputs.
+- **Decisions proposed:** texts compare as their lossy Strings (J4); keep `rust-old/` through 2.1.0, then a committed
+  extract replaces the tooling's reads (D3); document the out-pointer order (M2).
+- **Roadmap:** 2.0.1 is the P(-1) release and M8 moves after it as 2.1.0; 2.0.0's shipped D11 items are checked.
 
 **M7 part 4, 2026-12-03: release 2.0.0. M7 complete.**
 - **Benchmarks:** `scripts/bench_record.py` (`--check` in the gates) proves all 56 of 1.2.0's criterion benches have a
@@ -926,7 +940,8 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-Tag 2.0.0 (the maintainer's). Then M8: release 2.1.0, the f64 tier (port plan §7's M8 row). Every module's twin is
-already generated, compiled and tested; M8 adds the f64 golden rows (`gen.py`'s 64-bit models, gated at 0 ulp), the
-`_jnt64_cr_*` primitives exposed, `[lib.f64]` and `[lib.dual]`, the class F (2) report with P6's stall table in both
-tiers, `docs/guides/precision.md`, and `VERSION` 2.1.0. In parts.
+2.0.1 part 2: soorat's repairs (audit S1–S6). A push copies its argument before it reserves and, when the argument is
+the container's own element, moves its text out by index. `jnt_<type>_clone` for the eight owning types (a deep copy,
+Err(OOM) with nothing kept), with equality rows and the migration guide corrected. `surface_parity.py` counts the
+derives. The reserve and text-length caps, the readers' push results checked, and the docs. Then part 3 (the text
+layer), part 4 (math and modules, the speedups proven), part 5 (tooling and the 2.0.1 release). M8 (2.1.0) after.

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+2.0.1: the P(-1) hardening pass on 2.0.0 ([`docs/development/audit-2.0.1.md`](docs/development/audit-2.0.1.md)). M8,
+the f64 tier, follows as 2.1.0.
+
+### Added
+- **The audit** (2.0.1 part 1): four independent reviews of `src/` against the Rust spec and CLAUDE.md, with probes; the
+  tooling and docs; the fuzz harness over 1,000,000 inputs with a new seed and under `--poison=ab` (both pass). Its
+  ledger lists every finding with its evidence and the repair plan by part.
+
+### Changed
+- **Roadmap:** 2.0.1 is the P(-1) release, and M8 (2.1.0) follows it. 2.0.0's shipped D11 items are checked off.
+  Deleting `rust-old/` waits until the tooling reads a committed extract instead.
+
 ## [2.0.0] - 2026-12-03
 
 The Cyrius port of the Rust crate 1.2.0: the f32 tier. Every Rust module, public item, test (363 of 363), benchmark
