@@ -70,6 +70,7 @@ include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
 include "src/bridge.cyr"
+include "src/soorat.cyr"
 
 # Baseline: an empty call, the floor every twin is read against.
 fn bench_noop(): i64 { return 0; }
@@ -1479,6 +1480,58 @@ fn bench_bridge(): i64 {
     return 0;
 }
 
+# 1.2.0's criterion group `soorat` (rust-old/benches/benchmarks.rs `bench_soorat`), the same body: 1,000 agents at
+# ((t·7.31) % 128, (t·3.17) % 128) with velocities (sin(t/10), cos(t/10)), t the agent's index (Rust's `%` the exact
+# _jnt_fmod, the sine and cosine correctly rounded), binned on a 64 × 64 grid of 2 m cells over [0, 128)². Each call
+# builds the field and drops it (Rust drops the returned field too): ten calls a batch, 1,000 batches. Returns 0.
+fn bench_soorat(): i64 {
+    var pos = alloc(8000);
+    var vel = alloc(8000);
+    var k = 0;
+    while (k < 1000) {
+        var t: f32 = _jnt_of_int(k);
+        var ax: f32 = t * f32_from(7.31);
+        var az: f32 = t * f32_from(3.17);
+        var px: f32 = _jnt_fmod(ax, f32_from(128.0));
+        var pz: f32 = _jnt_fmod(az, f32_from(128.0));
+        _jnt_put(pos, 2 * k, px);
+        _jnt_put(pos, 2 * k + 1, pz);
+        var tv: f32 = t * f32_from(0.1);
+        var sv: f32 = _jnt_cr_sinf(tv);
+        var cv: f32 = _jnt_cr_cosf(tv);
+        _jnt_put(vel, 2 * k, sv);
+        _jnt_put(vel, 2 * k + 1, cv);
+        k = k + 1;
+    }
+    var lo: f32[2];
+    var hi: f32[2];
+    _jnt_put(&lo, 0, f32_from(0.0));
+    _jnt_put(&lo, 1, f32_from(0.0));
+    _jnt_put(&hi, 0, f32_from(128.0));
+    _jnt_put(&hi, 1, f32_from(128.0));
+    var cell: f32 = f32_from(2.0);
+    var f: JntSwarmField;
+    var acc: f32 = f32_from(0.0);
+    var b = bench_new("soorat/swarm_field_1000_agents_64x64");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(b);
+        var i = 0;
+        while (i < 10) {
+            jnt_swarm_field_from_agents(&f, pos, 1000, vel, 1000, &lo, &hi, cell);
+            var m: f32 = f.max_density;
+            acc = acc + m;
+            jnt_swarm_field_drop(&f);
+            i = i + 1;
+        }
+        bench_batch_stop(b, 10);
+        k = k + 1;
+    }
+    bench_report(b);
+    if (acc == f32_from(-7.0)) { println("bench: unreachable"); }
+    return 0;
+}
+
 # Runs the benches.
 fn main(): i64 {
     alloc_init();
@@ -1688,6 +1741,7 @@ fn main(): i64 {
     bench_circadian();
     bench_migration();
     bench_bridge();
+    bench_soorat();
     return 0;
 }
 

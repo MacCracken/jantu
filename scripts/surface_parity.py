@@ -38,10 +38,9 @@ root = Path(sys.argv[1]).resolve()
 PORTED = ["math", "error", "logging", "stress", "instinct", "survival", "habituation", "memory", "social",
           "contagion", "kin", "pack", "swarm", "territory", "signals", "foraging",
           "landscape", "gametheory", "coevolution", "mating", "genetics", "lifecycle", "circadian",
-          "migration", "bridge"]
+          "migration", "bridge", "integration/soorat"]
 # The rest, with their milestone (port plan §4.1).
 SCHEDULED = {
-    "integration/soorat": "M6",
 }
 WIRING = {
     "lib": "module declarations, re-exports and the `std` / `logging` / `soorat-compat` features: the [lib] lists",
@@ -95,6 +94,15 @@ TYPES = {
     "Season": ("JntSeason", "season"),
     "MigrationPhase": ("JntMigrationPhase", "migration_phase"),
     "NavigationMethod": ("JntNavigationMethod", "navigation_method"),
+    "AgentField": ("JntAgentField", "agent_field"),
+    "AgentViz": ("JntAgentViz", "agent_viz"),
+    "TerritoryMap": ("JntTerritoryMap", "territory_map"),
+    "TerritoryRegion": ("JntTerritoryRegion", "territory_region"),
+    "MigrationPath": ("JntMigrationPath", "migration_path"),
+    "SocialGraph": ("JntSocialGraph", "social_graph"),
+    "SocialNode": ("JntSocialNode", "social_node"),
+    "SocialEdge": ("JntSocialEdge", "social_edge"),
+    "SwarmField": ("JntSwarmField", "swarm_field"),
 }
 # Rust item -> the Cyrius names that carry it ("fn x", "const X", "enum X", "struct X"), where the rules give none.
 MAPPED = {
@@ -112,6 +120,49 @@ MAPPED = {
 # Items of a PORTED module that a later part of its milestone delivers, with that part: counted and listed, never
 # silently passed. An entry whose name is defined is stale, and so is one naming no Rust item.
 LATER = {
+    "integration/soorat::struct AgentField": "M6 part 2 (the four structures)",
+    "integration/soorat::AgentField: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::struct AgentViz": "M6 part 2 (the four structures)",
+    "integration/soorat::AgentViz: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::struct TerritoryMap": "M6 part 2 (the four structures)",
+    "integration/soorat::TerritoryMap: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::struct TerritoryRegion": "M6 part 2 (the four structures)",
+    "integration/soorat::TerritoryRegion: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::struct MigrationPath": "M6 part 2 (the four structures)",
+    "integration/soorat::MigrationPath: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::struct SocialGraph": "M6 part 2 (the four structures)",
+    "integration/soorat::SocialGraph: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::struct SocialNode": "M6 part 2 (the four structures)",
+    "integration/soorat::SocialNode: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::struct SocialEdge": "M6 part 2 (the four structures)",
+    "integration/soorat::SocialEdge: PartialEq": "M6 part 2 (the four structures)",
+    "integration/soorat::AgentField: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::AgentField: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::AgentField: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::AgentViz: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::AgentViz: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::AgentViz: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::TerritoryMap: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::TerritoryMap: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::TerritoryMap: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::TerritoryRegion: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::TerritoryRegion: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::TerritoryRegion: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::MigrationPath: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::MigrationPath: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::MigrationPath: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialGraph: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialGraph: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialGraph: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialNode: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialNode: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialNode: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialEdge: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialEdge: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SocialEdge: Debug": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SwarmField: Serialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SwarmField: Deserialize": "M6 part 3 (the JSON and Debug)",
+    "integration/soorat::SwarmField: Debug": "M6 part 3 (the JSON and Debug)",
 }
 # Public scalar constants: the Rust types src/constants.cyr carries (an integer as `const`, an f32 as a typed `var`).
 SCALAR = ("f32", "f64", "u32", "u64", "usize")

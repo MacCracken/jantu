@@ -7,7 +7,7 @@
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
 
-**363 Rust tests** (258 unit and integration, 105 doc): 347 ported; 16 at M6.
+**363 Rust tests** (258 unit and integration, 105 doc): 357 ported, 6 at a later part of their milestone; none left.
 
 | Rust file | Tests | Doc tests | Ported | Due, unported | Later part | Later (milestone) |
 |---|---:|---:|---:|---:|---:|---|
@@ -21,7 +21,7 @@
 | `src/genetics.rs` | 11 | 5 | 16 | 0 | 0 | — |
 | `src/habituation.rs` | 11 | 4 | 15 | 0 | 0 | — |
 | `src/instinct.rs` | 12 | 8 | 20 | 0 | 0 | — |
-| `src/integration/soorat.rs` | 15 | 1 | 0 | 0 | 0 | 16 (M6) |
+| `src/integration/soorat.rs` | 15 | 1 | 10 | 0 | 6 | — |
 | `src/kin.rs` | 9 | 4 | 13 | 0 | 0 | — |
 | `src/landscape.rs` | 9 | 5 | 14 | 0 | 0 | — |
 | `src/lifecycle.rs` | 6 | 5 | 11 | 0 | 0 | — |
@@ -38,7 +38,18 @@
 | `src/swarm.rs` | 7 | 5 | 12 | 0 | 0 | — |
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 6 | 0 | 0 | — |
-| **Total** | **258** | **105** | **347** | **0** | **0** | |
+| **Total** | **258** | **105** | **357** | **0** | **6** | |
+
+## Due at a later part of their milestone
+
+| Rust test | Ported at |
+|---|---|
+| `src/integration/soorat.rs` `agent_field_manual` | M6 part 2 (the four structures) |
+| `src/integration/soorat.rs` `agent_field_serializes` | M6 part 3 (the JSON) |
+| `src/integration/soorat.rs` `migration_path_manual` | M6 part 2 (the four structures) |
+| `src/integration/soorat.rs` `serde_roundtrip_all_soorat_types` | M6 part 3 (the JSON) |
+| `src/integration/soorat.rs` `social_graph_manual` | M6 part 2 (the four structures) |
+| `src/integration/soorat.rs` `territory_map_manual` | M6 part 2 (the four structures) |
 
 ## Where each is ported
 
@@ -198,6 +209,16 @@
 | `src/instinct.rs` `serde_roundtrip_instinct` | `tests/instinct.tcyr` `serde_roundtrip_instinct` |
 | `src/instinct.rs` `serde_roundtrip_instinct_type` | `tests/instinct.tcyr` `serde_roundtrip_instinct_type` |
 | `src/instinct.rs` `serde_roundtrip_priority_weights` | `tests/instinct.tcyr` `serde_roundtrip_priority_weights` |
+| `src/integration/soorat.rs` `doc SwarmField::from_agents` | `tests/soorat.tcyr` `doc_from_agents` |
+| `src/integration/soorat.rs` `swarm_field_averages_velocity_per_cell` | `tests/soorat.tcyr` `swarm_field_averages_velocity_per_cell` |
+| `src/integration/soorat.rs` `swarm_field_dimensions_match_buffer_len` | `tests/soorat.tcyr` `swarm_field_dimensions_match_buffer_len` |
+| `src/integration/soorat.rs` `swarm_field_empty` | `tests/soorat.tcyr` `swarm_field_empty` |
+| `src/integration/soorat.rs` `swarm_field_from_agents` | `tests/soorat.tcyr` `swarm_field_from_agents` |
+| `src/integration/soorat.rs` `swarm_field_ignores_agents_outside_grid` | `tests/soorat.tcyr` `swarm_field_ignores_agents_outside_grid` |
+| `src/integration/soorat.rs` `swarm_field_ignores_non_finite_positions` | `tests/soorat.tcyr` `swarm_field_ignores_non_finite_positions` |
+| `src/integration/soorat.rs` `swarm_field_rejects_bad_bounds_and_cell_size` | `tests/soorat.tcyr` `swarm_field_rejects_bad_bounds_and_cell_size` |
+| `src/integration/soorat.rs` `swarm_field_rejects_oversized_grid` | `tests/soorat.tcyr` `swarm_field_rejects_oversized_grid` |
+| `src/integration/soorat.rs` `swarm_field_zero_cell_size` | `tests/soorat.tcyr` `swarm_field_zero_cell_size` |
 | `src/kin.rs` `alarm_call_related_group` | `tests/kin.tcyr` `alarm_call_related_group` |
 | `src/kin.rs` `alarm_call_unrelated_no` | `tests/kin.tcyr` `alarm_call_unrelated_no` |
 | `src/kin.rs` `doc Relatedness` | `tests/kin.tcyr` `doc_relatedness` |

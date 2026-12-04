@@ -182,6 +182,13 @@ selfcheck() { # selfcheck <probe> <summary pattern> <same|own>
             else
                 FAILED+=("$p $label: the address space moved over 10,000 cycles (${vm:-unreadable})")
             fi
+            vm=$(grep -E '^p5 field address space before and after' "$OUT/$p-$label.out" \
+                | sed -E 's/.*: ([0-9]+) ([0-9]+)$/\1 \2/')
+            if [ -n "$vm" ] && [ "${vm% *}" = "${vm#* }" ]; then
+                echo "probe $p $label: no address-space growth over 10,000 field cycles (${vm% *} pages)"
+            else
+                FAILED+=("$p $label: the address space moved over 10,000 field cycles (${vm:-unreadable})")
+            fi
         fi
         if [ "$mode" = same ] && [ "$label" != elf ] && ! cmp -s "$OUT/$p-elf.out" "$OUT/$p-$label.out"; then
             FAILED+=("$p $label: its output differs from x86_64 ELF's")

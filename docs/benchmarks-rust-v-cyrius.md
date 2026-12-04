@@ -567,3 +567,27 @@ six operations around it. The urgency is a comparison, a division and the clamp 
 the caller's stack through an out-pointer: a comparison, two multiplications or divisions, a division and the clamp.
 Rust's numbers come with its inlining and constant folding (0 ns for the urgency means the call was folded into the
 loop, and 2·15·15 is one constant there); Cyrius makes each call and computes each step.
+
+## M6 part 1: soorat's SwarmField (2026-12-03)
+
+1.2.0's criterion bench `soorat/swarm_field_1000_agents_64x64`, the same body: 1,000 agents at ((t·7.31) % 128,
+(t·3.17) % 128) with velocities (sin(t/10), cos(t/10)), binned on a 64 × 64 grid of 2 m cells. Each call builds the
+field and drops it, ten calls a batch and 1,000 batches. Three rounds, pinned to core 5 (memory's `reinforce` at
+21 ns in the same rounds).
+
+| Row | Rust | Cyrius |
+|---|---|---|
+| `soorat/swarm_field_1000_agents_64x64` | 7.07 µs | 143 µs as transcribed; 126 µs after the fold's reordering |
+
+**Findings.** A scratch profile split the 143 µs:
+- **Buffers, about 28 µs:** allocating the two zeroed buffers (16 KB and 32 KB) and touching their pages. Each is
+  over the freelist's 4,096-byte classes, so it is a mapping of its own, made at the build and unmapped at the drop.
+  Rust's allocator reuses its memory across iterations.
+- **The cell pass, about 11 µs:** over 4,096 cells, most of it the `max_density` fold's call on every cell. Folding
+  at occupied cells alone gives the same bits, since an empty cell's +0 leaves a +0-seeded maximum unchanged. An
+  empty build fell from 39 to 24 µs, and the bench from 143 to 126 µs.
+- **The agents, about 100 ns each:** the `as usize` casts and the slice writes are calls (`_jnt_put` takes three
+  parameters, past `#inline`'s limit).
+
+Putting both buffers in one block would save one map and unmap pair (about 4%) at the cost of a less obvious
+ownership rule, so it was not done.

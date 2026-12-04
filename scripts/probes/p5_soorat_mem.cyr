@@ -8,9 +8,23 @@
 #   grid buffer (over 4,096 bytes: its own mapping) releases its mapping, and a freed 4,096-byte class block is the
 #   next one handed out: no growth. The process's mapped size before and after (/proc/self/statm) is printed, and
 #   run.sh gates its equality on native x86_64 ELF.
+# - M6 part 1, through the module itself (src/soorat.cyr's jnt_swarm_field_from_agents and jnt_swarm_field_drop): a
+#   full MAX_CELLS field builds, holds its agents and drops; one row past the cap is the empty field, with nothing
+#   allocated; 10,000 build-and-drop cycles of the 64 × 64 field of 1,000 agents (two buffers over 4,096 bytes, each its
+#   own mapping) leave the freelist's arena and the bump heap where ten left them, and the process's mapped size
+#   before and after them is printed for run.sh's native gate.
 # Prints a line per check and exits 1 when one fails.
 #
 #   cyrius build scripts/probes/p5_soorat_mem.cyr build/probes/p5 && ./build/probes/p5
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/soorat.cyr"
 
 # One grid of n cells: fills both buffers' sampled words, reads them back; 1 if they hold, 0 on a failed allocation or
 # a mismatch.
@@ -74,6 +88,96 @@ fn p5_report(label, ok): i64 {
     }
     println(": FAILED");
     return 1;
+}
+
+# The module's checks (M6 part 1). Returns the number that failed.
+fn p5_module(): i64 {
+    var fails = 0;
+    var lo: f32[2];
+    var hi: f32[2];
+    _jnt_put(&lo, 0, f32_from(0.0));
+    _jnt_put(&lo, 1, f32_from(0.0));
+    _jnt_put(&hi, 0, f32_from(2048.0));
+    _jnt_put(&hi, 1, f32_from(2048.0));
+    var pos: f32[4];
+    var vel: f32[4];
+    _jnt_put(&pos, 0, f32_from(0.5));
+    _jnt_put(&pos, 1, f32_from(0.5));
+    _jnt_put(&pos, 2, f32_from(2047.5));
+    _jnt_put(&pos, 3, f32_from(2047.5));
+    _jnt_put(&vel, 0, f32_from(1.0));
+    _jnt_put(&vel, 1, f32_from(2.0));
+    _jnt_put(&vel, 2, f32_from(3.0));
+    _jnt_put(&vel, 3, f32_from(4.0));
+    var f: JntSwarmField;
+    var full = 1;
+    var c = 0;
+    while (c < 3) {
+        var t, e = jnt_swarm_field_from_agents(&f, &pos, 2, &vel, 2, &lo, &hi, f32_from(1.0));
+        if (is_err_result(t) == 1 || jnt_swarm_field_cells(&f) != JNT_SOORAT_SWARM_FIELD_MAX_CELLS) { full = 0; }
+        var first: f32 = jnt_swarm_field_density_at(&f, 0);
+        var last: f32 = jnt_swarm_field_density_at(&f, JNT_SOORAT_SWARM_FIELD_MAX_CELLS - 1);
+        var lv: f32 = jnt_swarm_field_velocity_at(&f, JNT_SOORAT_SWARM_FIELD_MAX_CELLS - 1, 1);
+        if (first != f32_from(1.0) || last != f32_from(1.0) || lv != f32_from(4.0)) { full = 0; }
+        jnt_swarm_field_drop(&f);
+        c = c + 1;
+    }
+    fails = fails + p5_report("module: a full MAX_CELLS field builds, holds its agents and drops, three times", full);
+    _jnt_put(&hi, 1, f32_from(2049.0));
+    var used0 = alloc_used();
+    var t2, e2 = jnt_swarm_field_from_agents(&f, &pos, 2, &vel, 2, &lo, &hi, f32_from(1.0));
+    var past = 0;
+    if (is_err_result(t2) == 0 && f.density == 0 && jnt_swarm_field_cells(&f) == 0 && alloc_used() == used0) {
+        past = 1;
+    }
+    fails = fails + p5_report("module: one row past MAX_CELLS is the empty field, nothing allocated", past);
+    var apos = alloc(8000);
+    var avel = alloc(8000);
+    var k = 0;
+    while (k < 1000) {
+        var tk: f32 = _jnt_of_int(k);
+        var ax: f32 = tk * f32_from(7.31);
+        var az: f32 = tk * f32_from(3.17);
+        var px: f32 = _jnt_fmod(ax, f32_from(128.0));
+        var pz: f32 = _jnt_fmod(az, f32_from(128.0));
+        _jnt_put(apos, 2 * k, px);
+        _jnt_put(apos, 2 * k + 1, pz);
+        _jnt_put(avel, 2 * k, f32_from(0.5));
+        _jnt_put(avel, 2 * k + 1, f32_from(-0.5));
+        k = k + 1;
+    }
+    _jnt_put(&hi, 0, f32_from(128.0));
+    _jnt_put(&hi, 1, f32_from(128.0));
+    var ok = 1;
+    var before = 0;
+    var arena = 0;
+    var vm0 = 0;
+    k = 0;
+    while (k < 10000) {
+        if (k == 10) {
+            before = alloc_used();
+            arena = _fl_arena_pos;
+            vm0 = p5_vm_pages();
+        }
+        var t3, e3 = jnt_swarm_field_from_agents(&f, apos, 1000, avel, 1000, &lo, &hi, f32_from(2.0));
+        if (is_err_result(t3) == 1 || jnt_swarm_field_cells(&f) != 4096) { ok = 0; }
+        jnt_swarm_field_drop(&f);
+        k = k + 1;
+    }
+    var vm1 = p5_vm_pages();
+    var flat = 0;
+    if (ok == 1 && alloc_used() == before && _fl_arena_pos == arena) { flat = 1; }
+    fails = fails + p5_report("module: 10,000 build-and-drop cycles of a 64 x 64 field, no arena or heap growth", flat);
+    if (vm0 > 0 && vm1 > 0) {
+        p5_say("p5 field address space before and after 10,000 cycles (pages): ");
+        fmt_int(vm0);
+        p5_say(" ");
+        fmt_int(vm1);
+        println("");
+    } else {
+        println("p5 field address space: /proc/self/statm not readable on this target (n/a)");
+    }
+    return fails;
 }
 
 # Every check.
@@ -152,6 +256,7 @@ fn main(): i64 {
         r = r + 1;
     }
     fails = fails + p5_report("a freed 4,096-byte class block is reused on every one of 10,000 cycles", reused);
+    fails = fails + p5_module();
     if (fails != 0) { return 1; }
     return 0;
 }

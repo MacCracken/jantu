@@ -34,7 +34,7 @@ out_path = root / "docs/development/rust-test-ledger.md"
 PORTED = ["math", "error", "logging", "stress", "instinct", "survival", "habituation", "memory", "social",
           "contagion", "kin", "pack", "swarm", "territory", "signals", "foraging",
           "landscape", "gametheory", "coevolution", "mating", "genetics", "lifecycle", "circadian",
-          "migration", "bridge"]
+          "migration", "bridge", "integration/soorat"]
 MILESTONE = {
     "math": "M1", "error": "M1", "logging": "M1",
     "instinct": "M2", "survival": "M2", "stress": "M2", "habituation": "M2", "memory": "M2",
@@ -46,6 +46,12 @@ MILESTONE = {
 }
 # Due tests a later part of their milestone ports, with that part (a stale entry is an error).
 LATER = {
+    ("src/integration/soorat.rs", "agent_field_manual"): "M6 part 2 (the four structures)",
+    ("src/integration/soorat.rs", "territory_map_manual"): "M6 part 2 (the four structures)",
+    ("src/integration/soorat.rs", "migration_path_manual"): "M6 part 2 (the four structures)",
+    ("src/integration/soorat.rs", "social_graph_manual"): "M6 part 2 (the four structures)",
+    ("src/integration/soorat.rs", "agent_field_serializes"): "M6 part 3 (the JSON)",
+    ("src/integration/soorat.rs", "serde_roundtrip_all_soorat_types"): "M6 part 3 (the JSON)",
 }
 TEST_FILES = ["tests/integration.rs"]
 MODULE_RE = re.compile(r"\b(" + "|".join(m.replace("/", "::") for m in MILESTONE) + r")::")

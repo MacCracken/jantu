@@ -255,6 +255,19 @@ The probe uses the f32 tier's layout through the stdlib freelist: a density f32 
 "One past `MAX_CELLS`" is a property of `SwarmField::from_agents`'s cap, not of memory. It is a row with the module at
 M6.
 
+**Through the module (M6 part 1).** The probe now also includes `src/soorat.cyr` and builds with
+`jnt_swarm_field_from_agents`:
+- a full `MAX_CELLS` field with an agent in its first and last cells builds, holds them and drops, three times;
+- one row past the cap is the empty field, with nothing allocated;
+- 10,000 build-and-drop cycles of the bench's 64 × 64 field of 1,000 agents leave the freelist's arena and the bump
+  heap where ten cycles left them;
+- the process's mapped size before and after is printed, and `run.sh` gates its equality on native ELF: 65,712 pages
+  both times.
+
+`alloc_used()` counts the bump heap only, which the freelist does not use: its small blocks come from its own mapped
+arena (`_fl_arena_pos`), and its large ones are mappings of their own. The arena position, and for large buffers the
+mapped size, are what show growth.
+
 ### 4.4 P7: JSON, Debug, and 1.x documents
 
 - **Writers.** `src/fmtf.cyr` is vendored from selah 1.0.1, whose model was checked against selah's 24,060 recorded
@@ -1913,3 +1926,63 @@ the compiler's large-static-data warning, and `cyrius test` must be warning-free
 - **Scenarios:** 731 rows.
 
 The corpus is 176,200 rows.
+
+## 35. soorat, part 1: SwarmField (M6 part 1, 2026-12-03)
+
+`src/soorat.cyr`, the f32 tier: `SwarmField` and `from_agents`, the first of the module's three parts. Its f64 twin and
+suite are generated, and the suite passes. Part 2 brings the four other structures and their elements, part 3 the
+JSON and Debug of all nine.
+
+**The one allocating module** (D8, ADR 002 row 6, as built):
+- **The record:** `JntSwarmField { density; velocity; dimensions_x; dimensions_z; cell_size; max_density }` lives in
+  the caller's storage. `density` and `velocity` are freelist buffers (`fl_calloc`) of nx·nz values and as many
+  (vx, vz) pairs. They are sized by `sizeof(f32)`, which the f64 transform turns into `sizeof(f64)`.
+- **Allocation:** a failed allocation answers Err(`JNT_ERR_OUT_OF_MEMORY`) with `*out` untouched and nothing kept,
+  never an abort.
+- **Drop and reads:** `jnt_swarm_field_drop` frees both buffers and leaves the empty field. `jnt_swarm_field_cells`,
+  `jnt_swarm_field_density_at` and `jnt_swarm_field_velocity_at` read the field, answering NaN past it where Rust's
+  indexing would panic. `jnt_swarm_field_eq` is the derived `PartialEq`, with float equality.
+- **Arguments:** each list is (pointer, count) over pairs, and each bound a pointer to two values (row 4).
+
+**Transcribed in soorat.rs's operation order.**
+- **`axis_cells`:** the extent hi − lo must be finite and not negative (−0 passes). The cell count is
+  ⌈extent/cell⌉, refused past `MAX_CELLS` (compared as an f32), and Rust's saturating `as usize` with a floor of one
+  cell.
+- **The empty field:** answered for a cell size that is not finite and positive, a refused axis, or a product over
+  `MAX_CELLS`.
+- **Binning:** each agent paired by index (the longer list's extra entries ignored) has its offsets divided by the
+  cell size. It is kept only when both are ≥ 0, which rejects NaN, then binned by `as usize`, where +inf saturates
+  and fails the bound. A negative subnormal offset rounds to −0, which passes ≥ 0 and lands in cell 0, as in Rust.
+- **Each cell:** its density counts `+= 1.0`, and its velocity sums are divided by the density.
+- **`max_density`:** folds `f32::max` from 0.
+  - One reordering, of pure steps only: the fold visits occupied cells alone. An empty cell's +0 leaves a maximum
+    seeded with +0 as it is, and a density is never NaN or negative, so every answer keeps its bits. The bench gains
+    14 µs.
+
+| Rows (`tests/golden/soorat.tsv`, the f32 tier) | Class | Count |
+|---|---|---|
+| `SwarmField::from_agents`: the Rust tests' and doc example's inputs (18); 11 cell sizes (NaN, ±inf, −1, ±0, the smallest subnormal, 0.5, 2, 3, the largest finite) × 10 bounds (inverted, NaN, −inf, zero-extent, −0 extent, an infinite or overflowing extent, the largest finite); 20 agents at every edge of a 5 × 5 grid (the minimum, −0, a negative subnormal, each boundary, just inside, on and past the maximum, NaN, ±inf, ±the largest finite), together and one at a time with and without a companion; extra positions and extra velocities; 400 agents in one cell and over four; the cap (2048 × 2048 exactly, a 2049th row or column, one axis of exactly `MAX_CELLS` cells, one past it on either axis, 4096 × 4096, a cell just under 1 m); 150 drawn | B | 331 |
+
+Each row's outputs are the dimensions, the cell size, `max_density`, the occupied cells' count, a flag that every
+other cell is +0 in density and velocity (the dispatcher checks every cell, `MAX_CELLS` grids included), then each
+occupied cell's index, density and mean velocity. Every row passes at 0 ulp on the four targets.
+
+**Tests.** `tests/soorat.tcyr` has 51 assertions:
+- soorat.rs's nine SwarmField tests and `from_agents`'s doc example as written (the other six tests port with parts 2
+  and 3, and the ledger lists them);
+- the accessors' NaN past the field; the drop (twice, and of an empty field); an agent at a negative subnormal
+  landing in cell 0 (the tier's own smallest subnormal, found by halving); the cap reached from either axis alone;
+- the derived equality: a NaN velocity makes a field unequal to itself;
+- 10,000 build-and-drop cycles of a 4 × 4 field: each build takes the blocks the last drop returned, and the
+  freelist's arena and the bump heap stay put.
+
+**Fuzz.** `from_agents` runs on the input's first 20 bytes as bounds and cell size, and the rest as up to 32 agents. A
+grid of more than 65,536 cells by its extents is skipped; the cap is the rows' and the suite's. The build is always Ok.
+A built field has whole-number densities summing to at most the agents, `max_density` the highest of them, and every
+empty cell's velocity +0; the drop leaves the empty field. About 1,400 of the 50,000 inputs build a non-empty field.
+
+**P5** gains the module's checks (§4.3): the full field, one past the cap, and 10,000 cycles with no arena, heap or
+address-space growth.
+
+**Surface.** soorat has 4 of its 47 public items (`struct SwarmField`, its `PartialEq`, `MAX_CELLS`, `from_agents`).
+The other 43 are listed for parts 2 and 3. The test ledger has 357 of 363 tests ported, and 6 at a later part.

@@ -9,7 +9,7 @@
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
 # territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), M5's
 # (migration), with a round trip on what they take; bridge's conversions, which read no text, on the input's
-# bits. The soorat builders' float inputs join at M6.
+# bits. M6: SwarmField::from_agents on the input's bits as bounds, cell size and agents.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -72,6 +72,7 @@ include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
 include "src/bridge.cyr"
+include "src/soorat.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -379,6 +380,7 @@ fn fuzz_modules(data, len) {
     fuzz_circadian(data, len);
     fuzz_migration(data, len);
     fuzz_bridge(data, len);
+    fuzz_soorat(data, len);
     var ts, vs = jnt_survival_state_from_json(data, len);
     if (is_err_result(ts) == 0 && (vs < 0 || vs >= JNT_SURVIVAL_STATE_COUNT)) { _fz_bad = _fz_bad + 1; }
     var tr, vr = jnt_threat_response_from_json(data, len);
@@ -1337,6 +1339,90 @@ fn fuzz_bridge(data, len) {
     } else {
         if (impact < zero || impact > one) { bad = 1; }
     }
+    _fz_bad = _fz_bad + bad;
+    return 0;
+}
+
+# SwarmField::from_agents on the input's first 20 bytes as the grid's bounds and cell size (five words' bits) and the
+# rest as up to 32 agents, a position and a velocity each (four words). A grid of more than 65,536 cells by its
+# extents is skipped (the cap itself is the rows' and the suite's). The build is Ok; an empty field has no buffers; a
+# built one has at most MAX_CELLS cells, densities that are whole numbers summing to at most the agents, max_density
+# the highest of them, and every empty cell's velocity +0; the drop leaves the empty field.
+fn fuzz_soorat(data, len) {
+    if (len < 20) { return 0; }
+    var gmin: f32[2];
+    var gmax: f32[2];
+    var a: f32 = load32(data) & 0xFFFFFFFF;
+    var b: f32 = load32(data + 4) & 0xFFFFFFFF;
+    var c: f32 = load32(data + 8) & 0xFFFFFFFF;
+    var d: f32 = load32(data + 12) & 0xFFFFFFFF;
+    var cell: f32 = load32(data + 16) & 0xFFFFFFFF;
+    _jnt_put(&gmin, 0, a);
+    _jnt_put(&gmin, 1, b);
+    _jnt_put(&gmax, 0, c);
+    _jnt_put(&gmax, 1, d);
+    var zero: f32 = f32_from(0.0);
+    if (_jnt_is_finite(cell) == 1 && cell > zero) {
+        var ex: f32 = c - a;
+        var ez: f32 = d - b;
+        var qx: f32 = ex / cell;
+        var qz: f32 = ez / cell;
+        if (_jnt_is_finite(qx) == 1 && _jnt_is_finite(qz) == 1 && qx >= zero && qz >= zero) {
+            var dx: f64 = f32_to(qx);
+            var dz: f64 = f32_to(qz);
+            var wx: f64 = dx + 1.0;
+            var wz: f64 = dz + 1.0;
+            var area: f64 = wx * wz;
+            if (area > 65536.0) { return 0; }
+        }
+    }
+    var n = (len - 20) / 16;
+    if (n > 32) { n = 32; }
+    var pos: f32[64];
+    var vel: f32[64];
+    var k = 0;
+    while (k < n) {
+        var px: f32 = load32(data + 20 + 16 * k) & 0xFFFFFFFF;
+        var pz: f32 = load32(data + 24 + 16 * k) & 0xFFFFFFFF;
+        var vx: f32 = load32(data + 28 + 16 * k) & 0xFFFFFFFF;
+        var vz: f32 = load32(data + 32 + 16 * k) & 0xFFFFFFFF;
+        _jnt_put(&pos, 2 * k, px);
+        _jnt_put(&pos, 2 * k + 1, pz);
+        _jnt_put(&vel, 2 * k, vx);
+        _jnt_put(&vel, 2 * k + 1, vz);
+        k = k + 1;
+    }
+    var f: JntSwarmField;
+    var t, e = jnt_swarm_field_from_agents(&f, &pos, n, &vel, n, &gmin, &gmax, cell);
+    var bad = 0;
+    if (is_err_result(t) == 1) {
+        _fz_bad = _fz_bad + 1;
+        return 0;
+    }
+    _fz_mod_read = _fz_mod_read + 1;
+    var cells = jnt_swarm_field_cells(&f);
+    if (cells == 0) {
+        if (f.density != 0 || f.velocity != 0) { bad = 1; }
+    } else {
+        if (cells > JNT_SOORAT_SWARM_FIELD_MAX_CELLS || f.density == 0 || f.velocity == 0) { bad = 1; }
+        var total = 0;
+        var hi: f32 = zero;
+        k = 0;
+        while (k < cells) {
+            var dk: f32 = jnt_swarm_field_density_at(&f, k);
+            var whole = _jnt_to_usize(dk);
+            var back: f32 = _jnt_of_int(whole);
+            if (back != dk) { bad = 1; }
+            total = total + whole;
+            if (dk > hi) { hi = dk; }
+            if (dk == zero && load64(f.velocity + 8 * k) != 0) { bad = 1; }
+            k = k + 1;
+        }
+        var md: f32 = f.max_density;
+        if (total > n || md != hi) { bad = 1; }
+    }
+    jnt_swarm_field_drop(&f);
+    if (f.density != 0 || jnt_swarm_field_cells(&f) != 0) { bad = 1; }
     _fz_bad = _fz_bad + bad;
     return 0;
 }

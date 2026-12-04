@@ -52,8 +52,28 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M5 part 2: migration (its strategies, seasons, phases and navigation, the urge on the correctly rounded `sin`, the energy cost on `powf`) | done 2026-12-03 |
 | M5 part 3: bridge (the eight conversions to and from raasta's, vanaspati's, badal's and garjan's values) | done 2026-12-03 |
 | M5 exit: the reference scenarios (the daily activity waveform, entrainment to a light cycle, the two-peak migration) | done 2026-12-03: **M5 complete** |
-| M6: soorat (AgentField, TerritoryMap, MigrationPath, SocialGraph, SwarmField, freelist-owned) | next |
+| M6 part 1: soorat's SwarmField (freelist-owned buffers, `from_agents` with its cap; P5 through the module) | done 2026-12-03 |
+| M6 part 2: soorat's four other structures (AgentField, TerritoryMap, MigrationPath, SocialGraph) and their elements | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M6 part 1, 2026-12-03** (port-parity.md §35; ADR 002 row 6, as built):
+- **`src/soorat.cyr`** (the f32 tier): `JntSwarmField` in the caller's storage with freelist buffers (`fl_calloc`,
+  sized by `sizeof(f32)`), `jnt_swarm_field_from_agents` (1.2.0's `axis_cells`, cap, checked product and out-of-grid
+  rules; Err(`JNT_ERR_OUT_OF_MEMORY`) on a failed allocation, never an abort), `jnt_swarm_field_drop`, `_cells`,
+  `_density_at`, `_velocity_at` (NaN past the field) and the derived equality `jnt_swarm_field_eq`.
+- **Rows:** `soorat` has 331 (class B), all at 0 ulp, the `MAX_CELLS` grids among them, each checking every empty
+  cell is +0. The corpus is 176,531 rows on four targets.
+- **Tests:** `tests/soorat.tcyr`, 51 assertions: the nine SwarmField tests and the doc example, the accessors, the
+  drop, the equality's NaN rule, a negative subnormal landing in cell 0, the cap from either axis, and a 10,000-cycle
+  soak that reuses the same blocks with no arena growth; its f64 twin passes.
+- **Fuzz** builds a field from the input's bits (about 1,400 non-empty of 50,000). **P5** gains the module's full
+  field, cap and soak (§4.3), gated on native ELF for the address space.
+- **Bookkeeping:** soorat has 4 of 47 items, the other 43 listed for parts 2 and 3; the ledger has 357 of 363 tests
+  ported, the 6 left listed for parts 2 and 3.
+- **Bench:** `soorat/swarm_field_1000_agents_64x64` 126 µs (Rust 7.07 µs; 143 µs as transcribed, before the
+  `max_density` fold moved to occupied cells only, the same bits).
+- **Gates:** `scripts/gates.sh` exits 0 in 653 s (the `MAX_CELLS` rows and P5's module checks on every target add
+  about two minutes); coverage 450 of 453 functions (99%).
 
 **The M5 exit, 2026-12-03** (port-parity.md §34): port plan §6.2's scenarios for M5's modules, as M3's and M4's.
 - **circadian** (716 rows): the daily activity waveform (Aschoff; Daan & Aschoff), a sample a minute (36, class C):
@@ -819,9 +839,8 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M6: `soorat` (`integration/soorat.rs`), the last module, in parts. Its five structures (AgentField with AgentViz,
-TerritoryMap with TerritoryRegion, MigrationPath, SocialGraph with its nodes and edges, SwarmField) own growable data,
-so they are freelist-owned and built into caller storage, with `jnt_<type>_drop` and fallible allocation (ADR 002 row
-6, D8). `SwarmField::from_agents` keeps 1.2.0's cell cap, the checked product and the out-of-grid rules. Rows over
-grids from 1 to `MAX_CELLS` cells, agents inside, on and past every edge, non-finite inputs, and every structure's
-JSON; P5's soak; DCE confirmed to drop soorat from a consumer that never calls it. 15 unit tests, 1 doc test, 1 bench.
+M6 part 2: soorat's four other structures and their elements: AgentField of AgentViz, TerritoryMap of TerritoryRegion
+(its owner a u64, ADR 002 row 8), MigrationPath (waypoints, timestamps and a label), SocialGraph of SocialNode and
+SocialEdge. Each owns freelist buffers in the caller's storage, its Vecs grown with reserved capacity and its Strings
+copied in, with `jnt_<type>_drop` and the derived equality; soorat.rs's four manual tests. Then part 3: the JSON and
+Debug of all nine types, the round-trip test, and DCE checked.

@@ -5553,6 +5553,171 @@ def bridge_rows():
     return m
 
 
+# ── soorat (M6 part 1): SwarmField ──
+#
+# integration::soorat's density and velocity field, built by SwarmField::from_agents: the grid's axes by axis_cells
+# (`ceil(extent / cell)`, at least one cell, None past MAX_CELLS or for a non-finite or inverted extent), the product
+# capped at MAX_CELLS, then each agent paired by index binned by `as usize` after its `>= 0` checks; a cell's density
+# counts its agents (`+= 1.0`), its velocity is the mean of theirs, and max_density folds `f32::max` from 0.
+
+
+def soorat_max_cells():
+    """SwarmField::MAX_CELLS, read from the spec's text."""
+    for it, vals, _ in scalar_items():
+        if it["path"].endswith("SwarmField::MAX_CELLS"):
+            return vals[32]
+    raise SystemExit("gen: SwarmField::MAX_CELLS not found")
+
+
+class SooratModel:
+    """integration::soorat at one precision tier."""
+
+    def __init__(self, tier):
+        self.t = tier
+        self.R = tier.rnd
+        self.w = tier.width
+        self.max_cells = soorat_max_cells()
+
+    def axis_cells(self, lo, hi, cell):
+        """Rust's axis_cells: the cell count along one axis, or None."""
+        R = self.R
+        extent = R(hi - lo)
+        if extent != extent or math.isinf(extent) or extent < 0.0:
+            return None
+        cells = rceil(R(extent / cell))
+        if cells > float(self.max_cells):
+            return None
+        return max(as_usize(cells), 1)
+
+    def from_agents(self, pos, vel, gmin, gmax, cell):
+        """(nx, nz, cell_size, max_density, [(index, density, vx, vz)] of the occupied cells in index order); every
+        other cell's density and velocity are +0."""
+        R = self.R
+        if cell != cell or math.isinf(cell) or not cell > 0.0:
+            return 0, 0, cell, 0.0, []
+        nx = self.axis_cells(gmin[0], gmax[0], cell)
+        nz = self.axis_cells(gmin[1], gmax[1], cell)
+        if nx is None or nz is None or nx * nz > self.max_cells:
+            return 0, 0, cell, 0.0, []
+        cells = {}
+        for p, v in zip(pos, vel):
+            fx = R(R(p[0] - gmin[0]) / cell)
+            fz = R(R(p[1] - gmin[1]) / cell)
+            if fx >= 0.0 and fz >= 0.0:
+                ix, iz = as_usize(fx), as_usize(fz)
+                if ix < nx and iz < nz:
+                    d, sx, sz = cells.get(iz * nx + ix, (0.0, 0.0, 0.0))
+                    cells[iz * nx + ix] = (R(d + 1.0), R(sx + v[0]), R(sz + v[1]))
+        maxd = 0.0
+        occupied = []
+        for idx in sorted(cells):
+            d, sx, sz = cells[idx]
+            maxd = rmax(maxd, d)
+            occupied.append((idx, d, R(sx / d), R(sz / d)))
+        return nx, nz, cell, maxd, occupied
+
+
+def soorat_rows():
+    """integration::soorat (M6 part 1), the f32 tier: SwarmField::from_agents (B) over cell sizes and bounds at their
+    edges (NaN, ±inf, ±0, negative, the smallest subnormal, the largest finite, inverted, zero-extent), the MAX_CELLS
+    cap and one past it on either axis and on the product, agents inside, on and past every edge and with non-finite
+    positions or velocities, more positions than velocities and fewer, many agents in a cell, the Rust tests' and doc
+    example's inputs, and draws. A row's inputs are the two counts, the bounds, the cell size, the positions and the
+    velocities; its outputs are the dimensions, the cell size, max_density, the occupied cells' count, a flag that every
+    other cell is +0 in density and velocity (the port checks it; always 1 here), then each occupied cell's index,
+    density and mean velocity."""
+    m = g.Module("soorat")
+    rng = Rng(0x736F6F72)  # "soor"
+    sm = SooratModel(T32)
+    tok, R = T32.tok, sm.R
+
+    def row(pos, vel, gmin, gmax, cell):
+        pos = [(R(a), R(b)) for a, b in pos]
+        vel = [(R(a), R(b)) for a, b in vel]
+        gmin, gmax, cell = (R(gmin[0]), R(gmin[1])), (R(gmax[0]), R(gmax[1])), R(cell)
+        nx, nz, cs, maxd, occ = sm.from_agents(pos, vel, gmin, gmax, cell)
+        ins = [g.i(len(pos)), g.i(len(vel))] + [tok(x) for x in (gmin[0], gmin[1], gmax[0], gmax[1], cell)]
+        ins += [tok(x) for p in pos for x in p] + [tok(x) for v in vel for x in v]
+        outs = [g.i(nx), g.i(nz), tok(cs), tok(maxd), g.i(len(occ)), g.i(1)]
+        outs += [t for idx, d, vx, vz in occ for t in (g.i(idx), tok(d), tok(vx), tok(vz))]
+        m.row("soorat::SwarmField::from_agents", "B", ins, outs)
+
+    # The Rust tests' and the doc example's inputs.
+    doc_pos, doc_vel = [(1.0, 1.0), (1.5, 0.5), (3.0, 3.0)], [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)]
+    row(doc_pos, doc_vel, (0.0, 0.0), (4.0, 4.0), 2.0)
+    row([(1.0, 1.0), (1.5, 1.5), (5.0, 5.0)], doc_vel, (0.0, 0.0), (10.0, 10.0), 2.0)
+    row([], [], (0.0, 0.0), (10.0, 10.0), 2.0)
+    row([], [], (0.0, 0.0), (10.0, 10.0), 0.0)
+    row([(-5.0, 1.0), (1.0, -0.5), (-100.0, -100.0), (11.0, 1.0)], [(1.0, 1.0)] * 4, (0.0, 0.0), (10.0, 10.0), 2.0)
+    row([(NAN, 1.0), (1.0, INF), (1.0, 1.0)], [(2.0, 0.0)] * 3, (0.0, 0.0), (4.0, 4.0), 2.0)
+    row([(0.5, 0.5), (1.5, 1.5), (3.0, 3.0)], [(2.0, 0.0), (0.0, 4.0), (-1.0, -1.0)], (0.0, 0.0), (4.0, 4.0), 2.0)
+    row([(1.0, 1.0)], [(0.0, 0.0)], (0.0, 0.0), (1e6, 1e6), 1e-3)
+    row([], [], (0.0, 0.0), (2048.0, 2048.0), 1.0)
+    row([], [], (0.0, 0.0), (F32_MAX, 1.0), 1.0)
+    for gmin, gmax, cell in (((0.0, 0.0), (10.0, 10.0), NAN), ((0.0, 0.0), (10.0, 10.0), INF),
+                             ((0.0, 0.0), (10.0, 10.0), -1.0), ((10.0, 0.0), (0.0, 10.0), 1.0),
+                             ((NAN, 0.0), (10.0, 10.0), 1.0), ((-INF, 0.0), (10.0, 10.0), 1.0)):
+        row([(1.0, 1.0)], [(0.0, 0.0)], gmin, gmax, cell)
+    row([(0.0, 0.0)], [(1.0, 0.0)], (0.0, 0.0), (0.0, 4.0), 2.0)
+    row([(1.0, 1.0)], [(0.5, -0.5)], (0.0, 0.0), (4.0, 4.0), 2.0)
+
+    # Cell sizes × bounds at their edges, the doc example's agents.
+    cells = [NAN, -INF, INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 2.0, 3.0, F32_MAX]
+    bounds = [((0.0, 0.0), (10.0, 10.0)), ((10.0, 0.0), (0.0, 10.0)), ((NAN, 0.0), (10.0, 10.0)),
+              ((-INF, 0.0), (10.0, 10.0)), ((0.0, 0.0), (0.0, 4.0)), ((0.0, 0.0), (INF, 1.0)),
+              ((-5.0, -5.0), (5.0, 5.0)), ((0.0, 0.0), (F32_MAX, 1.0)), ((-F32_MAX, 0.0), (F32_MAX, 1.0)),
+              ((0.0, -0.0), (-0.0, 0.0))]
+    for cell in cells:
+        for gmin, gmax in bounds:
+            row(doc_pos, doc_vel, gmin, gmax, cell)
+
+    # Agents at every edge of a 5 × 5 grid of 2 m cells: the minimum (and −0, and a negative subnormal, whose offset
+    # rounds to −0), each cell boundary, just inside the maximum, on it and past it, and non-finite.
+    below = T32.next_down(R(10.0))
+    edge = [(0.0, 0.0), (-0.0, -0.0), (-F32_SUB, 1.0), (1.0, -F32_SUB), (2.0, 2.0), (T32.next_down(R(2.0)), 2.0),
+            (below, below), (10.0, 5.0), (5.0, 10.0), (10.0, 10.0), (-1.0, 5.0), (5.0, -1.0), (NAN, 5.0),
+            (5.0, NAN), (INF, 5.0), (-INF, 5.0), (5.0, INF), (F32_MAX, 5.0), (-F32_MAX, 5.0), (4.0, 4.0)]
+    evel = [(1.0, -1.0), (2.0, 0.5), (NAN, 0.0), (0.0, INF), (-3.0, 3.0)]
+    row(edge, [evel[k % len(evel)] for k in range(len(edge))], (0.0, 0.0), (10.0, 10.0), 2.0)
+    for k, p in enumerate(edge):
+        row([p], [(1.5, -2.5)], (0.0, 0.0), (10.0, 10.0), 2.0)
+        row([p, (1.0, 1.0)], [(1.5, -2.5), (0.5, 0.5)], (-0.0, 0.0), (10.0, 10.0), 2.0)
+    # More positions than velocities, and fewer: the extra entries ignored.
+    row(doc_pos, doc_vel[:1], (0.0, 0.0), (4.0, 4.0), 2.0)
+    row(doc_pos[:1], doc_vel, (0.0, 0.0), (4.0, 4.0), 2.0)
+    # Many agents in one cell: the density counts each, the velocity is the mean of the sum in order.
+    many = [(R(0.25 + k / 1024.0), R(0.75 - k / 2048.0)) for k in range(400)]
+    mvel = [(R(math.sin(k)), R(k / 7.0 - 20.0)) for k in range(400)]
+    row(many, mvel, (0.0, 0.0), (1.0, 1.0), 1.0)
+    row(many, mvel, (0.0, 0.0), (2.0, 2.0), 0.5)
+
+    # The MAX_CELLS cap: 2048 × 2048 exactly (agents at the first and last cells and past the last), a 2049th row or
+    # column, one axis of exactly MAX_CELLS cells with the other one cell, one past it, and a product past the cap.
+    capped = [(0.0, 0.0), (2047.5, 2047.5), (2048.0, 0.0), (0.0, 2048.0), (1024.0, 1024.0)]
+    cvel = [(1.0, 2.0), (3.0, 4.0), (5.0, 6.0), (7.0, 8.0), (-1.0, -1.0)]
+    row(capped, cvel, (0.0, 0.0), (2048.0, 2048.0), 1.0)
+    row(capped, cvel, (0.0, 0.0), (2049.0, 2048.0), 1.0)
+    row(capped, cvel, (0.0, 0.0), (2048.0, 2049.0), 1.0)
+    row([(4194303.5, 0.0), (0.0, 0.0)], [(1.0, 1.0), (2.0, 2.0)], (0.0, 0.0), (4194304.0, 0.0), 1.0)
+    row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (4194305.0, 0.0), 1.0)
+    row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (0.0, 4194305.0), 1.0)
+    row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (4096.0, 4096.0), 1.0)
+    row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (2048.0, 2048.0), T32.next_down(R(1.0)))
+
+    # Draws: grids of up to 60 m a side in cells of 0.25 to 8 m, up to 30 agents within 10 m of the grid.
+    for _ in range(150):
+        mn = (rng.uniform(-50.0, 50.0), rng.uniform(-50.0, 50.0))
+        ext = (rng.uniform(0.0, 60.0) if rng.int(0, 9) else 0.0, rng.uniform(0.0, 60.0) if rng.int(0, 9) else 0.0)
+        mx = (mn[0] + ext[0], mn[1] + ext[1])
+        cell = rng.uniform(0.25, 8.0)
+        n = rng.int(0, 30)
+        pos = [(rng.uniform(mn[0] - 10.0, mx[0] + 10.0), rng.uniform(mn[1] - 10.0, mx[1] + 10.0)) for _ in range(n)]
+        nv = n if rng.int(0, 4) else rng.int(0, 30)
+        vel = [(rng.uniform(-3.0, 3.0), rng.uniform(-3.0, 3.0)) for _ in range(nv)]
+        row(pos, vel, mn, mx, cell)
+    return m
+
+
 # ── the M3 exit: reference scenarios ──
 #
 # Port plan §6.2's scenarios for M3's modules, scripted over the port's functions in a fixed order and pinned as rows
@@ -6297,7 +6462,8 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("gametheory", gametheory_rows), ("coevolution", coevolution_rows),
            ("mating", mating_rows), ("genetics", genetics_rows),
            ("lifecycle", lifecycle_rows), ("circadian", circadian_rows),
-           ("migration", migration_rows), ("bridge", bridge_rows), ("bhava", bhava_rows)]
+           ("migration", migration_rows), ("bridge", bridge_rows), ("soorat", soorat_rows),
+           ("bhava", bhava_rows)]
 
 
 def outputs():

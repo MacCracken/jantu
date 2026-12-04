@@ -234,6 +234,22 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   out-pointer (ADR 002 rows 4 and 5, as built). Its 3,488 rows pass at 0 ulp, the 834 class-C rows among them.
   `tests/bridge.tcyr` holds bridge.rs's 11 tests (45 assertions), and its f64 twin passes. The fuzz harness bounds
   every conversion on the input's bits.
+- **soorat, part 1** (M6 part 1, `src/soorat.cyr`; port-parity.md §35; ADR 002 row 6, as built): `SwarmField`, the
+  one allocating structure so far.
+  - **Ownership:** `JntSwarmField` lives in the caller's storage, and its density and velocity buffers are freelist
+    blocks that `jnt_swarm_field_drop` frees.
+  - **`jnt_swarm_field_from_agents`:** 1.2.0's `axis_cells` (`ceil(extent / cell)`, at least one cell), the
+    `MAX_CELLS` cap on each axis and on the product, and agents binned by Rust's saturating `as usize` after their
+    `>= 0` checks. A failed allocation is Err(`JNT_ERR_OUT_OF_MEMORY`), never an abort.
+  - **Reads and equality:** `jnt_swarm_field_cells`, `_density_at` and `_velocity_at` (NaN past the field), and the
+    derived equality `jnt_swarm_field_eq`.
+  - **Rows and tests:** 331 rows pass at 0 ulp, the `MAX_CELLS` grids and one past the cap among them.
+    `tests/soorat.tcyr` holds soorat.rs's nine SwarmField tests and `from_agents`'s doc example (51 assertions), and
+    its f64 twin passes.
+  - **Fuzz:** the harness builds a field from the input's bits.
+  - **P5:** the probe gains the module's full field, cap and 10,000-cycle soak.
+  - **Speed:** folding `max_density` at occupied cells alone keeps the bits and takes the bench from 143 to 126 µs
+    (Rust: 7.07 µs).
 - **Reference scenarios, the M5 exit** (port-parity.md §34), scripted over the port's functions as M3's and M4's
   exits were, with rows appended (the earlier rows unchanged) and properties asserted in both tiers:
   - the daily activity waveform (Aschoff 1966; Daan & Aschoff 1975), a sample a minute: diurnal clocks peak once at
@@ -293,7 +309,7 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,734; `landscape`, 2,241; `gametheory`,
   3,573; `coevolution`, 4,003; `mating`, 2,487; `genetics`, 3,532; `lifecycle`, 3,002; `circadian`, 5,586; `migration`,
-  2,979; `bridge`, 3,488; `bhava`, 2,454. The corpus is 176,200 rows, all ok on four targets.
+  2,979; `bridge`, 3,488; `soorat`, 331; `bhava`, 2,454. The corpus is 176,531 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

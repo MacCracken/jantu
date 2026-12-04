@@ -11689,3 +11689,217 @@ fn jnt_threat_to_alarm_intensity(threat_level: f32): i64 {  # f32
     var r: f32 = t * t;
     return r;
 }
+
+# --- soorat.cyr ---
+
+# soorat.cyr — visualization data for soorat, AGNOS's renderer (Rust 1.2.0's `integration::soorat`, its
+# `soorat-compat` feature), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/soorat.cyr.
+#
+# The one module that allocates (D8, ADR 002 row 6). A structure lives in the caller's storage and owns freelist
+# buffers (fl_calloc / fl_free), which its jnt_<type>_drop releases; an allocation that fails answers
+# Err(JNT_ERR_OUT_OF_MEMORY), never an abort. M6 part 1 brings SwarmField and from_agents, transcribed in soorat.rs's
+# operation order: axis_cells's `ceil(extent / cell)` with its one-cell floor and MAX_CELLS cap, the cap on the
+# product, each agent paired by index and binned by Rust's saturating `as usize` after its `>= 0` checks, a cell's
+# density counted `+= 1.0` and its velocity the mean of its agents', and max_density folded with `f32::max` from 0.
+# One reordering, of pure steps only: the fold visits the occupied cells alone, since an empty cell's +0 leaves a
+# maximum seeded with +0 as it is (a density is never NaN or negative), so every answer keeps its bits and an
+# empty 64 × 64 build falls from 39 to 24 us. A `Vec<[f32; 2]>` is a strided buffer of pairs, and an `[f32; 2]`
+# argument two consecutive values (ADR 002 row 4). No change from 1.2.0. The model is scripts/oracle/gen.py's, and
+# tests/golden/soorat.tsv pins it.
+
+# A swarm's density and velocity field on a grid, for heatmap and flow rendering. density holds dimensions_x ×
+# dimensions_z values row-major (`density[z · nx + x]`) and velocity as many pairs (vx, vz), both freelist buffers the
+# field owns (0 for an empty field); cell_size is the cell's side in metres and max_density the highest density, for
+# normalization. Rust: `SwarmField`, its `dimensions: [usize; 2]` two fields and its 8-byte fields first (Cyrius packs
+# with no padding).
+struct JntSwarmField {
+    density: i64;
+    velocity: i64;
+    dimensions_x: i64;
+    dimensions_z: i64;
+    cell_size: f32;
+    max_density: f32;
+}
+
+# The number of cells along one axis from lo to hi in cells of cell_size: ⌈(hi − lo)/cell_size⌉, at least 1 (a zero
+# extent gets one cell); -1 for a non-finite or negative extent or more than MAX_CELLS cells. Rust: `axis_cells`.
+#must_use
+fn _jnt_axis_cells(lo: f32, hi: f32, cell_size: f32): i64 {
+    var extent: f32 = hi - lo;
+    if (_jnt_is_finite(extent) == 0 || extent < f32_from(0.0)) { return 0 - 1; }
+    var q: f32 = extent / cell_size;
+    var cells: f32 = _jnt_ceil(q);
+    var cap: f32 = _jnt_of_int(JNT_SOORAT_SWARM_FIELD_MAX_CELLS);
+    if (cells > cap) { return 0 - 1; }
+    var n = _jnt_to_usize(cells);
+    if (n < 1) { n = 1; }
+    return n;
+}
+
+# Fills *out with the empty field (no cells, no buffers, dimensions 0 × 0) of the given cell size. Returns Ok(0).
+fn _jnt_swarm_field_empty(out: *JntSwarmField, cell_size: f32): Result {
+    out.density = 0;
+    out.velocity = 0;
+    out.dimensions_x = 0;
+    out.dimensions_z = 0;
+    out.cell_size = cell_size;
+    out.max_density = f32_from(0.0);
+    return Ok(0);
+}
+
+# Builds the field of n_positions positions and n_velocities velocities, each a pointer to that many pairs (x, z) of
+# consecutive values, paired by index (the longer list's extra entries ignored), on the grid from grid_min to grid_max
+# (each a pointer to two values, x then z) in square cells of cell_size. An agent outside the grid or with a
+# non-finite position is skipped; a cell's density counts its agents and its velocity is their mean. Ok(0) with *out
+# filled, its two buffers the field's own until jnt_swarm_field_drop; the empty field (no buffers) for a cell size
+# that is not finite and positive, non-finite or inverted bounds, or a grid over MAX_CELLS cells;
+# Err(JNT_ERR_OUT_OF_MEMORY), *out untouched and nothing kept, when a buffer can't be had. *out's earlier buffers, if
+# any, are not freed: drop a field before building into it again. Rust: `SwarmField::from_agents`.
+fn jnt_swarm_field_from_agents(out: *JntSwarmField, positions, n_positions, velocities, n_velocities, grid_min,
+    grid_max, cell_size: f32): Result {
+    var zero: f32 = f32_from(0.0);
+    var one: f32 = f32_from(1.0);
+    if (_jnt_is_finite(cell_size) == 0 || cell_size <= zero) { return _jnt_swarm_field_empty(out, cell_size); }
+    var min_x: f32 = _jnt_at(grid_min, 0);
+    var min_z: f32 = _jnt_at(grid_min, 1);
+    var max_x: f32 = _jnt_at(grid_max, 0);
+    var max_z: f32 = _jnt_at(grid_max, 1);
+    var nx = _jnt_axis_cells(min_x, max_x, cell_size);
+    var nz = _jnt_axis_cells(min_z, max_z, cell_size);
+    if (nx < 0 || nz < 0) { return _jnt_swarm_field_empty(out, cell_size); }
+    var count = nx * nz;
+    if (count > JNT_SOORAT_SWARM_FIELD_MAX_CELLS) { return _jnt_swarm_field_empty(out, cell_size); }
+    var density = fl_calloc(count * sizeof(f32));
+    if (density == 0) { return Err(JNT_ERR_OUT_OF_MEMORY); }
+    var vel = fl_calloc(2 * count * sizeof(f32));
+    if (vel == 0) {
+        fl_free(density);
+        return Err(JNT_ERR_OUT_OF_MEMORY);
+    }
+    var n = n_positions;
+    if (n_velocities < n) { n = n_velocities; }
+    var i = 0;
+    while (i < n) {
+        var px: f32 = _jnt_at(positions, 2 * i);
+        var pz: f32 = _jnt_at(positions, 2 * i + 1);
+        var dx: f32 = px - min_x;
+        var dz: f32 = pz - min_z;
+        var fx: f32 = dx / cell_size;
+        var fz: f32 = dz / cell_size;
+        if (fx >= zero && fz >= zero) {
+            var ix = _jnt_to_usize(fx);
+            var iz = _jnt_to_usize(fz);
+            if (ix < nx && iz < nz) {
+                var idx = iz * nx + ix;
+                var d: f32 = _jnt_at(density, idx);
+                var d1: f32 = d + one;
+                _jnt_put(density, idx, d1);
+                var vx: f32 = _jnt_at(velocities, 2 * i);
+                var vz: f32 = _jnt_at(velocities, 2 * i + 1);
+                var sx: f32 = _jnt_at(vel, 2 * idx);
+                var sz: f32 = _jnt_at(vel, 2 * idx + 1);
+                var nsx: f32 = sx + vx;
+                var nsz: f32 = sz + vz;
+                _jnt_put(vel, 2 * idx, nsx);
+                _jnt_put(vel, 2 * idx + 1, nsz);
+            }
+        }
+        i = i + 1;
+    }
+    var max_density: f32 = zero;
+    var k = 0;
+    while (k < count) {
+        var dk: f32 = _jnt_at(density, k);
+        if (dk > zero) {
+            var m: f32 = _jnt_max(max_density, dk);
+            max_density = m;
+            var tx: f32 = _jnt_at(vel, 2 * k);
+            var tz: f32 = _jnt_at(vel, 2 * k + 1);
+            var mx: f32 = tx / dk;
+            var mz: f32 = tz / dk;
+            _jnt_put(vel, 2 * k, mx);
+            _jnt_put(vel, 2 * k + 1, mz);
+        }
+        k = k + 1;
+    }
+    out.density = density;
+    out.velocity = vel;
+    out.dimensions_x = nx;
+    out.dimensions_z = nz;
+    out.cell_size = cell_size;
+    out.max_density = max_density;
+    return Ok(0);
+}
+
+# Releases the field's buffers and leaves it the empty field (its cell size kept). A field dropped twice, or an empty
+# one, frees nothing. Returns 0.
+fn jnt_swarm_field_drop(p: *JntSwarmField): i64 {
+    fl_free(p.density);
+    fl_free(p.velocity);
+    p.density = 0;
+    p.velocity = 0;
+    p.dimensions_x = 0;
+    p.dimensions_z = 0;
+    p.max_density = f32_from(0.0);
+    return 0;
+}
+
+# The number of cells, dimensions_x × dimensions_z (Rust's `density.len()`).
+#must_use
+fn jnt_swarm_field_cells(p: *JntSwarmField): i64 {
+    return p.dimensions_x * p.dimensions_z;
+}
+
+# The density of cell i (z · dimensions_x + x); NaN for an index outside the field. Returns the bits.
+#must_use
+fn jnt_swarm_field_density_at(p: *JntSwarmField, i): i64 {  # f32
+    if (i < 0 || i >= jnt_swarm_field_cells(p)) {
+        var zero: f32 = f32_from(0.0);
+        var nan: f32 = zero / zero;
+        return nan;
+    }
+    var d: f32 = _jnt_at(p.density, i);
+    return d;
+}
+
+# Component axis (0 for vx, 1 for vz) of cell i's mean velocity; NaN for an index or axis outside the field. Returns
+# the bits.
+#must_use
+fn jnt_swarm_field_velocity_at(p: *JntSwarmField, i, axis): i64 {  # f32
+    if (i < 0 || i >= jnt_swarm_field_cells(p) || axis < 0 || axis > 1) {
+        var zero: f32 = f32_from(0.0);
+        var nan: f32 = zero / zero;
+        return nan;
+    }
+    var v: f32 = _jnt_at(p.velocity, 2 * i + axis);
+    return v;
+}
+
+# 1 when the fields are equal as Rust's derived PartialEq compares them: the same dimensions, and every density,
+# velocity component, the cell size and max_density equal as floats (so a NaN anywhere makes them unequal, and −0
+# equals +0); else 0. Rust: `SwarmField: PartialEq`.
+#must_use
+fn jnt_swarm_field_eq(a: *JntSwarmField, b: *JntSwarmField): i64 {
+    if (a.dimensions_x != b.dimensions_x || a.dimensions_z != b.dimensions_z) { return 0; }
+    var n = jnt_swarm_field_cells(a);
+    var k = 0;
+    while (k < n) {
+        var da: f32 = _jnt_at(a.density, k);
+        var db: f32 = _jnt_at(b.density, k);
+        if (da != db) { return 0; }
+        k = k + 1;
+    }
+    k = 0;
+    while (k < 2 * n) {
+        var va: f32 = _jnt_at(a.velocity, k);
+        var vb: f32 = _jnt_at(b.velocity, k);
+        if (va != vb) { return 0; }
+        k = k + 1;
+    }
+    var ca: f32 = a.cell_size;
+    var cb: f32 = b.cell_size;
+    var ma: f32 = a.max_density;
+    var mb: f32 = b.max_density;
+    if (ca != cb || ma != mb) { return 0; }
+    return 1;
+}

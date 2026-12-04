@@ -93,6 +93,9 @@
 # - `bridge` rows (M5 part 3): src/bridge.cyr, the f32 tier: the eight conversions, target_to_direction on two arrays
 #   built here (its three components the outputs), the arrival radius's group size an `i:` token saturated into u32's
 #   range, temperature_to_activity_scale (class C, its `expf` at 0 ulp), and the footstep pair as two outputs;
+# - `soorat` rows (M6 part 1): src/soorat.cyr, the f32 tier: SwarmField::from_agents on positions and velocities built
+#   here, its dimensions, cell size, max_density and occupied cells, with every other cell checked +0 in density and
+#   velocity; each field dropped after its row;
 # - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
 #   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
 #   with bhava's value of it).
@@ -159,6 +162,7 @@ include "src/circadian.cyr"
 include "src/migration_shared.cyr"
 include "src/migration.cyr"
 include "src/bridge.cyr"
+include "src/soorat.cyr"
 include "tests/bhava_compat.cyr"
 include "tests/parity_core.cyr"
 include "tests/parity_const.cyr"
@@ -3148,6 +3152,85 @@ fn _par_bridge(fp, fl): i64 {
     return 0;
 }
 
+# ── soorat rows ─────────────────────────────────────────────────────────────────────
+
+# The agents of a soorat row: positions, then velocities, each up to 1,024 pairs (allocated on the first row).
+var _par_agents = 0;
+
+# One `soorat` row (src/soorat.cyr).
+fn _par_soorat(fp, fl): i64 {
+    if (_par_eq(fp, fl, "soorat::SwarmField::from_agents") == 1) {
+        if (_par_agents == 0) { _par_agents = alloc(16384); }
+        var np = _par_in(0);
+        var nv = _par_in(1);
+        if (np < 0 || nv < 0 || np > 1024 || nv > 1024 || _par_in_n != 7 + 2 * np + 2 * nv) { return 0 - 1; }
+        var gmin: f32[2];
+        var gmax: f32[2];
+        var a0: f32 = _par_in(2);
+        var a1: f32 = _par_in(3);
+        var b0: f32 = _par_in(4);
+        var b1: f32 = _par_in(5);
+        _jnt_put(&gmin, 0, a0);
+        _jnt_put(&gmin, 1, a1);
+        _jnt_put(&gmax, 0, b0);
+        _jnt_put(&gmax, 1, b1);
+        var cell: f32 = _par_in(6);
+        var pos = _par_agents;
+        var vel = _par_agents + 8192;
+        var k = 0;
+        while (k < 2 * np) {
+            var x: f32 = _par_in(7 + k);
+            _jnt_put(pos, k, x);
+            k = k + 1;
+        }
+        k = 0;
+        while (k < 2 * nv) {
+            var y: f32 = _par_in(7 + 2 * np + k);
+            _jnt_put(vel, k, y);
+            k = k + 1;
+        }
+        var sf: JntSwarmField;
+        var t, e = jnt_swarm_field_from_agents(&sf, pos, np, vel, nv, &gmin, &gmax, cell);
+        if (is_err_result(t) == 1) {
+            _par_got_err(e);
+            return 1;
+        }
+        var n = jnt_swarm_field_cells(&sf);
+        var occ = 0;
+        var rest = 1;
+        k = 0;
+        while (k < n) {
+            if (load32(sf.density + 4 * k) != 0) {
+                occ = occ + 1;
+            } elif (load64(sf.velocity + 8 * k) != 0) {
+                rest = 0;
+            }
+            k = k + 1;
+        }
+        _par_got_i(sf.dimensions_x);
+        _par_got_i(sf.dimensions_z);
+        var cs: f32 = sf.cell_size;
+        var md: f32 = sf.max_density;
+        _par_got_g(load32(&cs));
+        _par_got_g(load32(&md));
+        _par_got_i(occ);
+        _par_got_i(rest);
+        k = 0;
+        while (k < n) {
+            if (load32(sf.density + 4 * k) != 0) {
+                _par_got_i(k);
+                _par_got_g(load32(sf.density + 4 * k));
+                _par_got_g(load32(sf.velocity + 8 * k));
+                _par_got_g(load32(sf.velocity + 8 * k + 4));
+            }
+            k = k + 1;
+        }
+        jnt_swarm_field_drop(&sf);
+        return 1;
+    }
+    return 0;
+}
+
 # ── bhava rows ──────────────────────────────────────────────────────────────────────
 
 # Fills the instinct slice at base from the input pairs (`e:` InstinctType, `g:` priority) from input k, at most 16.
@@ -3438,6 +3521,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "circadian") == 1) { return _par_circadian(fp, fl); }
     if (_par_eq(mp, ml, "migration") == 1) { return _par_migration(fp, fl); }
     if (_par_eq(mp, ml, "bridge") == 1) { return _par_bridge(fp, fl); }
+    if (_par_eq(mp, ml, "soorat") == 1) { return _par_soorat(fp, fl); }
     if (_par_eq(mp, ml, "bhava") == 1) { return _par_bhava(fp, fl); }
     if (_par_eq(mp, ml, "math") == 1) {
         var r = _par_math32(fp, fl);
