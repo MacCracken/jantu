@@ -1,0 +1,188 @@
+# A predator-prey ecosystem: the arms race, seasonal migration and a stress cascade (rust-old/examples/ecosystem.rs,
+# as Cyrius).
+#
+#   cyrius build docs/examples/ecosystem.cyr build/examples/ecosystem && ./build/examples/ecosystem
+#
+# The output is docs/examples/ecosystem.expected, written by scripts/oracle/gen.py from the same calls on its model of
+# jantu (every operation rounded to f32, sinf, powf and expf correctly rounded by MPFR); scripts/examples.sh compares
+# the two byte for byte. The program uses the [lib] bundle, dist/jantu.cyr, as a consumer would; show.cyr formats its
+# values as Rust's core::fmt does.
+
+include "dist/jantu.cyr"
+include "docs/examples/show.cyr"
+
+# The program: ecosystem.rs's three sections, in its order.
+fn main(): i64 {
+    # --- Predator-prey arms race ---
+    println("=== Predator-Prey Arms Race ===");
+    println("");
+
+    var speed: JntTraitMatchup;
+    jnt_trait_matchup_new(&speed, JNT_ARMS_RACE_TRAIT_SPEED, f32_from(0.7), f32_from(0.6));
+    var camouflage: JntTraitMatchup;
+    jnt_trait_matchup_new(&camouflage, JNT_ARMS_RACE_TRAIT_DETECTION, f32_from(0.5), f32_from(0.8));
+
+    var predator: f32 = speed.predator_trait;
+    var prey: f32 = speed.prey_trait;
+    var advantage: f32 = jnt_trait_matchup_predator_advantage(&speed);
+    say("Speed matchup: predator ");
+    fixed(predator, 0, 1);
+    say(" vs prey ");
+    fixed(prey, 0, 1);
+    say(" → predator advantage ");
+    fixed(advantage, 0, 2);
+    println("");
+    predator = camouflage.predator_trait;
+    prey = camouflage.prey_trait;
+    advantage = jnt_trait_matchup_prey_advantage(&camouflage);
+    say("Camo matchup:  predator ");
+    fixed(predator, 0, 1);
+    say(" vs prey ");
+    fixed(prey, 0, 1);
+    say(" → prey advantage ");
+    fixed(advantage, 0, 2);
+    println("");
+
+    # Selection pressure on the prey to get faster
+    var pressure: f32 = jnt_trait_pressure(f32_from(0.6), f32_from(0.7), f32_from(0.8));
+    say("Selection pressure on prey speed: ");
+    fixed(pressure, 0, 3);
+    println("");
+
+    # Red Queen: both evolving at same rate = stasis
+    var balance: f32 = jnt_red_queen_balance(f32_from(0.05), f32_from(0.05));
+    say("Red Queen balance (equal rates): ");
+    fixed(balance, 0, 3);
+    println(" (near zero = stasis)");
+
+    # Encounter rate and functional response
+    var encounters: f32 = jnt_encounter_rate(f32_from(2.0), f32_from(50.0), f32_from(0.3));
+    var consumption: f32 = jnt_functional_response_type2(f32_from(50.0), f32_from(0.3), f32_from(0.2));
+    println("");
+    say("Encounters/tick: ");
+    fixed(encounters, 0, 1);
+    println("");
+    say("Consumption rate (Holling Type II): ");
+    fixed(consumption, 0, 2);
+    println(" prey/predator/tick");
+
+    # --- Seasonal migration ---
+    println("");
+    println("=== Seasonal Migration ===");
+    println("");
+
+    var days: i64[4];
+    days[0] = 80;
+    days[1] = 170;
+    days[2] = 260;
+    days[3] = 350;
+    var i = 0;
+    while (i < 4) {
+        var day = days[i];
+        var season = jnt_season_from_day(day);
+        var obligate: f32 = jnt_migratory_urge(day, f32_from(0.5), f32_from(0.5), JNT_MIGRATION_STRATEGY_OBLIGATE);
+        var facultative: f32 = jnt_migratory_urge(day, f32_from(0.3), f32_from(0.2),
+          JNT_MIGRATION_STRATEGY_FACULTATIVE);
+        say("Day ");
+        num(day, 3);
+        say(" (");
+        var sb = sbuf();
+        jnt_season_debug(sb, season);
+        emit(sb);
+        say("): obligate urge ");
+        fixed(obligate, 0, 2);
+        say(", facultative urge ");
+        fixed(facultative, 0, 2);
+        println("");
+        i = i + 1;
+    }
+
+    var fly_cost: f32 = jnt_migration_energy_cost(f32_from(0.5), 1, f32_from(0.0));
+    var walk_cost: f32 = jnt_migration_energy_cost(f32_from(40.0), 0, f32_from(0.0));
+    var headwind_cost: f32 = jnt_migration_energy_cost(f32_from(0.5), 1, f32_from(0.8));
+    println("");
+    println("Migration energy cost:");
+    say("  Songbird (0.5kg, flying, calm):    ");
+    fixed(fly_cost, 0, 3);
+    println("");
+    say("  Wildebeest (40kg, walking, calm):   ");
+    fixed(walk_cost, 0, 3);
+    println("");
+    say("  Songbird (0.5kg, flying, headwind): ");
+    fixed(headwind_cost, 0, 3);
+    println("");
+
+    # --- Chronic stress cascade ---
+    println("");
+    println("=== Stress Cascade ===");
+    println("");
+
+    var stress: JntStressState;
+    jnt_stress_state_new(&stress);
+    var acute: f32 = stress.acute;
+    var chronic: f32 = stress.chronic;
+    var resilience: f32 = stress.resilience;
+    say("Fresh: acute=");
+    fixed(acute, 0, 2);
+    say(", chronic=");
+    fixed(chronic, 0, 2);
+    say(", resilience=");
+    fixed(resilience, 0, 2);
+    println("");
+
+    # Repeated predator encounters
+    i = 1;
+    while (i <= 5) {
+        jnt_stress_state_apply_stressor(&stress, f32_from(0.6));
+        acute = stress.acute;
+        chronic = stress.chronic;
+        resilience = stress.resilience;
+        var fear_mod: f32 = jnt_stress_drive_modifier(chronic, 1);
+        var curiosity_mod: f32 = jnt_stress_drive_modifier(chronic, 0);
+        var immune: f32 = jnt_immune_function(chronic, resilience);
+        say("Stressor #");
+        num(i, 0);
+        say(": acute=");
+        fixed(acute, 0, 2);
+        say(", chronic=");
+        fixed(chronic, 0, 2);
+        say(", resilience=");
+        fixed(resilience, 0, 2);
+        say(" | fear x");
+        fixed(fear_mod, 0, 2);
+        say(", curiosity x");
+        fixed(curiosity_mod, 0, 2);
+        say(", immune=");
+        fixed(immune, 0, 2);
+        println("");
+        i = i + 1;
+    }
+
+    # Recovery in safe environment
+    println("");
+    println("Recovering in safe environment...");
+    var ticks: f32[3];
+    ticks[0] = f32_from(10.0);
+    ticks[1] = f32_from(50.0);
+    ticks[2] = f32_from(100.0);
+    i = 0;
+    while (i < 3) {
+        var tick: f32 = ticks[i];
+        var recovering: JntStressState = stress;
+        jnt_stress_state_recover(&recovering, tick, f32_from(0.9));
+        acute = recovering.acute;
+        chronic = recovering.chronic;
+        say("  After ");
+        fixed(tick, 0, 0);
+        say(" ticks: acute=");
+        fixed(acute, 0, 2);
+        say(", chronic=");
+        fixed(chronic, 0, 2);
+        println("");
+        i = i + 1;
+    }
+    return 0;
+}
+
+var rc = main();
+sys_exit_group(rc);

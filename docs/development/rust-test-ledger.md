@@ -5,7 +5,8 @@
 > (`# rust <file>: <test>`), at its module's milestone: its unit and integration tests by fn name, its doc tests as
 > `doc <item>`. Nothing is deferred: a test not ported yet is one whose milestone hasn't come, or one a later part
 > of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its
-> grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.
+> grid besides. Each example (`rust-old/examples/`) ports as `docs/examples/<name>.cyr`, its output gated against
+> `<name>.expected` by `scripts/examples.sh`.
 
 **363 Rust tests** (258 unit and integration, 105 doc): 363 ported; none left.
 
@@ -39,6 +40,15 @@
 | `src/territory.rs` | 5 | 2 | 7 | 0 | 0 | — |
 | `tests/integration.rs` | 6 | 0 | 6 | 0 | 0 | — |
 | **Total** | **258** | **105** | **363** | **0** | **0** | |
+
+## The examples
+
+| Rust example | Cyrius example | Expected output |
+|---|---|---|
+| `examples/basic.rs` | `docs/examples/basic.cyr` | `docs/examples/basic.expected` |
+| `examples/breeding.rs` | `docs/examples/breeding.cyr` | `docs/examples/breeding.expected` |
+| `examples/ecosystem.rs` | `docs/examples/ecosystem.cyr` | `docs/examples/ecosystem.expected` |
+| `examples/social_group.rs` | `docs/examples/social_group.cyr` | `docs/examples/social_group.expected` |
 
 ## Where each is ported
 

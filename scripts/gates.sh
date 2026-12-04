@@ -79,7 +79,9 @@ if [ -f scripts/dce_check.py ]; then
     # D5: soorat is in every bundle, and a consumer that never calls it carries none of it (M6 part 3).
     PAT='dce:' run python3 -I -B scripts/dce_check.py .
 fi
-skip "the examples docs/examples/*.cyr (M7)"
+# The examples (M7): 1.2.0's four as docs/examples/*.cyr on dist/jantu.cyr, warning-free, each one's output
+# byte-identical to its .expected (written by gen.py from the same calls on its model).
+PAT='examples:' run bash scripts/examples.sh
 
 # ── 3. The parity corpus on every target, one at a time: ELF, ELF --bounds, PE (wine), aarch64 (qemu) ─────────────
 for t in '' --bounds --win --aarch64; do

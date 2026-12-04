@@ -98,6 +98,7 @@ One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`.
 | `src/ucd.cyr` | 49 ranges | Unicode 17.0.0's Grapheme_Extend ranges outside Mn and Me, from `ucd/GraphemeExtend-17.0.0.txt` (`UPSTREAM(L8)`), which Rust's str Debug needs |
 | `src/constants.cyr` | 9 items | Every scalar const: a float one as a typed f32 global `JNT_<MODULE>_<SCOPE>_<NAME>` and an f64 global `JNT64_…`, an integer one as a shared `const JNT_…`, under its Rust doc comment |
 | `tests/parity_const.cyr` | — | The harness's `const` / `const64` dispatcher, one comparison per constant |
+| `docs/examples/<name>.expected` | 4 files, 125 lines | 1.2.0's four examples' output (M7 part 1): each example's calls on the models at the f32 tier, formatted as core::fmt formats them (`{:.p}` exact and half to even, `{}` the shortest digits). `EXAMPLE_SHA256` pins each `rust-old/examples/<name>.rs` the models were written from, and each literal passes D9. `scripts/examples.sh` compares each with its `docs/examples/<name>.cyr`'s output |
 
 **D9's literal check:** before writing, `gen.py` checks every float literal of the spec's library code (509, of 37
 distinct values): none rounds differently through binary64 (Cyrius's `f32_from(<literal>)`) than rustc's direct

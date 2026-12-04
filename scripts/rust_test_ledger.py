@@ -20,8 +20,9 @@ milestone has come (PORTED); a test of rust-old/tests/ when every module it call
 body: a `module::` path, or a name the file imports from a module (`use jantu::stress::{StressState, ..}`). A due test
 with no port is an error, unless LATER names the part of its milestone that ports it (a test that needs a later part's
 code, such as a serde round trip before the JSON module); a marker naming no Rust test is an error too. Tests not yet
-due are counted under their milestone. The 4 examples (`rust-old/examples/`) port at M7 as docs/examples/*.cyr, with
-their expected output, outside this ledger. Nothing here runs Rust (ADR 001).
+due are counted under their milestone. Each of the examples (`rust-old/examples/<name>.rs`) ports at M7 as
+docs/examples/<name>.cyr with its expected output, docs/examples/<name>.expected (scripts/examples.sh compares the
+two); one with either missing is an error. Nothing here runs Rust (ADR 001).
 """
 import re
 import sys
@@ -220,7 +221,8 @@ md = [
     "> (`# rust <file>: <test>`), at its module's milestone: its unit and integration tests by fn name, its doc tests as",
     "> `doc <item>`. Nothing is deferred: a test not ported yet is one whose milestone hasn't come, or one a later part",
     "> of its milestone ports (listed below). The golden corpus (`tests/golden/`) checks every ported function on its",
-    "> grid besides. The 4 examples (`rust-old/examples/`) port at M7 as `docs/examples/*.cyr`.",
+    "> grid besides. Each example (`rust-old/examples/`) ports as `docs/examples/<name>.cyr`, its output gated against",
+    "> `<name>.expected` by `scripts/examples.sh`.",
     "",
     f"**{total} Rust tests** ({n_unit} unit and integration, {n_doc} doc): {n_ported} ported"
     + (f", {n_part} at a later part of their milestone" if n_part else "") + "; "
@@ -238,6 +240,15 @@ if later_due:
     md += ["## Due at a later part of their milestone", "", "| Rust test | Ported at |", "|---|---|"]
     md += [f"| `{rel}` `{name}` | {part} |" for rel, name, part in sorted(later_due)]
     md.append("")
+examples = sorted(f.stem for f in (root / "rust-old/examples").glob("*.rs"))
+md += ["## The examples", "", "| Rust example | Cyrius example | Expected output |", "|---|---|---|"]
+for name in examples:
+    cyr, want = root / f"docs/examples/{name}.cyr", root / f"docs/examples/{name}.expected"
+    for f in (cyr, want):
+        if not f.exists():
+            errors.append(f"examples/{name}.rs has no {f.relative_to(root)}")
+    md.append(f"| `examples/{name}.rs` | `docs/examples/{name}.cyr` | `docs/examples/{name}.expected` |")
+md.append("")
 md += ["## Where each is ported", "", "| Rust test | Cyrius test |", "|---|---|"]
 for (rel, name), where in sorted(ported.items()):
     if (rel, name) in all_tests:
@@ -255,5 +266,5 @@ if check:
 else:
     out_path.write_text(text)
 print(f"rust-test ledger: {total} Rust tests ({n_unit} unit and integration, {n_doc} doc), {n_ported} ported, "
-      f"{n_part} at a later part, {sum(later.values())} later; {len(errors)} problem(s)")
+      f"{n_part} at a later part, {sum(later.values())} later; {len(examples)} examples; {len(errors)} problem(s)")
 sys.exit(1 if errors else 0)

@@ -1,0 +1,43 @@
+=== Alarm Call Propagation ===
+
+Alarm call: range=0.90, cost=0.810 (honest signal)
+  Distance 5m, noise 0.2: detection probability 1.00
+  Distance 25m, noise 0.2: detection probability 1.00
+  Distance 50m, noise 0.2: detection probability 0.97
+  Distance 80m, noise 0.2: detection probability 0.12
+
+Response to alarm from friend: 0.75
+Response to alarm from stranger: 0.37
+
+=== Emotional Contagion ===
+
+Alpha (rank 0.95) fear 0.9:
+  Nearby (5m):  influence 0.792
+  Middle (30m): influence 0.430
+  Far (70m):    influence 0.079
+
+Omega susceptibility: 0.95 (low rank = more susceptible)
+Beta susceptibility:  0.65 (high rank = less susceptible)
+
+Fear transfer to omega (already fearful): 1.000
+Fear transfer to beta (calm):             0.515
+
+Group emotional state: Fear (total pressure: 1.40)
+
+=== Memory & Recognition ===
+
+New food memory: strength=0.60, valence=0.70, appetitive=true
+After 2 reinforcements: strength=0.75, count=3
+
+Neophobia modifier (novel): 1.00
+Neophobia modifier (familiar): 0.48
+
+Spatial reliability (stable env):   0.74
+Spatial reliability (volatile env):  0.35
+
+Social recognition buildup:
+   1 encounters: recent=0.26, 50 ticks ago=0.16
+   3 encounters: recent=0.59, 50 ticks ago=0.36
+   5 encounters: recent=0.78, 50 ticks ago=0.47
+  10 encounters: recent=0.95, 50 ticks ago=0.58
+  20 encounters: recent=1.00, 50 ticks ago=0.61

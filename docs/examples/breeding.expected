@@ -1,0 +1,41 @@
+=== Mate Selection ===
+
+Strong male attractiveness: 0.83
+Weak male attractiveness:   0.25
+
+1 competitors: strong accepted=0.74, weak accepted=0.00
+
+3 competitors: strong accepted=0.73, weak accepted=0.00
+
+5 competitors: strong accepted=0.72, weak accepted=0.00
+
+10 competitors: strong accepted=0.70, weak accepted=0.00
+
+=== Courtship Display Costs ===
+
+Intensity 0.3: fit male cost=0.094, weak male cost=0.122
+Intensity 0.6: fit male cost=0.378, weak male cost=0.486
+Intensity 0.9: fit male cost=0.850, weak male cost=1.000
+
+=== Selection Pressure ===
+
+Sex ratio 1:1 → trait amplification x1.35
+Sex ratio 2:1 → trait amplification x1.55
+Sex ratio 5:1 → trait amplification x1.90
+Sex ratio 10:1 → trait amplification x2.20
+
+=== Breeding ===
+
+Bold parent:  agg=0.7 bold=0.9 soc=0.4 act=0.8 expl=0.8
+Timid parent: agg=0.2 bold=0.1 soc=0.9 act=0.3 expl=0.2
+
+Offspring:    agg=0.50 bold=0.47 soc=0.67 act=0.55 expl=0.46
+
+Midparent blending: 0.8 + 0.2 → offspring 0.5
+With +0.15 mutation: 0.8 + 0.2 → offspring 0.65
+
+=== Fitness in Different Environments ===
+
+Bold      — harsh env fitness: 0.736, social env fitness: 0.667
+Timid     — harsh env fitness: 0.542, social env fitness: 0.607
+Offspring — harsh env fitness: 0.641, social env fitness: 0.638

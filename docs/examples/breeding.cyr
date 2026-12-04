@@ -1,0 +1,254 @@
+# Mate selection, courtship costs, and breeding two creatures with their offspring's fitness (rust-old/examples/
+# breeding.rs, as Cyrius).
+#
+#   cyrius build docs/examples/breeding.cyr build/examples/breeding && ./build/examples/breeding
+#
+# The output is docs/examples/breeding.expected, written by scripts/oracle/gen.py from the same calls on its model of
+# jantu (every operation rounded to f32, log1pf correctly rounded by MPFR); scripts/examples.sh compares the two byte
+# for byte. The program uses the [lib] bundle, dist/jantu.cyr, as a consumer would; show.cyr formats its values as
+# Rust's core::fmt does.
+
+include "dist/jantu.cyr"
+include "docs/examples/show.cyr"
+
+# Fills *out with a candidate's fitness traits: Rust's `FitnessTraits { … }` literal. Returns 0.
+fn traits(out: *JntFitnessTraits, condition: f32, display: f32, territory: f32, genetic: f32, vigor: f32): i64 {
+    out.condition = condition;
+    out.display_quality = display;
+    out.territory_quality = territory;
+    out.genetic_quality = genetic;
+    out.vigor = vigor;
+    return 0;
+}
+
+# Prints the five genotypes of g at p decimals: `agg=… bold=… soc=… act=… expl=…`. Returns 0.
+fn genotypes(g: *JntBehavioralGenome, p): i64 {
+    var t: JntHeritableTrait = g.aggression;
+    var x: f32 = t.genotype;
+    say("agg=");
+    fixed(x, 0, p);
+    t = g.boldness;
+    x = t.genotype;
+    say(" bold=");
+    fixed(x, 0, p);
+    t = g.sociability;
+    x = t.genotype;
+    say(" soc=");
+    fixed(x, 0, p);
+    t = g.activity;
+    x = t.genotype;
+    say(" act=");
+    fixed(x, 0, p);
+    t = g.exploration;
+    x = t.genotype;
+    say(" expl=");
+    fixed(x, 0, p);
+    return 0;
+}
+
+# The program: breeding.rs's sections, in its order.
+fn main(): i64 {
+    # --- Mate selection ---
+    println("=== Mate Selection ===");
+    println("");
+    var strong_male: JntFitnessTraits;
+    traits(&strong_male, f32_from(0.9), f32_from(0.85), f32_from(0.8), f32_from(0.7), f32_from(0.8));
+    var weak_male: JntFitnessTraits;
+    traits(&weak_male, f32_from(0.3), f32_from(0.2), f32_from(0.1), f32_from(0.4), f32_from(0.3));
+    var strong_attr: f32 = jnt_fitness_traits_attractiveness(&strong_male);
+    var weak_attr: f32 = jnt_fitness_traits_attractiveness(&weak_male);
+    say("Strong male attractiveness: ");
+    fixed(strong_attr, 0, 2);
+    println("");
+    say("Weak male attractiveness:   ");
+    fixed(weak_attr, 0, 2);
+    println("");
+
+    # Female choosiness increases with competition
+    var threshold: f32 = f32_from(0.3);
+    var competitors: i64[4];
+    competitors[0] = 1;
+    competitors[1] = 3;
+    competitors[2] = 5;
+    competitors[3] = 10;
+    var i = 0;
+    while (i < 4) {
+        var n = competitors[i];
+        var accept_strong: f32 = jnt_mate_acceptance(&strong_male, threshold, n);
+        var accept_weak: f32 = jnt_mate_acceptance(&weak_male, threshold, n);
+        println("");
+        num(n, 0);
+        say(" competitors: strong accepted=");
+        fixed(accept_strong, 0, 2);
+        say(", weak accepted=");
+        fixed(accept_weak, 0, 2);
+        println("");
+        i = i + 1;
+    }
+
+    # Display cost: handicap principle
+    println("");
+    println("=== Courtship Display Costs ===");
+    println("");
+    var intensities: f32[3];
+    intensities[0] = f32_from(0.3);
+    intensities[1] = f32_from(0.6);
+    intensities[2] = f32_from(0.9);
+    i = 0;
+    while (i < 3) {
+        var intensity: f32 = intensities[i];
+        var cost_fit: f32 = jnt_display_cost(intensity, f32_from(0.9));
+        var cost_weak: f32 = jnt_display_cost(intensity, f32_from(0.3));
+        say("Intensity ");
+        fixed(intensity, 0, 1);
+        say(": fit male cost=");
+        fixed(cost_fit, 0, 3);
+        say(", weak male cost=");
+        fixed(cost_weak, 0, 3);
+        println("");
+        i = i + 1;
+    }
+
+    # Sexual selection pressure from sex ratio
+    println("");
+    println("=== Selection Pressure ===");
+    println("");
+    var ratios: f32[4];
+    ratios[0] = f32_from(1.0);
+    ratios[1] = f32_from(2.0);
+    ratios[2] = f32_from(5.0);
+    ratios[3] = f32_from(10.0);
+    i = 0;
+    while (i < 4) {
+        var ratio: f32 = ratios[i];
+        var pressure: f32 = jnt_selection_pressure(ratio);
+        say("Sex ratio ");
+        fixed(ratio, 0, 0);
+        say(":1 → trait amplification x");
+        fixed(pressure, 0, 2);
+        println("");
+        i = i + 1;
+    }
+
+    # --- Genetic inheritance ---
+    println("");
+    println("=== Breeding ===");
+    println("");
+
+    # Create two parent genomes with distinct personalities
+    var t: JntHeritableTrait;
+    var bold_parent: JntBehavioralGenome;
+    jnt_heritable_trait_new(&t, f32_from(0.7), f32_from(0.4));
+    bold_parent.aggression = t;
+    jnt_heritable_trait_new(&t, f32_from(0.9), f32_from(0.35));
+    bold_parent.boldness = t;
+    jnt_heritable_trait_new(&t, f32_from(0.4), f32_from(0.3));
+    bold_parent.sociability = t;
+    jnt_heritable_trait_new(&t, f32_from(0.8), f32_from(0.45));
+    bold_parent.activity = t;
+    jnt_heritable_trait_new(&t, f32_from(0.8), f32_from(0.3));
+    bold_parent.exploration = t;
+
+    var timid_parent: JntBehavioralGenome;
+    jnt_heritable_trait_new(&t, f32_from(0.2), f32_from(0.4));
+    timid_parent.aggression = t;
+    jnt_heritable_trait_new(&t, f32_from(0.1), f32_from(0.35));
+    timid_parent.boldness = t;
+    jnt_heritable_trait_new(&t, f32_from(0.9), f32_from(0.3));
+    timid_parent.sociability = t;
+    jnt_heritable_trait_new(&t, f32_from(0.3), f32_from(0.45));
+    timid_parent.activity = t;
+    jnt_heritable_trait_new(&t, f32_from(0.2), f32_from(0.3));
+    timid_parent.exploration = t;
+
+    say("Bold parent:  ");
+    genotypes(&bold_parent, 1);
+    println("");
+    say("Timid parent: ");
+    genotypes(&timid_parent, 1);
+    println("");
+
+    # Produce offspring with small mutations
+    var mutations: f32[5];
+    mutations[0] = f32_from(0.05);
+    mutations[1] = f32_from(-0.03);
+    mutations[2] = f32_from(0.02);
+    mutations[3] = f32_from(0.0);
+    mutations[4] = f32_from(-0.04);
+    var offspring: JntBehavioralGenome;
+    jnt_crossover(&offspring, &bold_parent, &timid_parent, &mutations);
+    println("");
+    say("Offspring:    ");
+    genotypes(&offspring, 2);
+    println("");
+
+    # Simple trait inheritance demo
+    var trait_val: f32 = jnt_inherit_trait(f32_from(0.8), f32_from(0.2), f32_from(0.0));
+    println("");
+    say("Midparent blending: 0.8 + 0.2 → offspring ");
+    fixed(trait_val, 0, 1);
+    println("");
+    var mutated: f32 = jnt_inherit_trait(f32_from(0.8), f32_from(0.2), f32_from(0.15));
+    say("With +0.15 mutation: 0.8 + 0.2 → offspring ");
+    fixed(mutated, 0, 2);
+    println("");
+
+    # --- Fitness evaluation ---
+    println("");
+    println("=== Fitness in Different Environments ===");
+    println("");
+
+    # Harsh environment: rewards aggression and activity
+    var harsh_weights: f32[5];
+    harsh_weights[0] = f32_from(0.4);
+    harsh_weights[1] = f32_from(0.3);
+    harsh_weights[2] = f32_from(0.1);
+    harsh_weights[3] = f32_from(0.3);
+    harsh_weights[4] = f32_from(0.2);
+    var harsh_env: f32[5];
+    harsh_env[0] = f32_from(0.8);
+    harsh_env[1] = f32_from(0.7);
+    harsh_env[2] = f32_from(0.3);
+    harsh_env[3] = f32_from(0.9);
+    harsh_env[4] = f32_from(0.6);
+
+    # Social environment: rewards sociability and low aggression
+    var social_weights: f32[5];
+    social_weights[0] = f32_from(0.1);
+    social_weights[1] = f32_from(0.1);
+    social_weights[2] = f32_from(0.5);
+    social_weights[3] = f32_from(0.2);
+    social_weights[4] = f32_from(0.3);
+    var social_env: f32[5];
+    social_env[0] = f32_from(0.2);
+    social_env[1] = f32_from(0.3);
+    social_env[2] = f32_from(0.9);
+    social_env[3] = f32_from(0.4);
+    social_env[4] = f32_from(0.7);
+
+    var names: i64[3];
+    names[0] = "Bold";
+    names[1] = "Timid";
+    names[2] = "Offspring";
+    var genomes: i64[3];
+    genomes[0] = &bold_parent;
+    genomes[1] = &timid_parent;
+    genomes[2] = &offspring;
+    i = 0;
+    while (i < 3) {
+        var g = genomes[i];
+        var harsh_fit: f32 = jnt_genome_fitness(g, &harsh_weights, &harsh_env);
+        var social_fit: f32 = jnt_genome_fitness(g, &social_weights, &social_env);
+        pad(names[i], 9);
+        say(" — harsh env fitness: ");
+        fixed(harsh_fit, 0, 3);
+        say(", social env fitness: ");
+        fixed(social_fit, 0, 3);
+        println("");
+        i = i + 1;
+    }
+    return 0;
+}
+
+var rc = main();
+sys_exit_group(rc);

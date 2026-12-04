@@ -55,8 +55,24 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M6 part 1: soorat's SwarmField (freelist-owned buffers, `from_agents` with its cap; P5 through the module) | done 2026-12-03 |
 | M6 part 2: soorat's four other structures (AgentField, TerritoryMap, MigrationPath, SocialGraph) and their elements | done 2026-12-03 |
 | M6 part 3: soorat's JSON and Debug (all nine types), the round-trip test, DCE checked | done 2026-12-03: **M6 complete** |
-| M7: release 2.0.0 (the f32 tier): the examples, the migration guide, the docs rewritten for Cyrius, the benchmark record, `VERSION` 2.0.0 | next |
+| M7 part 1: 1.2.0's four examples as `docs/examples/*.cyr`, their output gated against gen.py's `.expected` | done 2026-12-03 |
+| M7 part 2: the docs for Cyrius: the migration guide, README, getting-started guide, architecture overview; this file's Source and Tests | next |
+| M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | — |
+| M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | — |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M7 part 1, 2026-12-03** (port-parity.md §38):
+- **Examples:** `docs/examples/basic.cyr`, `breeding.cyr`, `ecosystem.cyr` and `social_group.cyr` on `dist/jantu.cyr`,
+  the same calls and text as 1.2.0's. `docs/examples/show.cyr` writes core::fmt's text.
+- **Reference:** gen.py writes `docs/examples/<name>.expected` (125 lines) from its models; `EXAMPLE_SHA256` pins the
+  Rust text they model. `scripts/examples.sh` (gates, CI) builds each warning-free and compares: 4 of 4 identical on
+  the first run.
+- **L13:** the stdlib's `fmt_float_buf` rounds every exact k + 0.5 down at 0 decimals (1.5 → `1.0`), and the examples
+  print six values at `{:.0}`. `show.cyr`'s `fixed` stands in; a check of it agreed with Python's exact format on
+  3,240 values. jantu's addendum to sharira's open cyrius issue is drafted.
+- **Ledger:** `rust_test_ledger.py` lists the 4 examples with their ports and output (363 of 363 tests, 4 of 4
+  examples).
+- **Gates:** `scripts/gates.sh` exits 0 in 1,222 s, the examples among its steps (the machine was loaded: load average 13 to 14; the PE corpus took 233 s and the probes 250 s); the corpus is 177,169 rows on four targets; coverage 596 of 599 functions (99%).
 
 **M6 part 3, 2026-12-03** (port-parity.md §37; ADR 002 row 6, as built): **M6 complete; every Rust test ported.**
 - **JSON and Debug** of all nine soorat types: `jnt_<type>_to_json`, `_from_json`, `_debug`, byte-identical to
@@ -874,7 +890,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M7: release 2.0.0, the f32 tier (port plan §7's M7 row). 1.2.0's four examples as `docs/examples/*.cyr` with their
-`.expected` output; `docs/guides/migration-2.0.md` (the bits-in-an-`i64` returns, D4's names, ADR 002's divergences);
-the README, usage guide and architecture overview rewritten for Cyrius; the benchmark record checked at 56 twins; the
-class F (1) report in ADR 005; `VERSION` 2.0.0. In parts.
+M7 part 2: the docs for Cyrius. `docs/guides/migration-2.0.md` (the bits-in-an-`i64` returns, D4's names, ADR 002's
+divergences); the README, getting-started guide and architecture overview rewritten for Cyrius; this file's Source,
+Tests and Dependencies sections, last refreshed at M2, brought to the port as it stands. Then part 3 (class F (1):
+`libm_model.py` and its report in ADR 005) and part 4 (the benchmark record checked at 56 twins, `VERSION` 2.0.0).

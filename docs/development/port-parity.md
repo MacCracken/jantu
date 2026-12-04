@@ -2117,3 +2117,38 @@ about 10 µs an agent; most of it is the tree's parse and the floats' reads.
 **M6 is complete.** soorat has all 47 of its public items, and the surface diff is at zero across the crate. All 15
 of its tests and its doc example are ported, so the test ledger stands at 363 of 363, every Rust test. 1 of 1 bench
 is twinned. Its rows number 969: 331 from_agents, 384 equality, 254 codec. The corpus is 177,169 rows.
+
+## 38. The examples (M7 part 1, 2026-12-03)
+
+1.2.0's four examples port as `docs/examples/<name>.cyr`: `basic`, `breeding`, `ecosystem` and `social_group`, each
+built on the `[lib]` bundle (`dist/jantu.cyr`) as a consumer builds. Each makes the same calls in the same order and
+prints the same text.
+
+**The reference.** `gen.py` writes each example's output, `docs/examples/<name>.expected` (125 lines in all), from the
+same calls on its models at the f32 tier: every operation rounded to binary32, the transcendentals correctly rounded
+by MPFR. It formats them as core::fmt does:
+- `{:.p}`: the binary32's exact value, rounded half to even at p decimals (Python's `f` format of the same value);
+- `{}`: the shortest round-trip digits (`rustsrc.display_float`);
+- `{:?}` of a unit enum: the variant's name;
+- `{:w}`: right-aligned for a number, left-aligned for a str.
+
+Two guards protect it. `EXAMPLE_SHA256` pins the text of each `rust-old/examples/<name>.rs` the models were written
+from, and every literal passes D9: none double-rounds through binary64. `gen.py --check` keeps the files current.
+
+**The comparison.** `scripts/examples.sh`, in the gates and CI, builds each example with no warning line of its own,
+runs it, and compares its output with the `.expected` byte for byte. All four were identical on the first run.
+
+**The formatter.** `docs/examples/show.cyr` writes the text. Its `fixed` is `{:w.p}` of an f32: x = m · 2^e exactly,
+so x · 10^p is the quotient of m · 10^p by 2^−e, rounded half to even on the remainder. No bignum is needed for
+|x| · 10^p below 2^62. A one-off check against Python's exact `f` format agreed on 3,240 values, with 0 differences:
+exact ties k/2^n (n ≤ 11), f32s drawn at exponents −40 to 30, and edges, at 0 to 6 decimals.
+
+**The stdlib's `fmt_float_buf`** is not Rust's `{:.N}` (L13; sharira's open issue). The examples print 85 values with
+a precision: 6 at `{:.0}`, 19 at `{:.1}`, 45 at `{:.2}` and 15 at `{:.3}`. At 0 decimals the stdlib writes a point
+and rounds every exact k + 0.5 down to k: 1.5 prints `1.0`, where Rust prints `2`. That is 500 of the 1,000 values
+k + 0.5 for k in [0, 1000). At 1 or more decimals its ties come out right (0.125 → `0.12`, 0.25 → `0.2`).
+`docs/development/issues/` drafts jantu's addendum with these numbers. jantu's library code never formats with a
+precision; only the examples do.
+
+**Bookkeeping.** `rust_test_ledger.py` lists each example with its port and expected output, and fails if either is
+missing: 4 of 4.

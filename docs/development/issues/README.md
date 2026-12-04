@@ -48,6 +48,12 @@ New issues:
 |---|---|---|---|
 | [derived Debug and shortest digits](2026-11-13-derive-debug-and-shortest-float-digits.addendum.md) | cyrius `docs/development/issues/2026-11-13-derive-debug-and-shortest-float-digits.md` | 53 derives in two tiers; the f64 Debug form the vendored printer lacked; 25,342 rows, and the models against rustc's recorded text | L12 |
 
+## Drafted at M7 part 1 (2026-12-03), not yet filed
+
+| Draft | Target | What it adds | Ledger |
+|---|---|---|---|
+| [fixed-precision printer](2026-12-03-fmt-float-buf-is-not-rusts-fixed-precision.addendum.md) | cyrius `docs/development/issues/2026-12-03-fmt-float-buf-is-not-rusts-fixed-precision.md` (sharira's, open) | a wrong value at 0 decimals (every exact k + 0.5 rounds down: 1.5 → `1.0`, 500 of 1,000 k + 0.5 values), against the issue's "no value is wrong"; the examples' 85 precision placeholders; the f32 stand-in checked on 3,240 values | L13 |
+
 ## Checked and not drafted
 
 - **An array of structs cannot be subscripted** (`a[i].f`, P4). This is by design: the compiler's error names the

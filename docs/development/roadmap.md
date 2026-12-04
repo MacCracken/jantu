@@ -15,7 +15,7 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 | M4 | ecology and life history: foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle; the M4 reference scenarios, bhava's landscape and genome shapes (done 2026-12-03) | — |
 | M5 | rhythms, movement and bridges: circadian, migration, bridge; the M5 reference scenarios and bhava's alertness shape (done 2026-12-03) | — |
 | M6 | visualization: soorat, its nine types freelist-owned with their JSON and Debug, DCE checked (done 2026-12-03) | — |
-| M7 | the f32 tier: the same types as 1.2.0, correctly rounded at binary32 | **2.0.0** |
+| M7 | the f32 tier: the same types as 1.2.0, correctly rounded at binary32 (part 1, the four examples, done 2026-12-03) | **2.0.0** |
 | M8 | the f64 tier (`jnt64_*`), generated from the f32 source | **2.1.0** |
 
 ## Completed

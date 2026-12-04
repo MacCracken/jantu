@@ -1,0 +1,123 @@
+# show.cyr — the text the four examples print, written as Rust's core::fmt writes it: `{:w.p}` of an f32 (`fixed`),
+# `{}` of an f32 (`shown`), `{:w}` of an integer (`num`) and of a str (`pad`), and `{:?}` of a unit enum through
+# jantu's Debug writers (`sbuf` and `emit`). Each example includes it after dist/jantu.cyr; it is not a program.
+#
+# The stdlib's fmt_float_buf is not core::fmt's `{:.N}`: at 0 decimals it writes a point (`2.0`, Rust `2`) and rounds
+# every exact k + 0.5 down to k (1.5 prints `1.0`, Rust `2`), and the examples print six values at `{:.0}`. `fixed`
+# computes the decimal exactly from the f32's significand and exponent instead.
+# UPSTREAM(L13): cyrius:docs/development/issues/2026-12-03-fmt-float-buf-is-not-rusts-fixed-precision.md (sharira's)
+
+var _ex_hdr[24];
+var _ex_buf[64];
+
+# An empty builder over a 64-byte buffer, for one Debug writer's text at a time (jnt_sb_on).
+fn sbuf(): i64 {
+    return jnt_sb_on(&_ex_hdr, &_ex_buf, 64);
+}
+
+# Prints the text builder sb holds. Returns 0.
+fn emit(sb): i64 {
+    print(load64(sb), load64(sb + 8));
+    return 0;
+}
+
+# Prints the C string s. Returns 0.
+fn say(s): i64 {
+    print(s, strlen(s));
+    return 0;
+}
+
+# Prints n spaces (none for n ≤ 0). Returns 0.
+fn spaces(n): i64 {
+    var k = 0;
+    while (k < n) {
+        print(" ", 1);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# |x| · 10^p rounded half to even, for a finite f32 x with |x| · 10^p below 2^62 and p ≤ 9. x is m · 2^e exactly, so
+# x · 10^p is the quotient of m · 10^p by 2^-e, rounded on its remainder against half the divisor.
+fn _ex_scaled(x: f32, p): i64 {
+    var b = _jnt_f32_bits(x) & 2147483647;
+    var m = b & 8388607;
+    var be = b >> 23;
+    var e = 0 - 149;
+    if (be != 0) {
+        m = m | 8388608;
+        e = be - 150;
+    }
+    var k = 0;
+    while (k < p) {
+        m = m * 10;
+        k = k + 1;
+    }
+    if (e >= 0) { return m << e; }
+    var s = 0 - e;
+    # m · 10^p < 2^54, under half of 2^s: the value rounds to 0.
+    if (s > 55) { return 0; }
+    var q = m >> s;
+    var r = m - (q << s);
+    var half = 1 << (s - 1);
+    if (r > half || (r == half && (q & 1) == 1)) { q = q + 1; }
+    return q;
+}
+
+# Prints a finite f32 x as Rust's `{:w.p}`: rounded half to even at p decimals, a `-` for a negative x (−0 included),
+# right-aligned in w columns. Returns 0.
+fn fixed(x: f32, w, p): i64 {
+    var buf[48];
+    var at = 48;
+    var n = _ex_scaled(x, p);
+    var k = 0;
+    while (k < p) {
+        at = at - 1;
+        store8(&buf + at, 48 + n % 10);
+        n = n / 10;
+        k = k + 1;
+    }
+    if (p > 0) {
+        at = at - 1;
+        store8(&buf + at, 46);
+    }
+    at = at - 1;
+    store8(&buf + at, 48 + n % 10);
+    n = n / 10;
+    while (n > 0) {
+        at = at - 1;
+        store8(&buf + at, 48 + n % 10);
+        n = n / 10;
+    }
+    if (((_jnt_f32_bits(x) >> 31) & 1) == 1) {
+        at = at - 1;
+        store8(&buf + at, 45);
+    }
+    spaces(w - (48 - at));
+    print(&buf + at, 48 - at);
+    return 0;
+}
+
+# Prints x as Rust's `{}` of an f32: its shortest round-trip digits, positional. Returns 0.
+fn shown(x: f32): i64 {
+    var sb = sbuf();
+    _jnt_fmt_f32_display(sb, x);
+    return emit(sb);
+}
+
+# Prints the integer n as Rust's `{:w}`: right-aligned in w columns. Returns 0.
+fn num(n, w): i64 {
+    var buf[24];
+    var len = fmt_int_buf(n, &buf);
+    spaces(w - len);
+    print(&buf, len);
+    return 0;
+}
+
+# Prints the C string s as Rust's `{:w}` of a str: left-aligned in w columns. Returns 0.
+fn pad(s, w): i64 {
+    var len = strlen(s);
+    print(s, len);
+    spaces(w - len);
+    return 0;
+}

@@ -1,0 +1,103 @@
+# A wolf's instincts, threat response, pack hunting, hierarchy and body-size scaling (rust-old/examples/basic.rs, as
+# Cyrius).
+#
+#   cyrius build docs/examples/basic.cyr build/examples/basic && ./build/examples/basic
+#
+# The output is docs/examples/basic.expected, written by scripts/oracle/gen.py from the same calls on its model of
+# jantu (every operation rounded to f32, expf and powf correctly rounded by MPFR); scripts/examples.sh compares the
+# two byte for byte. The program uses the [lib] bundle, dist/jantu.cyr, as a consumer would; show.cyr formats its
+# values as Rust's core::fmt does.
+
+include "dist/jantu.cyr"
+include "docs/examples/show.cyr"
+
+# Fills *out with an instinct of the given type at the given drive and updates its priority: Rust's
+# `Instinct::new(kind)`, `drive = DriveLevel::new(drive)` and `update_priority()`. Returns 0.
+fn instinct(out: *JntInstinct, kind, drive: f32): i64 {
+    jnt_instinct_new(out, kind);
+    var d: JntDriveLevel;
+    jnt_drive_level_new(&d, drive);
+    out.drive = d;
+    jnt_instinct_update_priority(out);
+    return 0;
+}
+
+# The program: basic.rs's five sections, in its order.
+fn main(): i64 {
+    # Model a wolf's instincts
+    var instincts: JntInstinct[3];
+    var base: *JntInstinct = &instincts;
+    instinct(base, JNT_INSTINCT_TYPE_HUNGER, f32_from(0.7));
+    instinct(base + 1, JNT_INSTINCT_TYPE_FEAR, f32_from(0.2));
+    instinct(base + 2, JNT_INSTINCT_TYPE_SOCIAL, f32_from(0.5));
+    var k = jnt_dominant_instinct(base, 3);
+    if (k >= 0) {
+        var dominant: *JntInstinct = base + k;
+        say("Dominant instinct: ");
+        var sb = sbuf();
+        jnt_instinct_type_debug(sb, dominant.instinct_type);
+        emit(sb);
+        say(" (priority: ");
+        var priority: f32 = dominant.priority;
+        fixed(priority, 0, 2);
+        println(")");
+    }
+
+    # Threat response: aggressive alpha wolf
+    var response = jnt_select_threat_response(f32_from(0.8), f32_from(0.6), f32_from(1.3), f32_from(0.9));
+    say("Threat response: ");
+    var rb = sbuf();
+    jnt_threat_response_debug(rb, response);
+    emit(rb);
+    println("");
+
+    # Pack hunting
+    var solo: f32 = jnt_hunt_success_probability(1, f32_from(1.0));
+    var pack: f32 = jnt_hunt_success_probability(6, f32_from(1.0));
+    var solo_pct: f32 = solo * f32_from(100.0);
+    var pack_pct: f32 = pack * f32_from(100.0);
+    say("Hunt success — solo: ");
+    fixed(solo_pct, 0, 0);
+    say("%, pack of 6: ");
+    fixed(pack_pct, 0, 0);
+    println("%");
+
+    # Social hierarchy
+    var alpha: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&alpha, f32_from(0.95));
+    var beta: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&beta, f32_from(0.6));
+    say("Alpha vs beta contest: ");
+    if (jnt_hierarchy_position_contest(&alpha, &beta, f32_from(0.8), f32_from(0.8)) == 1) {
+        println("alpha wins");
+    } else {
+        println("beta wins");
+    }
+
+    # Group cohesion
+    var distances: f32[4];
+    distances[0] = f32_from(5.0);
+    distances[1] = f32_from(8.0);
+    distances[2] = f32_from(3.0);
+    distances[3] = f32_from(6.0);
+    var cohesion: f32 = jnt_group_cohesion(&distances, 4, f32_from(100.0));
+    say("Pack cohesion: ");
+    fixed(cohesion, 0, 2);
+    println("");
+
+    # Allometric scaling (wolf ~40kg)
+    var bmr: f32 = jnt_basal_metabolic_rate(f32_from(40.0), f32_from(70.0));
+    var lifespan: f32 = jnt_estimated_lifespan_years(f32_from(40.0), f32_from(10.0));
+    var hr: f32 = jnt_heart_rate_bpm(f32_from(40.0), f32_from(200.0));
+    say("Wolf (40kg) — BMR: ");
+    fixed(bmr, 0, 1);
+    say(", lifespan: ");
+    fixed(lifespan, 0, 1);
+    say("y, heart rate: ");
+    fixed(hr, 0, 0);
+    println(" bpm");
+    return 0;
+}
+
+var rc = main();
+sys_exit_group(rc);

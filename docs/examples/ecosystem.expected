@@ -1,0 +1,35 @@
+=== Predator-Prey Arms Race ===
+
+Speed matchup: predator 0.7 vs prey 0.6 → predator advantage 0.10
+Camo matchup:  predator 0.5 vs prey 0.8 → prey advantage 0.30
+Selection pressure on prey speed: 0.056
+Red Queen balance (equal rates): 0.000 (near zero = stasis)
+
+Encounters/tick: 30.0
+Consumption rate (Holling Type II): 3.75 prey/predator/tick
+
+=== Seasonal Migration ===
+
+Day  80 (Spring): obligate urge 0.99, facultative urge 0.74
+Day 170 (Spring): obligate urge 0.37, facultative urge 0.74
+Day 260 (Summer): obligate urge 0.98, facultative urge 0.74
+Day 350 (Autumn): obligate urge 0.40, facultative urge 0.74
+
+Migration energy cost:
+  Songbird (0.5kg, flying, calm):    0.492
+  Wildebeest (40kg, walking, calm):   0.331
+  Songbird (0.5kg, flying, headwind): 0.689
+
+=== Stress Cascade ===
+
+Fresh: acute=0.00, chronic=0.00, resilience=1.00
+Stressor #1: acute=0.30, chronic=0.03, resilience=0.99 | fear x1.01, curiosity x0.98, immune=0.98
+Stressor #2: acute=0.60, chronic=0.06, resilience=0.98 | fear x1.03, curiosity x0.96, immune=0.96
+Stressor #3: acute=0.90, chronic=0.09, resilience=0.96 | fear x1.05, curiosity x0.95, immune=0.94
+Stressor #4: acute=1.00, chronic=0.12, resilience=0.95 | fear x1.06, curiosity x0.93, immune=0.92
+Stressor #5: acute=1.00, chronic=0.15, resilience=0.94 | fear x1.08, curiosity x0.91, immune=0.90
+
+Recovering in safe environment...
+  After 10 ticks: acute=0.39, chronic=0.15
+  After 50 ticks: acute=0.01, chronic=0.12
+  After 100 ticks: acute=0.00, chronic=0.10

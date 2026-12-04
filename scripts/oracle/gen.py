@@ -23,7 +23,8 @@ binary32 argument of the f32 functions whose binary64 result is a binary32 midpo
 and what each reader takes from a document: the float nearest its text at the tier's precision, or a refusal, class
 A) and `debug` (Rust's `{:?}` of an f32 and an f64, and the derived `{:?}` / `{:#?}` layout of jantu's shapes, class A),
 and writes src/ucd.cyr (the Grapheme_Extend ranges Rust's str Debug needs). Before writing, `--write` and `--check` also prove
-D9: no float literal of the spec double-rounds through binary64.
+D9: no float literal of the spec double-rounds through binary64. M2 to M6 add a module each (MODULES), and M7 the four
+examples' output, docs/examples/<name>.expected (`examples_expected`).
 """
 import hashlib
 import math
@@ -6914,6 +6915,218 @@ def bhava_rows():
                   [tok(act), tok(bh_alertness_from_activity(act))])
     return m
 
+# ── the examples (M7): rust-old/examples/*.rs's output ──
+#
+# Each example's calls on the models above at the f32 tier, its values formatted as core::fmt formats them: `{:w.p}`
+# the binary32's exact value rounded half to even at p decimals (Python's `f` format of the same value rounds the same
+# way), right-aligned in w; `{}` rs.display_float; `{:?}` of a unit enum its variant's name; `{:w}` of a str
+# left-aligned in w. docs/examples/<name>.cyr prints the same text from the port, and scripts/examples.sh compares the
+# two byte for byte. The models follow each example's text line by line, so EXAMPLE_SHA256 pins the text they were
+# written from: an edit to an example fails --check instead of leaving a stale .expected.
+
+EXAMPLE_SHA256 = {
+    "basic": "c4d7c6285ffdd66f909d66954abaf865e17596bba78b4795b44260cbfb046701",
+    "breeding": "c39a55ef4d5f72dc188b1c93968f911674fe46c45a8e4126e5e6b6ccca9fa202",
+    "ecosystem": "3f16aacef6e99fbdb762037749aef1f2035e6311513c45fcfabcb98413592b64",
+    "social_group": "1ac1b7e2922062aba1be14dd34e83c19aaaf132f40718e1b442ca4837f162357",
+}
+
+
+def ex_lit(text):
+    """An example's literal as rustc reads it at f32. Refused when it double-rounds through binary64 (D9), since the
+    Cyrius example writes it f32_from(<text>)."""
+    direct = rs.decimal_to(text, 32)
+    if bits32(direct) != bits32(f32(rs.decimal_to(text, 64))):
+        raise SystemExit(f"gen: D9: the examples' literal {text} double-rounds through binary64")
+    return direct
+
+
+def ex_fix(x, p, w=0):
+    """Rust's `{:w.p}` of a finite float (the examples print no other)."""
+    if not math.isfinite(x):
+        raise SystemExit(f"gen: an example printed {x!r}, which ex_fix does not format")
+    return f"{x:{w}.{p}f}"
+
+
+def example_basic():
+    L, R = ex_lit, T32.rnd
+    im = InstinctModel(T32)
+
+    def instinct(kind, drive):
+        k, _, p = im.new(im.kinds.index(kind))
+        return im.update((k, im.drive_new(L(drive)), p))
+    ins = [instinct("Hunger", "0.7"), instinct("Fear", "0.2"), instinct("Social", "0.5")]
+    k = dominant([p for _, _, p in ins])
+    out = [f"Dominant instinct: {im.kinds[ins[k][0]]} (priority: {ex_fix(ins[k][2], 2)})"]
+    resp = threat_response(R, lambda s: rs.decimal_to(s, 32), L("0.8"), L("0.6"), L("1.3"), L("0.9"))
+    out.append(f"Threat response: {enum_variants('survival', 'ThreatResponse')[resp]}")
+    pm = PackModel(T32)
+    solo, pack = pm.hunt(1, L("1.0")), pm.hunt(6, L("1.0"))
+    out.append(f"Hunt success — solo: {ex_fix(R(solo * L('100.0')), 0)}%, "
+               f"pack of 6: {ex_fix(R(pack * L('100.0')), 0)}%")
+    sm = SocialModel(T32)
+    wins = sm.contest(clamp01(L("0.95")), clamp01(L("0.6")), L("0.8"), L("0.8"))
+    out.append(f"Alpha vs beta contest: {'alpha wins' if wins else 'beta wins'}")
+    out.append(f"Pack cohesion: {ex_fix(sm.cohesion([L('5.0'), L('8.0'), L('3.0'), L('6.0')], L('100.0')), 2)}")
+    lm = LifecycleModel(T32)
+    bmr = lm.kleiber("basal_metabolic_rate", L("40.0"), L("70.0"))
+    life = lm.kleiber("estimated_lifespan_years", L("40.0"), L("10.0"))
+    hr = lm.kleiber("heart_rate_bpm", L("40.0"), L("200.0"))
+    out.append(f"Wolf (40kg) — BMR: {ex_fix(bmr, 1)}, lifespan: {ex_fix(life, 1)}y, heart rate: {ex_fix(hr, 0)} bpm")
+    return out
+
+
+def example_breeding():
+    L = ex_lit
+    mm = MatingModel(T32)
+    strong = tuple(L(x) for x in ("0.9", "0.85", "0.8", "0.7", "0.8"))
+    weak = tuple(L(x) for x in ("0.3", "0.2", "0.1", "0.4", "0.3"))
+    out = ["=== Mate Selection ===", "", f"Strong male attractiveness: {ex_fix(mm.attractiveness(strong), 2)}",
+           f"Weak male attractiveness:   {ex_fix(mm.attractiveness(weak), 2)}"]
+    for n in (1, 3, 5, 10):
+        out += ["", f"{n} competitors: strong accepted={ex_fix(mm.acceptance(strong, L('0.3'), n), 2)}, "
+                f"weak accepted={ex_fix(mm.acceptance(weak, L('0.3'), n), 2)}"]
+    out += ["", "=== Courtship Display Costs ===", ""]
+    for i in ("0.3", "0.6", "0.9"):
+        out.append(f"Intensity {ex_fix(L(i), 1)}: fit male cost={ex_fix(mm.display_cost(L(i), L('0.9')), 3)}, "
+                   f"weak male cost={ex_fix(mm.display_cost(L(i), L('0.3')), 3)}")
+    out += ["", "=== Selection Pressure ===", ""]
+    for ratio in ("1.0", "2.0", "5.0", "10.0"):
+        out.append(f"Sex ratio {ex_fix(L(ratio), 0)}:1 → trait amplification x{ex_fix(mm.selection(L(ratio)), 2)}")
+    gm = GeneticsModel(T32)
+
+    def genome(*pairs):
+        return [gm.new(L(gt), L(h)) for gt, h in pairs]
+    bold = genome(("0.7", "0.4"), ("0.9", "0.35"), ("0.4", "0.3"), ("0.8", "0.45"), ("0.8", "0.3"))
+    timid = genome(("0.2", "0.4"), ("0.1", "0.35"), ("0.9", "0.3"), ("0.3", "0.45"), ("0.2", "0.3"))
+
+    def genotypes(gn, p):
+        return " ".join(f"{name}={ex_fix(t[0], p)}" for name, t in zip(("agg", "bold", "soc", "act", "expl"), gn))
+    out += ["", "=== Breeding ===", "", f"Bold parent:  {genotypes(bold, 1)}", f"Timid parent: {genotypes(timid, 1)}"]
+    offspring = gm.crossover(bold, timid, [L("0.05"), -L("0.03"), L("0.02"), L("0.0"), -L("0.04")])
+    out += ["", f"Offspring:    {genotypes(offspring, 2)}"]
+    out += ["", f"Midparent blending: 0.8 + 0.2 → offspring {ex_fix(gm.inherit(L('0.8'), L('0.2'), L('0.0')), 1)}",
+            f"With +0.15 mutation: 0.8 + 0.2 → offspring {ex_fix(gm.inherit(L('0.8'), L('0.2'), L('0.15')), 2)}"]
+    out += ["", "=== Fitness in Different Environments ===", ""]
+    harsh_w = [L(x) for x in ("0.4", "0.3", "0.1", "0.3", "0.2")]
+    harsh_e = [L(x) for x in ("0.8", "0.7", "0.3", "0.9", "0.6")]
+    social_w = [L(x) for x in ("0.1", "0.1", "0.5", "0.2", "0.3")]
+    social_e = [L(x) for x in ("0.2", "0.3", "0.9", "0.4", "0.7")]
+    for name, gn in (("Bold", bold), ("Timid", timid), ("Offspring", offspring)):
+        out.append(f"{name:<9} — harsh env fitness: {ex_fix(gm.fitness(gn, harsh_w, harsh_e), 3)}, "
+                   f"social env fitness: {ex_fix(gm.fitness(gn, social_w, social_e), 3)}")
+    return out
+
+
+def example_ecosystem():
+    L = ex_lit
+    cm = CoevolutionModel(T32)
+    speed = cm.new(L("0.7"), L("0.6"))
+    camo = cm.new(L("0.5"), L("0.8"))
+    out = ["=== Predator-Prey Arms Race ===", "",
+           f"Speed matchup: predator {ex_fix(speed[0], 1)} vs prey {ex_fix(speed[1], 1)} → predator advantage "
+           f"{ex_fix(cm.advantage(speed[0], speed[1]), 2)}",
+           f"Camo matchup:  predator {ex_fix(camo[0], 1)} vs prey {ex_fix(camo[1], 1)} → prey advantage "
+           f"{ex_fix(cm.advantage(camo[1], camo[0]), 2)}",
+           f"Selection pressure on prey speed: {ex_fix(cm.pressure(L('0.6'), L('0.7'), L('0.8')), 3)}",
+           f"Red Queen balance (equal rates): {ex_fix(cm.red_queen(L('0.05'), L('0.05')), 3)} (near zero = stasis)",
+           "", f"Encounters/tick: {ex_fix(cm.encounter(L('2.0'), L('50.0'), L('0.3')), 1)}",
+           f"Consumption rate (Holling Type II): {ex_fix(cm.holling(L('50.0'), L('0.3'), L('0.2')), 2)} "
+           "prey/predator/tick", "", "=== Seasonal Migration ===", ""]
+    mg = MigrationModel(T32)
+    strategies = enum_variants("migration", "MigrationStrategy")
+    obligate, facultative = strategies.index("Obligate"), strategies.index("Facultative")
+    for day in (80, 170, 260, 350):
+        out.append(f"Day {day:3} ({enum_variants('migration', 'Season')[mg.season(day)]}): obligate urge "
+                   f"{ex_fix(mg.urge(day, L('0.5'), L('0.5'), obligate), 2)}, facultative urge "
+                   f"{ex_fix(mg.urge(day, L('0.3'), L('0.2'), facultative), 2)}")
+    out += ["", "Migration energy cost:",
+            f"  Songbird (0.5kg, flying, calm):    {ex_fix(mg.cost(L('0.5'), True, L('0.0')), 3)}",
+            f"  Wildebeest (40kg, walking, calm):   {ex_fix(mg.cost(L('40.0'), False, L('0.0')), 3)}",
+            f"  Songbird (0.5kg, flying, headwind): {ex_fix(mg.cost(L('0.5'), True, L('0.8')), 3)}",
+            "", "=== Stress Cascade ===", ""]
+    st = StressModel(T32)
+    s = st.new()
+    out.append(f"Fresh: acute={ex_fix(s[0], 2)}, chronic={ex_fix(s[1], 2)}, resilience={ex_fix(s[2], 2)}")
+    for i in range(1, 6):
+        s = st.apply(s, L("0.6"))
+        out.append(f"Stressor #{i}: acute={ex_fix(s[0], 2)}, chronic={ex_fix(s[1], 2)}, resilience={ex_fix(s[2], 2)} | "
+                   f"fear x{ex_fix(st.drive_modifier(s[1], True), 2)}, "
+                   f"curiosity x{ex_fix(st.drive_modifier(s[1], False), 2)}, immune={ex_fix(st.immune(s[1], s[2]), 2)}")
+    out += ["", "Recovering in safe environment..."]
+    for tick in ("10.0", "50.0", "100.0"):
+        r = st.recover(s, L(tick), L("0.9"))
+        out.append(f"  After {ex_fix(L(tick), 0)} ticks: acute={ex_fix(r[0], 2)}, chronic={ex_fix(r[1], 2)}")
+    return out
+
+
+def example_social_group():
+    L = ex_lit
+    sg = SignalsModel(T32)
+    mo = SIGNAL_MODALITIES.index("Acoustic")
+    fu = enum_variants("signals", "SignalFunction").index("Alarm")
+    _, _, intensity, honesty = sg.new(mo, fu, L("0.9"))
+    out = ["=== Alarm Call Propagation ===", "",
+           f"Alarm call: range={ex_fix(sg.range(mo, intensity), 2)}, cost={ex_fix(sg.cost(intensity, honesty), 3)} "
+           "(honest signal)"]
+    for dist in ("5.0", "25.0", "50.0", "80.0"):
+        det = sg.detection(intensity, L(dist), L("100.0"), L("0.2"))
+        out.append(f"  Distance {ex_fix(L(dist), 0)}m, noise 0.2: detection probability {ex_fix(det, 2)}")
+    out += ["", f"Response to alarm from friend: {ex_fix(sg.response(L('1.0'), L('0.9'), L('0.8')), 2)}",
+            f"Response to alarm from stranger: {ex_fix(sg.response(L('1.0'), L('0.1'), L('0.8')), 2)}",
+            "", "=== Emotional Contagion ===", ""]
+    cg = ContagionModel(T32)
+    fear, rank = L("0.9"), L("0.95")
+    nearby = cg.influence(fear, rank, L("5.0"), L("100.0"))
+    mid = cg.influence(fear, rank, L("30.0"), L("100.0"))
+    far = cg.influence(fear, rank, L("70.0"), L("100.0"))
+    out += [f"Alpha (rank {rs.display_float(rank, 32)}) fear {rs.display_float(fear, 32)}:",
+            f"  Nearby (5m):  influence {ex_fix(nearby, 3)}", f"  Middle (30m): influence {ex_fix(mid, 3)}",
+            f"  Far (70m):    influence {ex_fix(far, 3)}"]
+    omega = cg.effective(cg.susc_new(L("0.8"), L("0.1"), L("0.5")))
+    beta = cg.effective(cg.susc_new(L("0.8"), L("0.7"), L("0.5")))
+    out += ["", f"Omega susceptibility: {ex_fix(omega, 2)} (low rank = more susceptible)",
+            f"Beta susceptibility:  {ex_fix(beta, 2)} (high rank = less susceptible)",
+            "", f"Fear transfer to omega (already fearful): {ex_fix(cg.transfer(nearby, omega, True), 3)}",
+            f"Fear transfer to beta (calm):             {ex_fix(cg.transfer(nearby, beta, False), 3)}"]
+    states = enum_variants("contagion", "EmotionalState")
+    infl = [(L("0.8"), states.index("Fear")), (L("0.6"), states.index("Fear")),
+            (L("0.3"), states.index("Aggression")), (L("0.2"), states.index("Calm"))]
+    k, total = cg.aggregate(infl)
+    out += ["", f"Group emotional state: {states[k]} (total pressure: {ex_fix(total, 2)})",
+            "", "=== Memory & Recognition ===", ""]
+    mm = MemoryModel(T32)
+    food = mm.new(enum_variants("memory", "MemoryType").index("FoodSource"), L("0.6"), L("0.7"))
+    out.append(f"New food memory: strength={ex_fix(food[1], 2)}, valence={ex_fix(food[3], 2)}, "
+               f"appetitive={'true' if mm.appetitive(food) else 'false'}")
+    food = mm.reinforce(mm.reinforce(food, L("0.5")), L("0.3"))
+    out += [f"After 2 reinforcements: strength={ex_fix(food[1], 2)}, count={food[2]}",
+            "", f"Neophobia modifier (novel): {ex_fix(mm.neophobia(L('0.0')), 2)}",
+            f"Neophobia modifier (familiar): {ex_fix(mm.neophobia(food[1]), 2)}",
+            "", f"Spatial reliability (stable env):   {ex_fix(mm.spatial(L('0.8'), L('0.9')), 2)}",
+            f"Spatial reliability (volatile env):  {ex_fix(mm.spatial(L('0.8'), L('0.2')), 2)}",
+            "", "Social recognition buildup:"]
+    for n in (1, 3, 5, 10, 20):
+        out.append(f"  {n:2} encounters: recent={ex_fix(mm.social(n, L('0.0')), 2)}, "
+                   f"50 ticks ago={ex_fix(mm.social(n, L('50.0')), 2)}")
+    return out
+
+
+EXAMPLES = [("basic", example_basic), ("breeding", example_breeding), ("ecosystem", example_ecosystem),
+            ("social_group", example_social_group)]
+
+
+def examples_expected():
+    """{docs/examples/<name>.expected: text} of the four examples."""
+    out = {}
+    for name, build in EXAMPLES:
+        text = (ROOT / f"rust-old/examples/{name}.rs").read_bytes()
+        if hashlib.sha256(text).hexdigest() != EXAMPLE_SHA256[name]:
+            raise SystemExit(f"gen: rust-old/examples/{name}.rs is not the text its model was written from")
+        out[f"docs/examples/{name}.expected"] = "\n".join(build()) + "\n"
+    return out
+
+
 MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint_rows), ("error", error_rows),
            ("logging", logging_rows), ("json", json_rows), ("debug", debug_rows), ("stress", stress_rows),
            ("instinct", instinct_rows), ("survival", survival_rows), ("habituation", habituation_rows),
@@ -6942,6 +7155,7 @@ def outputs():
     for module in MODULE_DATA:
         out[f"src/{module}_data.cyr"] = module_data(module)
     out["tests/parity_const.cyr"] = parity_const()
+    out.update(examples_expected())
     out["tests/golden/modules.txt"] = (
         "# jantu golden corpus: one module per line; tests/parity.tcyr replays each\n"
         + "".join(f"{name}\n" for name, _ in MODULES))

@@ -1,0 +1,221 @@
+# Social dynamics in a group: an alarm call, emotional contagion, and memory and recognition (rust-old/examples/
+# social_group.rs, as Cyrius).
+#
+#   cyrius build docs/examples/social_group.cyr build/examples/social_group && ./build/examples/social_group
+#
+# The output is docs/examples/social_group.expected, written by scripts/oracle/gen.py from the same calls on its model
+# of jantu (every operation rounded to f32, expf correctly rounded by MPFR); scripts/examples.sh compares the two byte
+# for byte. The program uses the [lib] bundle, dist/jantu.cyr, as a consumer would; show.cyr formats its values as
+# Rust's core::fmt does.
+
+include "dist/jantu.cyr"
+include "docs/examples/show.cyr"
+
+# Sets *e to an influence of the given magnitude and emotional state: Rust's `(magnitude, state)` tuple. Returns 0.
+fn influence(e: *JntInfluence, magnitude: f32, state): i64 {
+    e.magnitude = magnitude;
+    e.state = state;
+    return 0;
+}
+
+# The program: social_group.rs's three sections, in its order.
+fn main(): i64 {
+    # --- Alarm call propagation ---
+    println("=== Alarm Call Propagation ===");
+    println("");
+
+    var alarm: JntSignal;
+    jnt_signal_new(&alarm, JNT_SIGNAL_MODALITY_ACOUSTIC, JNT_SIGNAL_FUNCTION_ALARM, f32_from(0.9));
+    var intensity: f32 = alarm.intensity;
+    var honesty: f32 = alarm.honesty;
+    var range: f32 = jnt_signal_range(alarm.modality, intensity);
+    var cost: f32 = jnt_signal_cost(intensity, honesty);
+    say("Alarm call: range=");
+    fixed(range, 0, 2);
+    say(", cost=");
+    fixed(cost, 0, 3);
+    println(" (honest signal)");
+
+    # Detection at various distances
+    var dists: f32[4];
+    dists[0] = f32_from(5.0);
+    dists[1] = f32_from(25.0);
+    dists[2] = f32_from(50.0);
+    dists[3] = f32_from(80.0);
+    var i = 0;
+    while (i < 4) {
+        var dist: f32 = dists[i];
+        var det: f32 = jnt_detection_probability(intensity, dist, f32_from(100.0), f32_from(0.2));
+        say("  Distance ");
+        fixed(dist, 0, 0);
+        say("m, noise 0.2: detection probability ");
+        fixed(det, 0, 2);
+        println("");
+        i = i + 1;
+    }
+
+    # Receiver response: known vs unknown caller
+    var friend: f32 = jnt_receiver_response(f32_from(1.0), f32_from(0.9), f32_from(0.8));
+    var stranger: f32 = jnt_receiver_response(f32_from(1.0), f32_from(0.1), f32_from(0.8));
+    println("");
+    say("Response to alarm from friend: ");
+    fixed(friend, 0, 2);
+    println("");
+    say("Response to alarm from stranger: ");
+    fixed(stranger, 0, 2);
+    println("");
+
+    # --- Emotional contagion through the group ---
+    println("");
+    println("=== Emotional Contagion ===");
+    println("");
+
+    # Alpha spots a predator — fear radiates outward
+    var alpha_fear: f32 = f32_from(0.9);
+    var alpha_rank: f32 = f32_from(0.95);
+
+    var nearby: f32 = jnt_emotional_influence(alpha_fear, alpha_rank, f32_from(5.0), f32_from(100.0));
+    var mid: f32 = jnt_emotional_influence(alpha_fear, alpha_rank, f32_from(30.0), f32_from(100.0));
+    var far: f32 = jnt_emotional_influence(alpha_fear, alpha_rank, f32_from(70.0), f32_from(100.0));
+
+    say("Alpha (rank ");
+    shown(alpha_rank);
+    say(") fear ");
+    shown(alpha_fear);
+    println(":");
+    say("  Nearby (5m):  influence ");
+    fixed(nearby, 0, 3);
+    println("");
+    say("  Middle (30m): influence ");
+    fixed(mid, 0, 3);
+    println("");
+    say("  Far (70m):    influence ");
+    fixed(far, 0, 3);
+    println("");
+
+    # Susceptibility varies by rank
+    var omega: JntSusceptibility;
+    jnt_susceptibility_new(&omega, f32_from(0.8), f32_from(0.1), f32_from(0.5));
+    var beta: JntSusceptibility;
+    jnt_susceptibility_new(&beta, f32_from(0.8), f32_from(0.7), f32_from(0.5));
+    var omega_eff: f32 = jnt_susceptibility_effective(&omega);
+    var beta_eff: f32 = jnt_susceptibility_effective(&beta);
+    println("");
+    say("Omega susceptibility: ");
+    fixed(omega_eff, 0, 2);
+    println(" (low rank = more susceptible)");
+    say("Beta susceptibility:  ");
+    fixed(beta_eff, 0, 2);
+    println(" (high rank = less susceptible)");
+
+    # Transfer: omega already fearful gets amplified
+    var omega_shift: f32 = jnt_contagion_transfer(nearby, omega_eff, 1);
+    var beta_shift: f32 = jnt_contagion_transfer(nearby, beta_eff, 0);
+    println("");
+    say("Fear transfer to omega (already fearful): ");
+    fixed(omega_shift, 0, 3);
+    println("");
+    say("Fear transfer to beta (calm):             ");
+    fixed(beta_shift, 0, 3);
+    println("");
+
+    # Aggregate group pressure
+    var influences: JntInfluence[4];
+    var inf: *JntInfluence = &influences;
+    influence(inf, f32_from(0.8), JNT_EMOTIONAL_STATE_FEAR);
+    influence(inf + 1, f32_from(0.6), JNT_EMOTIONAL_STATE_FEAR);
+    influence(inf + 2, f32_from(0.3), JNT_EMOTIONAL_STATE_AGGRESSION);
+    influence(inf + 3, f32_from(0.2), JNT_EMOTIONAL_STATE_CALM);
+    var pressure: JntPressure;
+    if (jnt_aggregate_pressure(inf, 4, &pressure) == 1) {
+        var total: f32 = pressure.total;
+        println("");
+        say("Group emotional state: ");
+        var sb = sbuf();
+        jnt_emotional_state_debug(sb, pressure.state);
+        emit(sb);
+        say(" (total pressure: ");
+        fixed(total, 0, 2);
+        println(")");
+    }
+
+    # --- Memory and recognition ---
+    println("");
+    println("=== Memory & Recognition ===");
+    println("");
+
+    # Building familiarity with a food source
+    var food: JntMemoryTrace;
+    jnt_memory_trace_new(&food, JNT_MEMORY_TYPE_FOOD_SOURCE, f32_from(0.6), f32_from(0.7));
+    var strength: f32 = food.strength;
+    var valence: f32 = food.valence;
+    say("New food memory: strength=");
+    fixed(strength, 0, 2);
+    say(", valence=");
+    fixed(valence, 0, 2);
+    say(", appetitive=");
+    if (jnt_memory_trace_is_appetitive(&food) == 1) {
+        println("true");
+    } else {
+        println("false");
+    }
+
+    jnt_memory_trace_reinforce(&food, f32_from(0.5));
+    jnt_memory_trace_reinforce(&food, f32_from(0.3));
+    strength = food.strength;
+    say("After 2 reinforcements: strength=");
+    fixed(strength, 0, 2);
+    say(", count=");
+    num(food.reinforcement_count, 0);
+    println("");
+
+    # Neophobia fades with familiarity
+    var novel_fear: f32 = jnt_neophobia_modifier(f32_from(0.0));
+    var familiar_fear: f32 = jnt_neophobia_modifier(strength);
+    println("");
+    say("Neophobia modifier (novel): ");
+    fixed(novel_fear, 0, 2);
+    println("");
+    say("Neophobia modifier (familiar): ");
+    fixed(familiar_fear, 0, 2);
+    println("");
+
+    # Spatial memory reliability
+    var stable: f32 = jnt_spatial_reliability(f32_from(0.8), f32_from(0.9));
+    var volatile: f32 = jnt_spatial_reliability(f32_from(0.8), f32_from(0.2));
+    println("");
+    say("Spatial reliability (stable env):   ");
+    fixed(stable, 0, 2);
+    println("");
+    say("Spatial reliability (volatile env):  ");
+    fixed(volatile, 0, 2);
+    println("");
+
+    # Social recognition over encounters
+    println("");
+    println("Social recognition buildup:");
+    var counts: i64[5];
+    counts[0] = 1;
+    counts[1] = 3;
+    counts[2] = 5;
+    counts[3] = 10;
+    counts[4] = 20;
+    i = 0;
+    while (i < 5) {
+        var encounters = counts[i];
+        var recent: f32 = jnt_social_recognition(encounters, f32_from(0.0));
+        var old: f32 = jnt_social_recognition(encounters, f32_from(50.0));
+        say("  ");
+        num(encounters, 2);
+        say(" encounters: recent=");
+        fixed(recent, 0, 2);
+        say(", 50 ticks ago=");
+        fixed(old, 0, 2);
+        println("");
+        i = i + 1;
+    }
+    return 0;
+}
+
+var rc = main();
+sys_exit_group(rc);
