@@ -78,6 +78,10 @@ jobs:
         # M7: 1.2.0's four examples on dist/jantu.cyr, each one's output byte-identical to its .expected.
         run: bash scripts/examples.sh
 
+      - name: Doc snippets
+        # M7: every Cyrius block in the README and the guides builds warning-free and runs.
+        run: python3 -I -B scripts/doc_snippets.py .
+
       - name: Test
         # v5.6.28: bare `cyrius test` picks up the [build].test entry
         # AND auto-discovers tests/*.tcyr — avoids the previous

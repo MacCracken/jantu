@@ -56,10 +56,22 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | M6 part 2: soorat's four other structures (AgentField, TerritoryMap, MigrationPath, SocialGraph) and their elements | done 2026-12-03 |
 | M6 part 3: soorat's JSON and Debug (all nine types), the round-trip test, DCE checked | done 2026-12-03: **M6 complete** |
 | M7 part 1: 1.2.0's four examples as `docs/examples/*.cyr`, their output gated against gen.py's `.expected` | done 2026-12-03 |
-| M7 part 2: the docs for Cyrius: the migration guide, README, getting-started guide, architecture overview; this file's Source and Tests | next |
-| M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | — |
+| M7 part 2: the docs for Cyrius: the migration guide, README, getting-started guide, architecture overview, CONTRIBUTING, SECURITY; this file's Source, Tests and Dependencies | done 2026-12-03 |
+| M7 part 3: class F (1), 1.2.0's glibc bits modelled (`libm_model.py`) and reported in ADR 005 | next |
 | M7 part 4: release 2.0.0: the benchmark record checked at 56 twins, `VERSION` 2.0.0 | — |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**M7 part 2, 2026-12-03:**
+- **Migration guide:** `docs/guides/migration-2.0.md`, ADR 002's rows as a consumer meets them: names, f32 results
+  and habits, records, slices, enums and integers, the four D11 behaviour changes, soorat, JSON and Debug, errors,
+  logging, accuracy, platforms.
+- **Rewritten for Cyrius:** the README (modules, the bundle, a quick start, accuracy, platforms, principles),
+  `docs/guides/getting-started.md` (the API's shapes, each with a snippet), `docs/architecture/README.md` (the layers,
+  a call's data flow, the two tiers, the reference), `CONTRIBUTING.md` and `SECURITY.md` (attack surface, 2.0.x
+  supported, 1.2.x frozen). This file's Source, Tests and Dependencies sections, last refreshed at M2.
+- **Doc snippets:** `scripts/doc_snippets.py` (gates, CI) builds and runs every Cyrius block of the README and the
+  guides: 14 of 14, warning-free. The values the comments claim were checked once against the port.
+- **Gates:** `scripts/gates.sh` exits 0 in 612 s, the doc snippets among its steps; the corpus is 177,169 rows on four targets; coverage 596 of 599 functions (99%).
 
 **M7 part 1, 2026-12-03** (port-parity.md §38):
 - **Examples:** `docs/examples/basic.cyr`, `breeding.cyr`, `ecosystem.cyr` and `social_group.cyr` on `dist/jantu.cyr`,
@@ -848,34 +860,38 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 ## Source
 
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
-- **Cyrius port:**
-  - the shared math layer: `src/constants.cyr`, `src/crmath*.cyr`, `src/crf32.cyr` and `src/mathx.cyr`;
-  - `src/error.cyr`, with its generated `src/ucd.cyr`, `src/logging.cyr`, `src/json.cyr` and `src/debug.cyr`;
-  - the f32 tier: `src/stress.cyr`, `src/instinct.cyr`, `src/survival.cyr`, `src/habituation.cyr` and
-    `src/memory.cyr`, each with its `_shared.cyr` (and a generated `_data.cyr` where it has constructor literals); the
-    generated f64 tier, `src/f64/` (five modules);
-  - the vendored float printer, `src/fmtf.cyr`;
-  - the smoke stubs.
-
-  One f32-tier module so far (M2 part 1).
+- **Cyrius port** (13,291 lines in `src/*.cyr`, 5,790 of them generated or vendored):
+  - the shared math layer: `src/constants.cyr` (generated), `src/crmath_data.cyr` and `src/crmath.cyr` (vendored),
+    `src/crf32.cyr` and `src/mathx.cyr`;
+  - the shared text layer: `src/error.cyr` with its generated `src/ucd.cyr`, `src/fmtf.cyr` (vendored), `src/json.cyr`,
+    `src/debug.cyr` and `src/logging.cyr`;
+  - the f32 tier: all 23 modules, `src/<module>.cyr` by hand, each with its `_shared.cyr` (bridge has none) and, where
+    it has constructor literals, a generated `_data.cyr`;
+  - the generated f64 tier, `src/f64/` (23 modules, 4,813 lines), shipping at 2.1.0;
+  - the smoke stub, `src/main.cyr`.
+- **Bundle:** `dist/jantu.cyr` (`[lib]`), with `dist/jantu.deps` for consumers' `cyrius deps`.
 
 ## Tests
 
-The parity corpus: 113,916 rows (constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177,
-debug 25,342, stress 5,791, instinct 1,319, survival 4,781, habituation 9,585, memory 8,881, bhava 1,320), all ok on
-x86_64 ELF, `--bounds`, PE and aarch64.
-- **Suites:** `tests/json.tcyr` has 139 assertions, `tests/error.tcyr` 109, `tests/instinct.tcyr` 78,
-  `tests/logging.tcyr` 75, `tests/memory.tcyr` 71, `tests/stress.tcyr` 61, `tests/habituation.tcyr` 57,
-  `tests/survival.tcyr` 41, `tests/debug.tcyr` 34, `tests/bhava.tcyr` 25 (bhava's own), `tests/math.tcyr` 17,
-  `tests/integration.tcyr` 3 and the smoke suite 2; the f64 twins in `tests/f64/` (stress 61, instinct 78, survival
-  41, habituation 57, memory 71).
-- **Fuzz:** 50,000 inputs (`JANTU_LOG`, the text writers, the JSON readers, `JantuError`'s codec, the float Debug
-  writers, and each module's readers: stress, instinct, survival, habituation, memory).
+The parity corpus: **177,169 rows** in 31 modules, all ok at 0 ulp on x86_64 ELF, `--bounds`, PE and aarch64:
+constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177, debug 25,342, stress 5,791, instinct
+1,319, survival 4,781, habituation 9,585, memory 8,881, social 6,207, contagion 5,064, kin 3,845, pack 2,600, swarm
+2,957, territory 1,582, signals 4,270, foraging 3,734, landscape 2,241, gametheory 3,573, coevolution 4,003, mating
+2,487, genetics 3,532, lifecycle 3,002, circadian 5,586, migration 2,979, bridge 3,488, soorat 969, bhava 2,454.
+- **Suites** (assertions): json 139, soorat 123, circadian 118, error 109, migration 106, coevolution 101, bhava 92
+  (bhava's own call shapes), social 82, gametheory 82, swarm 80, instinct 79, signals 78, mating 77, logging 75,
+  memory 71, contagion 70, foraging 64, stress 61, kin 58, habituation 57, genetics 50, lifecycle 46, landscape 46,
+  bridge 45, pack 44, survival 41, territory 34, debug 34, integration 23, math 17 and the smoke suite 2. The 23
+  module suites' f64 twins in `tests/f64/` pass too.
+- **Rust test ledger** (`rust-test-ledger.md`): **363 of 363** ported (258 unit and integration, 105 doc), and the 4
+  examples. **Surface parity:** every public Rust item has its Cyrius name.
+- **Examples:** `scripts/examples.sh`, 4 of 4 outputs identical to gen.py's `.expected`. **Doc snippets:**
+  `scripts/doc_snippets.py` builds and runs every Cyrius block in the README and the guides.
+- **Fuzz:** 50,000 inputs over 81 seeds (`tests/jantu.fcyr`): every reader, every text writer, `JANTU_LOG`, and each
+  module's functions bounded on the input's bits.
 - **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
   recorded) and `debug_xcheck.py` (rustc's Debug of 9,436 floats and 49 structs; 12,030 Display values).
-- **Probes:** gated in `scripts/gates.sh`.
-- **Rust test ledger** (`rust-test-ledger.md`): 89 of 363 ported (252 unit, 6 integration, 105 doc), none due at a
-  later part. P11 ported `stress`'s 10 numeric tests as a probe; M2 ports them for real.
+- **Probes** P0–P11, the DCE check and coverage (596 of 599 functions) are gated in `scripts/gates.sh`.
 
 ## Dependencies
 
@@ -883,6 +899,7 @@ x86_64 ELF, `--bounds`, PE and aarch64.
 - **test stdlib**: assert, bench, overflow (the harness's saturating ulp distance).
 - **vendored**: kimiya 2.0.1 and pramana 2.0.1 primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`); selah
   1.0.1's float printer (`src/fmtf.cyr`, `scripts/vendor_fmtf.py`).
+- **reference tooling**: Python 3 (stdlib) and MPFR through ctypes. No Rust.
 
 ## Consumers
 
@@ -890,7 +907,7 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-M7 part 2: the docs for Cyrius. `docs/guides/migration-2.0.md` (the bits-in-an-`i64` returns, D4's names, ADR 002's
-divergences); the README, getting-started guide and architecture overview rewritten for Cyrius; this file's Source,
-Tests and Dependencies sections, last refreshed at M2, brought to the port as it stands. Then part 3 (class F (1):
-`libm_model.py` and its report in ADR 005) and part 4 (the benchmark record checked at 56 twins, `VERSION` 2.0.0).
+M7 part 3: class F (1). `scripts/oracle/libm_model.py` models 1.2.0's `std` build on x86_64 Linux: the f32 models
+with glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf` (through ctypes) in place of MPFR. The class-C and -T rows it
+changes are measured, not gated, and reported in ADR 005. Then part 4: the benchmark record checked at 56 twins,
+`VERSION` 2.0.0, the 2.0.0 CHANGELOG section and `SECURITY.md`'s table as released.

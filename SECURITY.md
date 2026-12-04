@@ -1,11 +1,32 @@
 # Security Policy
 
+## Scope
+
+Jantu 2.0.x is a Cyrius library of creature-behavior computation: instincts, drives, social and group dynamics,
+ecology, life history, rhythms and movement, and visualization data for soorat. Its one bundle (`[lib]`,
+`dist/jantu.cyr`) does no network or file I/O. It reads one environment variable (`JANTU_LOG`, once, in
+`jnt_log_init`), and it reads JSON documents a caller hands it. The Rust crate 1.2.0 is frozen in `rust-old/` as the
+port's functional spec, and gets no further releases.
+
+## Attack Surface
+
+| Area | Risk | Mitigation |
+|------|------|------------|
+| Floating-point computation | NaN or infinity spreading from edge-case inputs | Every clamp has Rust's NaN semantics (`_jnt_clamp`, `_jnt_min`, `_jnt_max`), so a result is what 1.2.0 documents for that input. The clamped newtypes (`DriveLevel`, `HierarchyPosition`) map NaN to 0 on construction and on read. Zero, negative or NaN masses and periods return early, as in 1.2.0 |
+| Stateful updates | Drift over long sessions | Stress, habituation and memory clamp their state to its documented range on every step, and the circadian zeitgeber wraps its phase fully. The golden corpus replays multi-step sessions (class T) |
+| JSON documents | Crafted input with invalid values | The `jnt_<type>_from_json` readers refuse what serde_json refuses: invalid UTF-8, a raw control byte in a string, a mistyped field, a number out of its type's range ([ADR 004](docs/adr/004-serde-compatible-json-and-debug.md)). The clamped types clamp on read (ADR 002 row 11). A read keeps nothing after it returns, and a refusal leaves `*out` untouched. The fuzz harness runs every reader over 50,000 inputs |
+| soorat grids | Allocation sized by caller-supplied floats (`jnt_swarm_field_from_agents`) | Non-finite or inverted bounds are rejected. The cell count is overflow-checked and capped at `JNT_SOORAT_SWARM_FIELD_MAX_CELLS` (2048²). Out-of-grid and NaN agents are rejected before the float-to-integer cast. A capacity past 2⁶² bytes is refused, and a failed allocation is `Err(JNT_ERR_OUT_OF_MEMORY)` with nothing kept |
+| Text output | Writing past a caller's buffer | Every writer appends only as far as the builder's capacity, never grows it, and returns the length the whole text needs |
+| Logging | A malformed `JANTU_LOG` | It is read once; anything outside the grammar is refused with one warning and `warn` applies. jantu emits no events of its own |
+| Dependencies | Supply-chain compromise | `cyrius deps --locked` checks the committed, sha256-pinned `cyrius.lock`, and the stdlib is vendored in `lib/`. The vendored math and printer are checked against their sources' tags in every gate run (`vendor_crmath.py`, `vendor_fmtf.py`). No Rust toolchain is used ([ADR 001](docs/adr/001-cyrius-port-rust-spec-accuracy-reference.md)) |
+
 ## Supported Versions
 
-| Version | Supported          |
-|---------|--------------------|
-| 1.2.x   | Yes                |
-| < 1.2   | No                 |
+| Version | Supported |
+|---------|-----------|
+| 2.0.x (Cyrius) | Yes — the current release; fixes land here |
+| 1.2.x (Rust) | Final release, frozen as the port's functional spec; no further Rust releases |
+| < 1.2 | No |
 
 ## Reporting a Vulnerability
 
@@ -26,33 +47,14 @@ If you discover a security vulnerability in Jantu, please report it responsibly:
 
 We follow coordinated disclosure. Reporters are credited unless they prefer anonymity.
 
-## Scope
+## Design Principles
 
-This policy covers the `jantu` crate and its published API. Optional features (`logging`, `soorat-compat`) extend the scope to their respective integration points.
-
-## Security Practices
-
-- **Zero `unsafe` code** — no unsafe blocks anywhere in the crate
-- **Zero `unwrap`/`panic`** — all errors return `Result`, all inputs clamped to valid ranges, allocations bounded
-- **`cargo audit`** run as part of the standard check suite
-- **`cargo deny`** enforces license and source restrictions (crates.io only)
-- **`no_std` by default** — minimal attack surface; no I/O, no networking, no filesystem. Verified on a bare-metal target (`thumbv7em-none-eabihf`) in CI
-- **Minimal dependencies** — 3 required crates (serde, thiserror, libm), none of which pull in `std` by default
-
-## Per-Module Risk Assessment
-
-| Module | Risk | Mitigation |
-|--------|------|------------|
-| All math functions | f32 precision limits | All outputs clamped to documented ranges; `no_std` builds use `libm` (no hidden `std` dependency) |
-| `instinct` / `social` | Clamped newtypes (`DriveLevel`, `HierarchyPosition`) fed NaN or out-of-range values, including via deserialization of untrusted input | Constructors, mutators and `Deserialize` all clamp to [0.0, 1.0]; NaN maps to 0.0 |
-| `instinct` | Priority overflow from extreme multipliers | `priority` clamped to [0.0, 1.0] |
-| `survival` / `contagion` | `partial_cmp` returning `None` for NaN | Fallback to `Ordering::Equal` |
-| `integration::soorat` | Grid allocation sized by caller-supplied floats (`SwarmField::from_agents`) | Non-finite/inverted bounds rejected; overflow-checked cell count capped at `SwarmField::MAX_CELLS` (2048²) |
-| `integration::soorat` | Out-of-grid or NaN agent positions | Rejected before the float→int cast (no saturation into cell 0) |
-| `pack` | `food_share` cost proportional to pack size | Closed-form O(1) computation |
-| `lifecycle` / `migration` | Zero/negative/NaN mass | Early return with 0.0 |
-| `circadian` | Zero/non-finite period; un-normalized phases | Early return; full modular phase wrap |
-| `coevolution` | Negative handling time pole in Type II response | Handling time floored at 0 |
-| `genetics` | Mutation accumulation drift | All trait values clamped to [0.0, 1.0] |
-| `stress` | Resilience depletion spiral | Resilience clamped to [0.0, 1.0], recovery possible |
-| `logging` | Double initialization when the host already installed a subscriber | `init()` never panics; `try_init()` reports it |
+- **No aborts in library code.** `src/` uses no `+?`, `-?`, `*?`, `panic`, `unwrap`, `assert_fatal` or `vec_push`.
+  Errors are value-form `Result`s carrying `JNT_ERR_*` codes.
+- **No allocation outside soorat.** Every other function works in the caller's or its own stack storage. soorat's
+  structures live in the caller's storage, own freelist blocks, and free them in `_drop`.
+- **Reentrant.** The library writes no global state except logging's level, which `jnt_log_init` sets once. Calls on
+  separate records may run on separate threads, and the stdlib's freelist takes a lock. A record is plain memory with
+  no lock: updating one record from two threads at once is a data race, where Rust's `&mut` made it a compile error.
+- **Correctly rounded transcendentals** ([ADR 003](docs/adr/003-correct-rounding-at-both-precisions.md)): the same
+  bits on every target.

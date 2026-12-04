@@ -2,12 +2,16 @@
 
 **Jantu** (Sanskrit: जन्तु — creature, living being) — ethology and creature behavior engine for the AGNOS ecosystem.
 
-> **Porting to Cyrius.** jantu is moving from Rust to Cyrius: 2.0.0 keeps 1.2.0's f32 types with correctly rounded
-> results, and 2.1.0 adds an f64 tier ([port plan](docs/development/jantu-port-plan.md)). The Rust crate 1.2.0 is
-> frozen in `rust-old/` and stays on [crates.io](https://crates.io/crates/jantu); the rest of this README describes
-> it until the port's release rewrites it.
+> **Cyrius 2.0.0.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
+> [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/jantu) for Rust
+> consumers. Every Rust module, test, benchmark and example has a Cyrius counterpart. The
+> [migration guide](docs/guides/migration-2.0.md) maps the API; the [state](docs/development/state.md) and the
+> [port plan](docs/development/jantu-port-plan.md) record how it was verified.
 
-Provides instinct modeling, survival drives, territorial behavior, social hierarchy, swarm intelligence, pack dynamics, and creature lifecycle scaling. The biological foundation layer that [bhava](https://github.com/MacCracken/bhava)'s human personality builds upon.
+Instincts and survival drives, stress and memory, social hierarchy, emotional contagion, swarm intelligence, pack
+hunting, foraging and game theory, mating and genetics, circadian rhythms and migration, with creature lifecycle
+scaling. The biological foundation layer that [bhava](https://github.com/MacCracken/bhava)'s human personality builds
+upon.
 
 ## Modules
 
@@ -35,76 +39,121 @@ Provides instinct modeling, survival drives, territorial behavior, social hierar
 | `kin` | Kin selection: Hamilton's rule, relatedness coefficients, inclusive fitness, alarm calling |
 | `landscape` | Landscape of fear: perceived risk, fear-foraging tradeoff, group dilution, habitat value |
 | `bridge` | Primitive-value bridges to raasta, vanaspati, badal, and garjan |
-| `integration::soorat` | Visualization data for soorat: agents, territories, migration paths, social graph, swarm field (feature `soorat-compat`) |
+| `soorat` | Visualization data for soorat: agents, territories, migration paths, social graph, swarm field |
 
-## Usage
+Each module is `src/<module>.cyr`. Every type has JSON (serde_json's text, byte for byte) and Rust's Debug text.
+Nothing allocates except soorat's structures, which you build into your own storage and drop; an allocation that
+fails is an error, never an abort. Logging is `jnt_log_init()`, reading `JANTU_LOG`.
 
-```rust
-use jantu::instinct::{DriveLevel, Instinct, InstinctType, dominant_instinct};
-use jantu::survival::select_threat_response;
+## Bundle
 
-// Model a creature's instincts
-let mut hunger = Instinct::new(InstinctType::Hunger);
-hunger.drive = DriveLevel::new(0.7);
-hunger.update_priority();
+| Profile | Bundle | Holds | Rust 1.2.0 features |
+|---------|--------|-------|--------------------|
+| `[lib]` | `dist/jantu.cyr` | every module above, f32 throughout, with JSON, Debug and logging | default, `std`, `logging`, `soorat-compat` |
 
-let mut fear = Instinct::new(InstinctType::Fear);
-fear.drive = DriveLevel::new(0.3);
-fear.update_priority();
+The compiler drops what a program never calls, so a consumer that never builds a soorat structure carries none of
+that code (`scripts/dce_check.py`). 2.1.0 adds the f64 tier and two more bundles, `[lib.f64]` and `[lib.dual]`.
 
-// Fear multiplier (2.0x) can override hunger (1.5x) even at lower drive
-let instincts = [hunger, fear];
-let dominant = dominant_instinct(&instincts);
+Names carry jantu's prefix: `kin::hamiltons_rule` is `jnt_hamiltons_rule`, `StressState` is `JntStressState`,
+`InstinctType::Hunger` is `JNT_INSTINCT_TYPE_HUNGER` (port plan D4).
+[ADR 002](docs/adr/002-port-api-divergences.md) lists every deliberate difference from the Rust API.
 
-// Threat response based on creature traits
-let response = select_threat_response(
-    0.8,  // aggression
-    0.6,  // speed
-    1.3,  // relative size (>1 = bigger than threat)
-    0.9,  // social rank
-);
+## Quick start
+
+Declare jantu in your `cyrius.cyml` (`cyrius deps` fetches the stdlib modules it needs):
+
+```toml
+[deps.jantu]
+git = "https://github.com/MacCracken/jantu"
+tag = "2.0.0"
+modules = ["dist/jantu.cyr"]
 ```
 
-## Features
+```cyrius
+include "dist/jantu.cyr"
 
-| Feature | Default | Description |
-|---------|---------|-------------|
-| *(none)* | yes | `no_std + alloc` — works on embedded targets and WASM |
-| `std` | no | Enables standard library (required for `logging`) |
-| `logging` | no | Tracing subscriber with `JANTU_LOG` env-filter |
-| `soorat-compat` | no | Visualization data structures for soorat rendering |
-| `personality` | no | Deprecated no-op, kept for compatibility ([bhava](https://github.com/MacCracken/bhava) depends on jantu via its `instinct` feature) |
+fn main(): i64 {
+    # A creature's instincts: fear's 2.0 multiplier outranks hunger's 1.5 at a lower drive (0.8 against 0.75).
+    var instincts: JntInstinct[2];
+    var hunger: *JntInstinct = &instincts;
+    var fear: *JntInstinct = hunger + 1;
+    var drive: JntDriveLevel;
+    jnt_instinct_new(hunger, JNT_INSTINCT_TYPE_HUNGER);
+    jnt_drive_level_new(&drive, f32_from(0.5));
+    hunger.drive = drive;
+    jnt_instinct_update_priority(hunger);
+    jnt_instinct_new(fear, JNT_INSTINCT_TYPE_FEAR);
+    jnt_drive_level_new(&drive, f32_from(0.4));
+    fear.drive = drive;
+    jnt_instinct_update_priority(fear);
+    var k = jnt_dominant_instinct(hunger, 2);            # 1: fear
 
-### Platform Support
+    # Threat response from a creature's traits: aggression, speed, relative size (> 1 is bigger), social rank.
+    var response = jnt_select_threat_response(f32_from(0.8), f32_from(0.6), f32_from(1.3), f32_from(0.9));
 
-- Native (all tier 1 targets)
-- `wasm32-unknown-unknown` (verified in CI)
-- `no_std` environments with `alloc` — verified on bare metal (`thumbv7em-none-eabihf`) in CI
-- MSRV: Rust 1.100 (edition 2024)
+    # A function that returns an f32 returns its bits in an i64: bind the result to a typed f32.
+    var pack: f32 = jnt_hunt_success_probability(6, f32_from(1.0));
+    return 0;
+}
 
-Float math: with `std`, jantu uses the platform's float intrinsics (fastest). Without `std`, it
-falls back to [`libm`](https://crates.io/crates/libm) — portable and bit-identical across platforms,
-but slower for `exp`/`powf`. **On hosted targets, enable `std` for best performance.**
+var rc = main();
+sys_exit_group(rc);
+```
+
+[`docs/examples/`](docs/examples/) holds the Rust crate's four examples in Cyrius, each with the output it prints,
+and [getting started](docs/guides/getting-started.md) walks through the API's shapes. Rust 1.2.0: `jantu = "1"` in
+`Cargo.toml`; its README is at tag `1.2.0`.
+
+## Accuracy
+
+Every result is the source's formula in binary32, in 1.2.0's operation order, with `exp`, `ln_1p`, `sin`, `cos` and
+`powf` correctly rounded, so it is the same on every target. The golden corpus (`tests/golden/`, 177,169 rows) holds
+each function's accurate value, written by Python models on MPFR (`scripts/oracle/`); no Rust runs anywhere (ADR
+001). Every row passes at 0 ulp on x86_64 ELF, x86_64 PE and aarch64. 1.2.0 called the platform's libm, so the two
+differ in the last bit wherever that libm misrounds (ADRs 003, 005).
+
+## Platforms
+
+x86_64 ELF, x86_64 PE and aarch64, each tested. A bare-metal program can use every function that neither allocates,
+logs nor reads or writes JSON. Cyrius has no WASM target: a WASM consumer stays on Rust 1.2.x (ADR 002 row 15).
 
 ## Consumers
 
-| Crate | Usage |
-|-------|-------|
+| Project | Usage |
+|---------|-------|
 | [kiran](https://github.com/MacCracken/kiran) | Game engine — creature AI behaviors, NPC instincts |
 | [joshua](https://github.com/MacCracken/joshua) | Simulation — population dynamics, predator-prey modeling |
 | [bhava](https://github.com/MacCracken/bhava) | Human personality — builds on jantu's animal instinct layer |
 | AGNOS science stack | Ethology research, behavioral modeling |
 
-## Design Principles
+They use the Rust crate 1.x today; [`state.md`](docs/development/state.md) tracks who has moved.
 
-- `no_std` by default — zero I/O, zero networking, minimal attack surface
-- `#[non_exhaustive]` on all public enums for forward compatibility
-- `#[must_use]` on all pure functions
-- `#[warn(missing_docs)]` enforced at compile time
-- All types implement `Serialize` + `Deserialize` (serde)
-- Zero `unsafe` code, zero `unwrap`/`panic` in library code
-- Feature-gated optional modules — consumers pull only what they need
+## Design principles
+
+- **Accuracy is the reference**: correctly rounded results, the same bits on every target, two implementations (the
+  Python models and the port) agreeing on every golden row.
+- **No allocation outside soorat**, and no aborts in library code: a failure is a value-form `Result` with a
+  `JNT_ERR_*` code.
+- **Results through out-pointers** and text into buffers you own (`jnt_sb_on`).
+- **Enums are append-only**, with explicit values that are never renumbered.
+- **Every public type has JSON codecs and Debug**, byte-identical to 1.2.0's serde_json and derived Debug.
+- **Every public function documented** (`cyrius doc --check`), and `#must_use` on every pure one.
+
+## Development
+
+```sh
+cyrius deps                                   # resolve dependencies (vendors lib/)
+cyrius build src/main.cyr build/jantu         # compile
+cyrius test                                   # tests/*.tcyr, the golden parity corpus among them
+cyrius bench                                  # benchmarks (docs/benchmarks-rust-v-cyrius.md)
+cyrius distlib --all                          # dist/jantu.cyr
+bash scripts/gates.sh                         # every gate, on x86_64 ELF, PE and aarch64
+```
+
+The golden corpus is written by `python3 -I -B scripts/oracle/gen.py --write .` before `cyrius test` (it is not
+committed; its digests are). See [CONTRIBUTING.md](CONTRIBUTING.md) for the cleanliness check and
+[CLAUDE.md](CLAUDE.md) for the work loop.
 
 ## License
 
-GPL-3.0-only
+GPL-3.0-only. See [LICENSE](LICENSE).

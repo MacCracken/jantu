@@ -51,6 +51,7 @@ python3 -I -B scripts/vendor_fmtf.py . --check    # src/fmtf.cyr against selah's
 python3 -I -B scripts/gen_f64.py . --check        # src/f64/ is the transform of the f32 tier
 bash scripts/probes/run.sh --gate                 # the M0 probes P0–P11 (without --gate: the measurements too)
 bash scripts/examples.sh                          # docs/examples/*.cyr: each one's output is its .expected
+python3 -I -B scripts/doc_snippets.py .           # every Cyrius block in the README and guides builds and runs
 ```
 
 Generated files are never edited by hand: `src/constants.cyr`, `src/ucd.cyr`, `src/<module>_data.cyr`, the

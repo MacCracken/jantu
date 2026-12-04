@@ -17,6 +17,9 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
 - **Docs**: `CLAUDE.md` rewritten for the Cyrius process (the f32 conventions, the generated f64 tier, no Rust in the
   tooling); `docs/development/roadmap.md` maps the 1.2.0 backlog to the port's releases; `docs/development/state.md`
   added.
+- **Docs for 2.0.0** (M7 part 2): the README, `docs/guides/getting-started.md`, `docs/architecture/README.md` (the
+  layers, a call's data flow, the two tiers, the reference), `CONTRIBUTING.md` and `SECURITY.md` rewritten for the
+  Cyrius library. `state.md`'s Source, Tests and Dependencies sections are brought up to the port as it stands.
 
 ### Added
 - **error** (M1 part 1, `src/error.cyr`, shared by both tiers):
@@ -234,6 +237,12 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   out-pointer (ADR 002 rows 4 and 5, as built). Its 3,488 rows pass at 0 ulp, the 834 class-C rows among them.
   `tests/bridge.tcyr` holds bridge.rs's 11 tests (45 assertions), and its f64 twin passes. The fuzz harness bounds
   every conversion on the input's bits.
+- **Migration guide** (M7 part 2): `docs/guides/migration-2.0.md` maps 1.2.0's API onto 2.0.0's, row by row from ADR
+  002: getting the library and the features, D4's names, the bits-in-an-`i64` f32 results and the f32 habits around
+  them, records and methods, slices and `Option`, enums and integers, the four deliberate behaviour changes, soorat's
+  ownership, JSON and Debug, errors, logging, accuracy and platforms.
+- **Doc snippets** (M7 part 2): `scripts/doc_snippets.py` (gates and CI) builds every Cyrius block of the README and
+  the guides, a fragment inside a `main` after the bundle's include, warning-free, and runs it: 14 of 14.
 - **examples** (M7 part 1; port-parity.md §38): 1.2.0's four examples as `docs/examples/basic.cyr`, `breeding.cyr`,
   `ecosystem.cyr` and `social_group.cyr`, each built on `dist/jantu.cyr` as a consumer builds.
   - **The reference:** `gen.py` writes each one's output, `docs/examples/<name>.expected`, from the same calls on its
