@@ -5,7 +5,8 @@
 # every function against the model at 0 ulp, the correctly rounded sines and powers among them. Beside them: the
 # obligate urge's floor and peaks, the strategies' NaN rules and a strategy that is no variant, the day saturated into
 # u16's range, the cost's flight, headwind and mass rules, every season boundary, and the four enums' codecs and
-# Debug. (Comments here name no precision: the f64 transform rewrites the word in comments too.)
+# Debug. Then the M5 exit's reference scenario, the two-peak migration over a year. (Comments here name no precision:
+# the f64 transform rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -424,6 +425,132 @@ fn codec_surface() {
     return 0;
 }
 
+# ── the M5 exit's reference scenario (gen.py's two_peak_scenario, as tests/parity.tcyr runs it) ──
+
+# A year's urge, a value a day: main allocates room for the wider tier's too.
+var _t_series = 0;
+
+# The peaks and troughs of the n cyclic values at v: a peak rises from its predecessor and is not below its successor,
+# a trough falls from its predecessor and is not above its successor. Writes [peaks, the first peak, the second,
+# troughs, the first trough] (-1 for none) to the five words at out. Returns 0.
+fn extrema(v, n, out): i64 {
+    var peaks = 0;
+    var p1 = 0 - 1;
+    var p2 = 0 - 1;
+    var troughs = 0;
+    var t1 = 0 - 1;
+    var k = 0;
+    while (k < n) {
+        var pk = k - 1;
+        if (pk < 0) { pk = n - 1; }
+        var nk = k + 1;
+        if (nk == n) { nk = 0; }
+        var prev: f32 = _jnt_at(v, pk);
+        var here: f32 = _jnt_at(v, k);
+        var next: f32 = _jnt_at(v, nk);
+        if (here > prev && here >= next) {
+            if (peaks == 0) { p1 = k; }
+            if (peaks == 1) { p2 = k; }
+            peaks = peaks + 1;
+        }
+        if (here < prev && here <= next) {
+            if (troughs == 0) { t1 = k; }
+            troughs = troughs + 1;
+        }
+        k = k + 1;
+    }
+    store64(out, peaks);
+    store64(out + 8, p1);
+    store64(out + 16, p2);
+    store64(out + 24, troughs);
+    store64(out + 32, t1);
+    return 0;
+}
+
+# Fills _t_series with the strategy's urge on days 0 … 364 and its extrema into out (as extrema). Returns 0.
+fn year(strategy, food: f32, temp: f32, out): i64 {
+    var d = 0;
+    while (d < 365) {
+        var u: f32 = jnt_migratory_urge(d, food, temp, strategy);
+        _jnt_put(_t_series, d, u);
+        d = d + 1;
+    }
+    return extrema(_t_series, 365, out);
+}
+
+# The mean urge over the days of _t_series in the season sn, or over the whole year for -1: a sum from +0 over the
+# count. Returns the bits.
+fn year_mean(sn): i64 {  # f32
+    var total: f32 = f32_from(0.0);
+    var n = 0;
+    var d = 0;
+    while (d < 365) {
+        if (sn < 0 || jnt_season_from_day(d) == sn) {
+            var v: f32 = _jnt_at(_t_series, d);
+            total = total + v;
+            n = n + 1;
+        }
+        d = d + 1;
+    }
+    var nf: f32 = _jnt_of_int(n);
+    var m: f32 = total / nf;
+    return m;
+}
+
+# The M5 exit's two-peak migration (Gwinner 1977, 1996; Berthold 1996), in both tiers. An obligate migrant's urge
+# (its Zugunruhe) peaks twice a year, at the spring and autumn passages (days 91 and 274), and bottoms at the solstices
+# (two troughs, the first on day 0); its spring and autumn means exceed its summer and winter ones; its year's mean is
+# 0.2 + 0.8·(2/π), |sin|'s mean; and the conditions do not move it. A partial migrant in plenty keeps the two peaks
+# at 0.4 of the pulse (its mean 0.4·(2/π)); in poor conditions its peaks stay put. The facultative, nomadic and
+# sedentary urges follow no calendar: no peak, no trough, the same mean in every season.
+fn two_peak_scenario() {
+    test_group("migration: the two-peak scenario");
+    var ext[40];
+    var half: f32 = f32_from(0.5);
+    var one: f32 = f32_from(1.0);
+    var tol: f32 = f32_from(0.0001);
+    var two_pi: f32 = f32_from(0.6366197723675814);
+    year(JNT_MIGRATION_STRATEGY_OBLIGATE, half, half, &ext);
+    assert(load64(&ext) == 2 && load64(&ext + 8) == 91 && load64(&ext + 16) == 274, "obligate: peaks on 91 and 274");
+    assert(load64(&ext + 24) == 2 && load64(&ext + 32) == 0, "obligate: troughs at the solstices, from day 0");
+    var sp: f32 = year_mean(JNT_SEASON_SPRING);
+    var su: f32 = year_mean(JNT_SEASON_SUMMER);
+    var au: f32 = year_mean(JNT_SEASON_AUTUMN);
+    var wi: f32 = year_mean(JNT_SEASON_WINTER);
+    assert(sp > su && sp > wi && au > su && au > wi, "obligate: the passage seasons above summer and winter");
+    var ym: f32 = year_mean(0 - 1);
+    var p8: f32 = f32_from(0.8) * two_pi;
+    var want: f32 = f32_from(0.2) + p8;
+    assert(near(ym, want, tol), "obligate: the year's mean 0.2 + 0.8·(2/π)");
+    year(JNT_MIGRATION_STRATEGY_OBLIGATE, f32_from(0.1), f32_from(0.2), &ext);
+    var ym2: f32 = year_mean(0 - 1);
+    assert(ym2 == ym, "obligate: the conditions do not move it");
+    year(JNT_MIGRATION_STRATEGY_PARTIAL, one, one, &ext);
+    assert(load64(&ext) == 2 && load64(&ext + 8) == 91 && load64(&ext + 16) == 274, "partial in plenty: two peaks");
+    var pm: f32 = year_mean(0 - 1);
+    var pw: f32 = f32_from(0.4) * two_pi;
+    assert(near(pm, pw, tol), "partial in plenty: the year's mean 0.4·(2/π)");
+    year(JNT_MIGRATION_STRATEGY_PARTIAL, f32_from(0.1), f32_from(0.2), &ext);
+    assert(load64(&ext) == 2 && load64(&ext + 8) == 91 && load64(&ext + 16) == 274, "partial in want: the same peaks");
+    var k = 0;
+    while (k < 3) {
+        var st = JNT_MIGRATION_STRATEGY_FACULTATIVE;
+        if (k == 1) { st = JNT_MIGRATION_STRATEGY_NOMADIC; }
+        if (k == 2) { st = JNT_MIGRATION_STRATEGY_SEDENTARY; }
+        year(st, f32_from(0.1), f32_from(0.2), &ext);
+        assert(load64(&ext) == 0 && load64(&ext + 24) == 0, "no calendar: neither peak nor trough");
+        var all: f32 = year_mean(0 - 1);
+        var sn = 0;
+        while (sn < JNT_SEASON_COUNT) {
+            var m: f32 = year_mean(sn);
+            assert(near(m, all, f32_from(0.00001)), "no calendar: every season's mean the year's");
+            sn = sn + 1;
+        }
+        k = k + 1;
+    }
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -452,6 +579,8 @@ fn main() {
     cost_surface();
     season_surface();
     codec_surface();
+    _t_series = alloc(4096);
+    two_peak_scenario();
     return assert_summary();
 }
 

@@ -85,10 +85,11 @@
 #   C, their `powf` at 0 ulp), and LifeStage's codec and Debug;
 # - `circadian` rows (M5 part 1): src/circadian.cyr, the f32 tier: CircadianClock's constructor, activity_level and
 #   drive_modifier (class C, on raw clocks; the rest drive an `i:` token), zeitgeber_correction, and the codecs and
-#   Debug of ActivityPattern and CircadianClock;
+#   Debug of ActivityPattern and CircadianClock; the M5 exit's scenarios (scripted here as gen.py scripts them): the
+#   daily waveform (class C), entrainment ten days a row (class T), a single day, and the range of entrainment;
 # - `migration` rows (M5 part 2): src/migration.cyr, the f32 tier: migratory_urge and migration_energy_cost (class C;
 #   the day and the flight flag `i:` tokens, the day saturated into u16's range), season_from_day, and the codecs and
-#   Debug of MigrationStrategy, Season, MigrationPhase and NavigationMethod;
+#   Debug of MigrationStrategy, Season, MigrationPhase and NavigationMethod; the M5 exit's two-peak year (class C);
 # - `bridge` rows (M5 part 3): src/bridge.cyr, the f32 tier: the eight conversions, target_to_direction on two arrays
 #   built here (its three components the outputs), the arrival radius's group size an `i:` token saturated into u32's
 #   range, temperature_to_activity_scale (class C, its `expf` at 0 ulp), and the footstep pair as two outputs;
@@ -2781,11 +2782,175 @@ fn _par_got_clock(p: *JntCircadianClock): i64 {
     return 1;
 }
 
+# ── the M5 exit's scripts (gen.py's cyc_extrema, waveform_scenario, entrain_day, entrainment_range and
+# two_peak_scenario) ──
+
+# A series of up to 1,800 values (a waveform's minutes, a year's days), consecutive.
+var _par_series[7200];
+
+# The peaks and troughs of the n cyclic values at v: a peak rises from its predecessor and is not below its successor,
+# a trough falls from its predecessor and is not above its successor. Writes [peaks, the first peak, the second,
+# troughs, the first trough] (-1 for none) to the five words at out. Returns 0.
+fn _par_cyc_extrema(v, n, out): i64 {
+    var peaks = 0;
+    var p1 = 0 - 1;
+    var p2 = 0 - 1;
+    var troughs = 0;
+    var t1 = 0 - 1;
+    var k = 0;
+    while (k < n) {
+        var pk = k - 1;
+        if (pk < 0) { pk = n - 1; }
+        var nk = k + 1;
+        if (nk == n) { nk = 0; }
+        var prev: f32 = _jnt_at(v, pk);
+        var here: f32 = _jnt_at(v, k);
+        var next: f32 = _jnt_at(v, nk);
+        if (here > prev && here >= next) {
+            if (peaks == 0) { p1 = k; }
+            if (peaks == 1) { p2 = k; }
+            peaks = peaks + 1;
+        }
+        if (here < prev && here <= next) {
+            if (troughs == 0) { t1 = k; }
+            troughs = troughs + 1;
+        }
+        k = k + 1;
+    }
+    store64(out, peaks);
+    store64(out + 8, p1);
+    store64(out + 16, p2);
+    store64(out + 24, troughs);
+    store64(out + 32, t1);
+    return 0;
+}
+
+# One day of the entrainment script: the correction at dawn (stored at c), then the free run's 24 − τ. Returns the new
+# phase's bits.
+fn _par_entrain_day(phi: f32, light: f32, tau: f32, rate: f32, c): i64 {
+    var z: f32 = jnt_zeitgeber_correction(phi, light, tau, rate);
+    store32(c, load32(&z));
+    var a: f32 = phi + z;
+    var drift: f32 = f32_from(24.0) - tau;
+    var r: f32 = a + drift;
+    return r;
+}
+
+# 1 when a clock of period tau started at the light's phase moves no more than 0.001 h on the last of 365 days.
+fn _par_entrains(tau: f32, light: f32, rate: f32): i64 {
+    var phi: f32 = light;
+    var prev: f32 = light;
+    var cz: f32 = f32_from(0.0);
+    var d = 0;
+    while (d < 365) {
+        prev = phi;
+        var nx: f32 = _par_entrain_day(phi, light, tau, rate, &cz);
+        phi = nx;
+        d = d + 1;
+    }
+    var diff: f32 = phi - prev;
+    var ad: f32 = _jnt_abs(diff);
+    if (ad <= f32_from(0.001)) { return 1; }
+    return 0;
+}
+
+# The first k in 1 … 80 at which τ = 24 + sign·k/10 fails to entrain, or -1.
+fn _par_entrain_first_fail(light: f32, rate: f32, sign): i64 {
+    var k = 1;
+    while (k <= 80) {
+        var kf: f32 = _jnt_of_int(k);
+        var step: f32 = kf / f32_from(10.0);
+        var tau: f32 = f32_from(24.0) + step;
+        if (sign < 0) { tau = f32_from(24.0) - step; }
+        if (_par_entrains(tau, light, rate) == 0) { return k; }
+        k = k + 1;
+    }
+    return 0 - 1;
+}
+
+# One `circadian::scenario::*` row (the M5 exit), or 0 for another name.
+fn _par_circadian_scenario(fp, fl): i64 {
+    if (_par_eq(fp, fl, "circadian::scenario::entrainment") == 1) {
+        var tau: f32 = _par_in(0);
+        var light: f32 = _par_in(1);
+        var rate: f32 = _par_in(2);
+        var phi: f32 = _par_in(3);
+        var cz: f32 = f32_from(0.0);
+        var d = 0;
+        while (d < 10) {
+            var nx: f32 = _par_entrain_day(phi, light, tau, rate, &cz);
+            phi = nx;
+            d = d + 1;
+        }
+        _par_got_g(load32(&phi));
+        _par_got_g(load32(&cz));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "circadian::scenario::entrainment_day") == 1) {
+        var t1: f32 = _par_in(0);
+        var l1: f32 = _par_in(1);
+        var r1: f32 = _par_in(2);
+        var p1: f32 = _par_in(3);
+        var c1: f32 = f32_from(0.0);
+        var n1: f32 = _par_entrain_day(p1, l1, t1, r1, &c1);
+        _par_got_g(load32(&n1));
+        _par_got_g(load32(&c1));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "circadian::scenario::entrainment_range") == 1) {
+        var lr: f32 = _par_in(0);
+        var rr: f32 = _par_in(1);
+        _par_got_i(_par_entrain_first_fail(lr, rr, 1));
+        _par_got_i(_par_entrain_first_fail(lr, rr, 0 - 1));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "circadian::scenario::waveform") == 1) {
+        var ck: JntCircadianClock;
+        if (_par_clock_in(&ck, 0) != 1) { return 0 - 1; }
+        var steps = _par_in(4);
+        if (steps < 1 || steps > 1800) { return 0 - 1; }
+        var total: f32 = f32_from(0.0);
+        var k = 0;
+        while (k < steps) {
+            var kf: f32 = _jnt_of_int(k);
+            var hour: f32 = kf / f32_from(60.0);
+            var a: f32 = jnt_circadian_clock_activity_level(&ck, hour);
+            _jnt_put(&_par_series, k, a);
+            k = k + 1;
+        }
+        var ext[40];
+        _par_cyc_extrema(&_par_series, steps, &ext);
+        var hi: f32 = _jnt_at(&_par_series, 0);
+        var lo: f32 = hi;
+        k = 0;
+        while (k < steps) {
+            var v: f32 = _jnt_at(&_par_series, k);
+            total = total + v;
+            if (v > hi) { hi = v; }
+            if (v < lo) { lo = v; }
+            k = k + 1;
+        }
+        var sf: f32 = _jnt_of_int(steps);
+        var mean: f32 = total / sf;
+        _par_got_i(load64(&ext));
+        _par_got_i(load64(&ext + 8));
+        _par_got_i(load64(&ext + 24));
+        _par_got_i(load64(&ext + 32));
+        _par_got_g(load32(&mean));
+        _par_got_g(load32(&hi));
+        _par_got_g(load32(&lo));
+        return 1;
+    }
+    return 0;
+}
+
 # One `circadian` row (src/circadian.cyr, src/circadian_shared.cyr and src/circadian_data.cyr).
 fn _par_circadian(fp, fl): i64 {
     var hdr[24];
     var buf[_PAR_TEXT_CAP];
     var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var sc = _par_circadian_scenario(fp, fl);
+    if (sc != 0) { return sc; }
     var ck: JntCircadianClock;
     if (_par_eq(fp, fl, "circadian::CircadianClock::new") == 1) {
         var pt = _par_variant_in(0, _JNT_ACTIVITY_PATTERN_NAMES, JNT_ACTIVITY_PATTERN_COUNT);
@@ -2837,6 +3002,52 @@ fn _par_circadian(fp, fl): i64 {
 
 # One `migration` row (src/migration.cyr and src/migration_shared.cyr).
 fn _par_migration(fp, fl): i64 {
+    if (_par_eq(fp, fl, "migration::scenario::two_peak") == 1) {
+        var ts = _par_variant_in(0, _JNT_MIGRATION_STRATEGY_NAMES, JNT_MIGRATION_STRATEGY_COUNT);
+        if (ts < 0) { return 0 - 1; }
+        var tf: f32 = _par_in(1);
+        var tt: f32 = _par_in(2);
+        var zero: f32 = f32_from(0.0);
+        var sums: f32[4];
+        var counts[32];
+        var q = 0;
+        while (q < 4) {
+            sums[q] = zero;
+            store64(&counts + 8 * q, 0);
+            q = q + 1;
+        }
+        var total: f32 = zero;
+        var d = 0;
+        while (d < 365) {
+            var u: f32 = jnt_migratory_urge(d, tf, tt, ts);
+            _jnt_put(&_par_series, d, u);
+            total = total + u;
+            var sn = jnt_season_from_day(d);
+            var cur: f32 = sums[sn];
+            var nxt: f32 = cur + u;
+            sums[sn] = nxt;
+            store64(&counts + 8 * sn, load64(&counts + 8 * sn) + 1);
+            d = d + 1;
+        }
+        var ext[40];
+        _par_cyc_extrema(&_par_series, 365, &ext);
+        q = 0;
+        while (q < 5) {
+            _par_got_i(load64(&ext + 8 * q));
+            q = q + 1;
+        }
+        var mean: f32 = total / f32_from(365.0);
+        _par_got_g(load32(&mean));
+        q = 0;
+        while (q < 4) {
+            var sq: f32 = sums[q];
+            var cf: f32 = _jnt_of_int(load64(&counts + 8 * q));
+            var sm: f32 = sq / cf;
+            _par_got_g(load32(&sm));
+            q = q + 1;
+        }
+        return 1;
+    }
     if (_par_eq(fp, fl, "migration::migratory_urge") == 1) {
         var st = _par_variant_in(3, _JNT_MIGRATION_STRATEGY_NAMES, JNT_MIGRATION_STRATEGY_COUNT);
         if (st < 0) { return 0 - 1; }
@@ -3328,6 +3539,8 @@ fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "migration::migratory_urge") == 1) { return 0; }
     if (_par_eq(fp, fl, "migration::migration_energy_cost") == 1) { return 0; }
     if (_par_eq(fp, fl, "bridge::temperature_to_activity_scale") == 1) { return 0; }
+    if (_par_eq(fp, fl, "circadian::scenario::waveform") == 1) { return 0; }
+    if (_par_eq(fp, fl, "migration::scenario::two_peak") == 1) { return 0; }
     return 0 - 1;
 }
 

@@ -5,8 +5,8 @@
 # every function against the model at 0 ulp, the correctly rounded cosines among them. Beside them: the defaults, the
 # curve's exact peak and trough, the mirror of the diurnal and nocturnal curves, a NaN hour and a pattern that is no
 # variant, the zeitgeber at exactly half a period, on cumulative hours, and with NaN, infinite and out-of-range
-# arguments, and the codecs and Debug. (Comments here name no precision: the f64 transform rewrites the word in
-# comments too.)
+# arguments, and the codecs and Debug. Then the M5 exit's reference scenarios: the daily activity waveform and
+# entrainment to a light cycle. (Comments here name no precision: the f64 transform rewrites the word in comments too.)
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -466,6 +466,266 @@ fn codec_surface() {
     return 0;
 }
 
+# ── the M5 exit's reference scenarios (gen.py's scripts, as tests/parity.tcyr runs them) ──
+
+# A series of up to 1,800 values, consecutive: main allocates room for the wider tier's too.
+var _t_series = 0;
+
+# |a - b| < tol.
+fn near(a: f32, b: f32, tol: f32): i64 {
+    var d: f32 = a - b;
+    var ad: f32 = _jnt_abs(d);
+    if (ad < tol) { return 1; }
+    return 0;
+}
+
+# The peaks and troughs of the n cyclic values at v: a peak rises from its predecessor and is not below its successor,
+# a trough falls from its predecessor and is not above its successor. Writes [peaks, the first peak, the second,
+# troughs, the first trough] (-1 for none) to the five words at out. Returns 0.
+fn extrema(v, n, out): i64 {
+    var peaks = 0;
+    var p1 = 0 - 1;
+    var p2 = 0 - 1;
+    var troughs = 0;
+    var t1 = 0 - 1;
+    var k = 0;
+    while (k < n) {
+        var pk = k - 1;
+        if (pk < 0) { pk = n - 1; }
+        var nk = k + 1;
+        if (nk == n) { nk = 0; }
+        var prev: f32 = _jnt_at(v, pk);
+        var here: f32 = _jnt_at(v, k);
+        var next: f32 = _jnt_at(v, nk);
+        if (here > prev && here >= next) {
+            if (peaks == 0) { p1 = k; }
+            if (peaks == 1) { p2 = k; }
+            peaks = peaks + 1;
+        }
+        if (here < prev && here <= next) {
+            if (troughs == 0) { t1 = k; }
+            troughs = troughs + 1;
+        }
+        k = k + 1;
+    }
+    store64(out, peaks);
+    store64(out + 8, p1);
+    store64(out + 16, p2);
+    store64(out + 24, troughs);
+    store64(out + 32, t1);
+    return 0;
+}
+
+# Fills _t_series with the clock's activity at each minute of steps, hour k/60, and its extrema into out (as
+# extrema). Returns 0.
+fn wave(p: *JntCircadianClock, steps, out): i64 {
+    var k = 0;
+    while (k < steps) {
+        var kf: f32 = _jnt_of_int(k);
+        var hour: f32 = kf / f32_from(60.0);
+        var a: f32 = jnt_circadian_clock_activity_level(p, hour);
+        _jnt_put(_t_series, k, a);
+        k = k + 1;
+    }
+    return extrema(_t_series, steps, out);
+}
+
+# The mean of the first n values of _t_series, a sum from +0 over the count. Returns the bits.
+fn series_mean(n): i64 {  # f32
+    var total: f32 = f32_from(0.0);
+    var k = 0;
+    while (k < n) {
+        var v: f32 = _jnt_at(_t_series, k);
+        total = total + v;
+        k = k + 1;
+    }
+    var nf: f32 = _jnt_of_int(n);
+    var m: f32 = total / nf;
+    return m;
+}
+
+# The highest of the first n values of _t_series when hi is nonzero, else the lowest. Returns the bits.
+fn series_extreme(n, hi): i64 {  # f32
+    var best: f32 = _jnt_at(_t_series, 0);
+    var k = 1;
+    while (k < n) {
+        var v: f32 = _jnt_at(_t_series, k);
+        if (hi != 0 && v > best) { best = v; }
+        if (hi == 0 && v < best) { best = v; }
+        k = k + 1;
+    }
+    return best;
+}
+
+# A clock of the pattern with the period and offset given and an amplitude of 0.7, into *p. Returns 0.
+fn clock_of(p: *JntCircadianClock, pattern, period: f32, offset: f32): i64 {
+    jnt_circadian_clock_new(p, pattern);
+    p.period_hours = period;
+    p.phase_offset = offset;
+    return 0;
+}
+
+# The M5 exit's daily waveform (Aschoff 1966; Daan & Aschoff 1975), in both tiers, a sample a minute at an amplitude
+# of 0.7. A diurnal clock peaks once, at noon (minute 720), and bottoms at midnight; a nocturnal one the reverse; a
+# crepuscular one twice, at dawn and dusk (360 and 1080), with troughs at midnight and noon; a cathemeral one is flat
+# at 1. An offset of 2 h moves the peak to 840; on a 30-hour planet the diurnal peak is at hour 15 (900) and the
+# crepuscular ones at 450 and 1350. Each curve spans [1 − 0.7, 1] with mean 1 − 0.7/2.
+fn waveform_scenario() {
+    test_group("circadian: the daily waveform scenario");
+    var ck: JntCircadianClock;
+    var ext[40];
+    var day: f32 = f32_from(24.0);
+    var zero: f32 = f32_from(0.0);
+    var tol: f32 = f32_from(0.00001);
+    var mid: f32 = f32_from(0.65);
+    clock_of(&ck, JNT_ACTIVITY_PATTERN_DIURNAL, day, zero);
+    wave(&ck, 1440, &ext);
+    assert(load64(&ext) == 1 && load64(&ext + 8) == 720, "diurnal: one peak, at noon");
+    assert(load64(&ext + 24) == 1 && load64(&ext + 32) == 0, "diurnal: one trough, at midnight");
+    var dm: f32 = series_mean(1440);
+    var dh: f32 = series_extreme(1440, 1);
+    var dl: f32 = series_extreme(1440, 0);
+    assert(near(dm, mid, tol), "diurnal: mean 1 − amplitude/2");
+    assert(near(dh, f32_from(1.0), tol) && near(dl, f32_from(0.3), tol), "diurnal: from 1 − amplitude to 1");
+    clock_of(&ck, JNT_ACTIVITY_PATTERN_NOCTURNAL, day, zero);
+    wave(&ck, 1440, &ext);
+    assert(load64(&ext) == 1 && load64(&ext + 8) == 0, "nocturnal: one peak, at midnight");
+    assert(load64(&ext + 24) == 1 && load64(&ext + 32) == 720, "nocturnal: one trough, at noon");
+    var nm: f32 = series_mean(1440);
+    assert(near(nm, mid, tol), "nocturnal: mean 1 − amplitude/2");
+    clock_of(&ck, JNT_ACTIVITY_PATTERN_CREPUSCULAR, day, zero);
+    wave(&ck, 1440, &ext);
+    assert(load64(&ext) == 2 && load64(&ext + 8) == 360 && load64(&ext + 16) == 1080, "crepuscular: dawn and dusk");
+    assert(load64(&ext + 24) == 2 && load64(&ext + 32) == 0, "crepuscular: two troughs, the first at midnight");
+    var cm: f32 = series_mean(1440);
+    assert(near(cm, mid, tol), "crepuscular: mean 1 − amplitude/2");
+    clock_of(&ck, JNT_ACTIVITY_PATTERN_CATHEMERAL, day, zero);
+    wave(&ck, 1440, &ext);
+    assert(load64(&ext) == 0 && load64(&ext + 24) == 0, "cathemeral: neither peak nor trough");
+    var km: f32 = series_mean(1440);
+    assert(km == f32_from(1.0), "cathemeral: always 1");
+    clock_of(&ck, JNT_ACTIVITY_PATTERN_DIURNAL, day, f32_from(2.0));
+    wave(&ck, 1440, &ext);
+    assert(load64(&ext + 8) == 840 && load64(&ext + 32) == 120, "an offset of 2 h: the peak at 14:00");
+    clock_of(&ck, JNT_ACTIVITY_PATTERN_DIURNAL, f32_from(30.0), zero);
+    wave(&ck, 1800, &ext);
+    assert(load64(&ext) == 1 && load64(&ext + 8) == 900, "a 30-hour day: the peak at hour 15");
+    clock_of(&ck, JNT_ACTIVITY_PATTERN_CREPUSCULAR, f32_from(30.0), zero);
+    wave(&ck, 1800, &ext);
+    assert(load64(&ext + 8) == 450 && load64(&ext + 16) == 1350, "a 30-hour day: dawn and dusk at 7.5 and 22.5");
+    return 0;
+}
+
+# One day of the entrainment script: the correction at dawn toward the light's phase, then a day's free run, which
+# moves the clock's phase at the next dawn by 24 − τ. Returns the bits.
+fn entrain_day(phi: f32, light: f32, tau: f32, rate: f32): i64 {  # f32
+    var z: f32 = jnt_zeitgeber_correction(phi, light, tau, rate);
+    var a: f32 = phi + z;
+    var drift: f32 = f32_from(24.0) - tau;
+    var r: f32 = a + drift;
+    return r;
+}
+
+# The clock's phase after n days of the script from phi. Returns the bits.
+fn entrain_run(phi: f32, light: f32, tau: f32, rate: f32, n): i64 {  # f32
+    var x: f32 = phi;
+    var d = 0;
+    while (d < n) {
+        var nx: f32 = entrain_day(x, light, tau, rate);
+        x = nx;
+        d = d + 1;
+    }
+    return x;
+}
+
+# 1 when a clock of period tau started at the light's phase moves no more than 0.001 h on the last of 365 days.
+fn entrains(tau: f32, light: f32, rate: f32): i64 {
+    var before: f32 = entrain_run(light, light, tau, rate, 364);
+    var after: f32 = entrain_day(before, light, tau, rate);
+    var d: f32 = after - before;
+    var ad: f32 = _jnt_abs(d);
+    if (ad <= f32_from(0.001)) { return 1; }
+    return 0;
+}
+
+# The first k in 1 … 80 at which τ = 24 + sign·k/10 fails to entrain, or -1.
+fn first_fail(light: f32, rate: f32, sign): i64 {
+    var k = 1;
+    while (k <= 80) {
+        var kf: f32 = _jnt_of_int(k);
+        var step: f32 = kf / f32_from(10.0);
+        var tau: f32 = f32_from(24.0) + step;
+        if (sign < 0) { tau = f32_from(24.0) - step; }
+        if (entrains(tau, light, rate) == 0) { return k; }
+        k = k + 1;
+    }
+    return 0 - 1;
+}
+
+# The M5 exit's entrainment (Aschoff 1965; Pittendrigh & Daan 1976), in both tiers, the light at the clock's hour 6. A
+# clock whose free-running period is 25 h settles, at rate 0.2, where the daily correction cancels the drift: φ* =
+# 6 + (24 − 25)/0.2 = 1, five hours behind the light, from either start; one of 23.5 h, at rate 0.1, settles 5 h ahead
+# (11). A 24-hour clock settles on the light, halving its lead each day at rate 0.5 (2, 4, 5, 5.5, 5.75 exactly). A
+# 28-hour clock at rate 0.1 is past the correction's reach and keeps slipping, a cycle and more each 60 days. The
+# range: entrainment holds while |24 − τ| ≤ rate·τ/2, so the longest period that entrains is 24/(1 − rate/2) and the
+# shortest 24/(1 + rate/2); the script's first failing tenth-hour periods bracket both, at each of four rates.
+fn entrainment_scenario() {
+    test_group("circadian: the entrainment scenario");
+    var light: f32 = f32_from(6.0);
+    var tol: f32 = f32_from(0.0001);
+    var r2: f32 = f32_from(0.2);
+    var long_a: f32 = entrain_run(light, light, f32_from(25.0), r2, 120);
+    var long_b: f32 = entrain_run(f32_from(15.0), light, f32_from(25.0), r2, 120);
+    assert(near(long_a, f32_from(1.0), tol) && near(long_b, f32_from(1.0), tol), "τ = 25 h: 5 h behind the light");
+    var short: f32 = entrain_run(light, light, f32_from(23.5), f32_from(0.1), 200);
+    assert(near(short, f32_from(11.0), tol), "τ = 23.5 h: 5 h ahead of the light");
+    var half: f32 = f32_from(0.5);
+    var day: f32 = f32_from(24.0);
+    var p1: f32 = entrain_day(f32_from(2.0), light, day, half);
+    var p2: f32 = entrain_day(p1, light, day, half);
+    var p3: f32 = entrain_day(p2, light, day, half);
+    var p4: f32 = entrain_day(p3, light, day, half);
+    assert(p1 == f32_from(4.0) && p2 == f32_from(5.0), "τ = 24 h at rate 0.5: the lead halves, 4 then 5");
+    assert(p3 == f32_from(5.5) && p4 == f32_from(5.75), "then 5.5 and 5.75");
+    var r1: f32 = f32_from(0.1);
+    var s60: f32 = entrain_run(light, light, f32_from(28.0), r1, 60);
+    var s120: f32 = entrain_run(s60, light, f32_from(28.0), r1, 60);
+    var slip: f32 = s60 - s120;
+    assert(slip > f32_from(28.0), "τ = 28 h at rate 0.1: no entrainment, a cycle and more slipped in 60 days");
+    var q = 0;
+    while (q < 4) {
+        var rate: f32 = f32_from(0.05);
+        if (q == 1) { rate = r1; }
+        if (q == 2) { rate = r2; }
+        if (q == 3) { rate = f32_from(0.3); }
+        var hr: f32 = rate * half;
+        var one: f32 = f32_from(1.0);
+        var dl: f32 = one - hr;
+        var ds: f32 = one + hr;
+        var lim_long: f32 = day / dl;
+        var lim_short: f32 = day / ds;
+        var kl = first_fail(light, rate, 1);
+        var ks = first_fail(light, rate, 0 - 1);
+        var kl0: f32 = _jnt_of_int(kl - 1);
+        var kl1: f32 = _jnt_of_int(kl);
+        var ks0: f32 = _jnt_of_int(ks - 1);
+        var ks1: f32 = _jnt_of_int(ks);
+        var ten: f32 = f32_from(10.0);
+        var a0: f32 = kl0 / ten;
+        var a1: f32 = kl1 / ten;
+        var b0: f32 = ks0 / ten;
+        var b1: f32 = ks1 / ten;
+        var la: f32 = day + a0;
+        var lb: f32 = day + a1;
+        var sa: f32 = day - b1;
+        var sb: f32 = day - b0;
+        assert(kl > 0 && la < lim_long && lim_long <= lb, "the longest entraining period: 24/(1 − rate/2)");
+        assert(ks > 0 && sa < lim_short && lim_short <= sb, "the shortest: 24/(1 + rate/2)");
+        q = q + 1;
+    }
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
@@ -491,6 +751,9 @@ fn main() {
     clock_surface();
     zeitgeber_surface();
     codec_surface();
+    _t_series = alloc(14400);
+    waveform_scenario();
+    entrainment_scenario();
     return assert_summary();
 }
 

@@ -51,8 +51,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | The binary32 sin's and cos's fast path (probe P15: all 2³² arguments of each) | done 2026-12-03 |
 | M5 part 2: migration (its strategies, seasons, phases and navigation, the urge on the correctly rounded `sin`, the energy cost on `powf`) | done 2026-12-03 |
 | M5 part 3: bridge (the eight conversions to and from raasta's, vanaspati's, badal's and garjan's values) | done 2026-12-03 |
-| M5 exit: the reference scenarios (1.2.0's two-peak migration over the year, the activity waveform through the day, entrainment over days) | next |
+| M5 exit: the reference scenarios (the daily activity waveform, entrainment to a light cycle, the two-peak migration) | done 2026-12-03: **M5 complete** |
+| M6: soorat (AgentField, TerritoryMap, MigrationPath, SocialGraph, SwarmField, freelist-owned) | next |
 | M3–M7 (2.0.0, f32 tier), M8 (2.1.0, f64 tier) | — |
+
+**The M5 exit, 2026-12-03** (port-parity.md §34): port plan §6.2's scenarios for M5's modules, as M3's and M4's.
+- **circadian** (716 rows): the daily activity waveform (Aschoff; Daan & Aschoff), a sample a minute (36, class C):
+  diurnal peaks once at noon, nocturnal at midnight, crepuscular twice at dawn and dusk, cathemeral flat; the mean is
+  1 − amplitude/2. Entrainment to a light cycle (Aschoff; Pittendrigh & Daan), day by day on `zeitgeber_correction`
+  (672 class T rows, 8 B): a clock settles at the phase angle light + (24 − τ)/rate and keeps slipping outside the
+  range of entrainment, whose edges 24/(1 ∓ rate/2) the first failing periods bracket at four rates.
+- **migration** (15 rows, class C): the two-peak year (Gwinner; Berthold). The obligate urge peaks on days 91 and 274
+  and bottoms at the solstices, its passage seasons above the others, its mean 0.2 + 0.8·(2/π); the condition-driven
+  strategies follow no calendar.
+- **Rows and tests:** 731 rows, all ok on the first run, every earlier row unchanged (the committed generator's rows
+  are a prefix of the new ones); the corpus is 176,200 rows on four targets. The suites gain the scenario tests in
+  both tiers: circadian 118 assertions, migration 106.
+- **M5 totals:** three modules, all 51 of their Rust tests (41 unit, 10 doc), 8 of 8 benches, bhava's alertness shape
+  (232 rows), the binary32 sin's and cos's fast path (P15), and 731 scenario rows. The ledger has 347 of 363 tests
+  ported, the 16 left all soorat's.
+- **Gates:** `scripts/gates.sh` exits 0 in 529 s; coverage 438 of 441 functions (99%).
 
 **M5 part 3, 2026-12-03** (port-parity.md §33):
 - **`src/bridge.cyr`** (the f32 tier; no shared or data file): the eight conversions, `target_to_direction`,
@@ -801,7 +819,9 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-The M5 exit: port plan §6.2's scenarios for M5's modules, as M3's and M4's exits did. 1.2.0's two-peak migration over
-the year (the obligate and partial urges' maxima at the passages, their minima at the solstices, at fine steps), a
-clock's activity waveform through the day for each pattern, and entrainment over days: a clock nudged each day by
-`zeitgeber_correction` towards a light cycle, as class T rows, with suite tests in both tiers. Then M6 (soorat).
+M6: `soorat` (`integration/soorat.rs`), the last module, in parts. Its five structures (AgentField with AgentViz,
+TerritoryMap with TerritoryRegion, MigrationPath, SocialGraph with its nodes and edges, SwarmField) own growable data,
+so they are freelist-owned and built into caller storage, with `jnt_<type>_drop` and fallible allocation (ADR 002 row
+6, D8). `SwarmField::from_agents` keeps 1.2.0's cell cap, the checked product and the out-of-grid rules. Rows over
+grids from 1 to `MAX_CELLS` cells, agents inside, on and past every edge, non-finite inputs, and every structure's
+JSON; P5's soak; DCE confirmed to drop soorat from a consumer that never calls it. 15 unit tests, 1 doc test, 1 bench.

@@ -234,6 +234,18 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   out-pointer (ADR 002 rows 4 and 5, as built). Its 3,488 rows pass at 0 ulp, the 834 class-C rows among them.
   `tests/bridge.tcyr` holds bridge.rs's 11 tests (45 assertions), and its f64 twin passes. The fuzz harness bounds
   every conversion on the input's bits.
+- **Reference scenarios, the M5 exit** (port-parity.md §34), scripted over the port's functions as M3's and M4's
+  exits were, with rows appended (the earlier rows unchanged) and properties asserted in both tiers:
+  - the daily activity waveform (Aschoff 1966; Daan & Aschoff 1975), a sample a minute: diurnal clocks peak once at
+    noon, nocturnal ones at midnight, crepuscular ones twice, at dawn and dusk, and the mean is 1 − amplitude/2;
+  - entrainment to a light cycle (Aschoff 1965; Pittendrigh & Daan 1976), day by day on `zeitgeber_correction`: a
+    clock settles at the phase angle light + (24 − τ)/rate. It keeps slipping outside the range of entrainment, whose
+    edges, 24/(1 ∓ rate/2), the script's first failing periods bracket;
+  - the two-peak migration (Gwinner 1977, 1996; Berthold 1996): the obligate urge peaks on days 91 and 274 and bottoms
+    at the solstices, with its passage seasons above the others; the condition-driven strategies follow no calendar.
+
+  731 rows: circadian 716 (672 class T), migration 15 (class C). The suites reach 118 (circadian) and 106 (migration)
+  assertions. **M5 is complete.**
 - **Reference scenarios, M4 exit part 2** (port-parity.md §30), the foraging group, as part 1's:
   - optimal diet (MacArthur & Pianka 1966; Charnov 1976): the diet narrows as the best prey grows common, an excluded
     prey stays out however common (the zero-one rule), and the diet chosen has the best rate of any ranked prefix;
@@ -280,8 +292,8 @@ The Cyrius port (2.0.0: the f32 tier; 2.1.0: the f64 tier). Plan of record:
   Python model of Rust's text; `logging`, 140; `json`, 42,177; `debug`, 25,342; `stress`, 5,791; `instinct`, 1,319;
   `survival`, 4,781; `habituation`, 9,585; `memory`, 8,881; `social`, 6,207; `contagion`, 5,064; `kin`, 3,845; `pack`,
   2,600; `swarm`, 2,957; `territory`, 1,582; `signals`, 4,270; `foraging`, 3,734; `landscape`, 2,241; `gametheory`,
-  3,573; `coevolution`, 4,003; `mating`, 2,487; `genetics`, 3,532; `lifecycle`, 3,002; `circadian`, 4,870; `migration`,
-  2,964; `bridge`, 3,488; `bhava`, 2,454. The corpus is 175,469 rows, all ok on four targets.
+  3,573; `coevolution`, 4,003; `mating`, 2,487; `genetics`, 3,532; `lifecycle`, 3,002; `circadian`, 5,586; `migration`,
+  2,979; `bridge`, 3,488; `bhava`, 2,454. The corpus is 176,200 rows, all ok on four targets.
 - **Tests**: `tests/error.tcyr` (80 assertions: error.rs's `error_display` and `implements_core_error` and
   JantuError's doc test), and `tests/math.tcyr` (17: math.rs's three tests, on the correctly rounded binary32 path).
 - **`scripts/surface_parity.py`** and **`scripts/rust_test_ledger.py`** (after mastishk's), in the gates and in CI.

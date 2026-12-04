@@ -1833,3 +1833,83 @@ The fuzz harness runs the conversions on the input's first 24 bytes as six words
 - the clamped conversions and the rain's urgency stay within [0, 1], or are NaN for a NaN input;
 - the temperature curve stays within [0, 1] and is never NaN;
 - a footstep of a body ≤ 0 or NaN has rate 0, and its impact stays within [0, 1], or is NaN for a NaN body.
+
+## 34. The M5 exit: the rhythm and migration scenarios (2026-12-03)
+
+Port plan §6.2's scenarios for M5's modules, built as M3's and M4's exits were (§21, §29): scripts over the port's
+functions in a fixed order, their own arithmetic rounded at the tier's precision, pinned as rows appended to each
+module's file. Every earlier row of the two files is unchanged: the committed generator's rows are a prefix of the new
+ones. Each property was checked on both tiers' models before the suites assert it.
+
+**The daily activity waveform** (Aschoff 1966; Daan & Aschoff 1975). `circadian::scenario::waveform` (class C):
+- **The script:** a clock's `activity_level` at every minute of its period (hour k/60). It reports the series' peaks
+  and troughs on the cycle and the first of each, then its mean (a sum from +0 over the count), its highest and its
+  lowest value.
+  - A peak rises from its predecessor and is not below its successor. A trough falls from its predecessor and is not
+    above its successor. So a flat run counts once and a constant series has neither.
+- **The rows (36):** each pattern at amplitudes 0.7, 0.3 and 1, on Earth's day, with its peak two hours later, and
+  on a 30-hour planet.
+- **The suite's `waveform_scenario`, at an amplitude of 0.7:**
+  - a diurnal clock peaks once, at noon (minute 720), and bottoms at midnight; a nocturnal one the reverse;
+  - a crepuscular one peaks twice, at dawn and dusk (360 and 1080), with troughs at midnight and noon;
+  - a cathemeral one is flat at 1;
+  - an offset of 2 h moves the peak to 840;
+  - on a 30-hour day the diurnal peak is at hour 15, and the crepuscular ones at 7.5 and 22.5;
+  - each curve spans [0.3, 1] with mean 0.65, 1 − amplitude/2, within 10⁻⁵.
+
+**Entrainment to a light cycle** (Aschoff 1965; Pittendrigh & Daan 1976). `circadian::scenario::entrainment`
+(class T), `entrainment_day` and `entrainment_range` (class B):
+- **The script:** a clock with free-running period τ meets the light each day at its own phase φ.
+  `zeitgeber_correction` pulls φ toward the light's phase (hour 6), then a day of free run moves φ at the next dawn
+  by 24 − τ. φ is never reduced, so the correction's full wrap carries a clock that slips.
+- **The theory:** the clock entrains when the drift is within the correction's reach, |24 − τ| ≤ rate·τ/2. It settles
+  where the two cancel, at φ* = light + (24 − τ)/rate, the phase angle of entrainment. Past that range it keeps
+  slipping.
+- **The rows:**
+  - 672 class T rows, ten days each: τ of 23 to 28 h at rates 0.05 to 0.3, from the light's phase and from nine hours
+    past it, for 120 days;
+  - four single days at rate 0.5;
+  - for each of four rates, the first tenth-hour periods, longer and shorter, that fail to entrain within 365 days
+    (the last day's move above 0.001 h).
+- **The suite's `entrainment_scenario`:**
+  - **Behind the light:** a 25-hour clock at rate 0.2 settles five hours behind the light (φ* = 1, within 10⁻⁴) from
+    either start.
+  - **Ahead of it:** a 23.5-hour clock at 0.1 settles five hours ahead (11).
+  - **Halving:** a 24-hour clock halves its lead each day at rate 0.5: 4, 5, 5.5 and 5.75, exactly.
+  - **Slipping:** a 28-hour clock at 0.1 slips more than a cycle every 60 days.
+  - **The range:** the first failing periods bracket 24/(1 − rate/2) and 24/(1 + rate/2) at each rate. These are 24.7
+    and 23.4 h at 0.05, 25.3 and 22.8 at 0.1, 26.7 and 21.8 at 0.2, and 28.3 and 20.8 at 0.3.
+
+**The two-peak migration** (Gwinner 1977, 1996; Berthold 1996). `migration::scenario::two_peak` (class C):
+- **The script:** `migratory_urge` on each day of a year (0 to 364). It reports the series' peaks and troughs as
+  above, the first two peak days and the first trough's, the year's mean, and the mean in each season of
+  `season_from_day`.
+- **The rows (15):** each strategy in middling, plentiful and poor conditions.
+- **The suite's `two_peak_scenario`:**
+  - **Obligate:** the urge (its Zugunruhe) peaks twice, on days 91 and 274 (the spring and autumn passages), and
+    bottoms at the solstices (two troughs, the first on day 0). Its spring and autumn means exceed its summer and
+    winter means. Its year's mean is 0.2 + 0.8·(2/π), |sin|'s mean, within 10⁻⁴, and the conditions don't change it.
+  - **Partial:** in plenty it keeps the two peaks at 0.4 of the pulse (mean 0.4·(2/π)); in poor conditions its peaks
+    stay on the same days.
+  - **Facultative, nomadic and sedentary:** the urges follow no calendar: no peak, no trough, and the same mean in
+    every season.
+
+| Rows (appended) | Class | Count |
+|---|---|---|
+| `circadian::scenario::waveform` | C | 36 |
+| `circadian::scenario::entrainment` | T | 672 |
+| `circadian::scenario::entrainment_day`, `circadian::scenario::entrainment_range` | B | 4, 4 |
+| `migration::scenario::two_peak` | C | 15 |
+
+Every row passed on the first run on the four targets. The suites gain the scenarios in both tiers: circadian 118
+assertions, migration 106. Their series buffers are allocated (`alloc`) at run time: a 14,400-byte static buffer drew
+the compiler's large-static-data warning, and `cyrius test` must be warning-free.
+
+**M5 is complete.**
+- **Modules:** three (circadian, migration, bridge), with all 51 of their Rust tests (41 unit, 10 doc) ported and 8
+  of 8 benches twinned.
+- **bhava:** its alertness shape (232 rows).
+- **Fast paths:** the binary32 sin's and cos's, proven by probe P15. Every binary32 transcendental now has one.
+- **Scenarios:** 731 rows.
+
+The corpus is 176,200 rows.

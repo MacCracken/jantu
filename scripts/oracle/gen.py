@@ -5214,6 +5214,38 @@ def circadian_rows():
             if k is not None and None not in xs:
                 out = ck_toks((k, xs[0], xs[1], xs[2]))
         m.row("circadian::CircadianClock::from_json", "A", [g.sb(d)], out or [g.err("Deserialize")])
+
+    # The M5 exit's scenarios. The daily waveform (C): each pattern at three amplitudes, on Earth's day, with its peak
+    # moved two hours later, and on a 30-hour planet, a sample a minute.
+    for k, pat in enumerate(pats):
+        for amp in ("0.7", "0.3", "1.0"):
+            for period, offset in (("24.0", "0.0"), ("24.0", "2.0"), ("30.0", "0.0")):
+                ck = (k, L(period), L(offset), L(amp))
+                steps = int(float(period)) * 60
+                ints, fls = waveform_scenario(cm, ck, steps)
+                m.row("circadian::scenario::waveform", "C", [g.e("ActivityPattern", pat)] + [tok(x) for x in ck[1:]]
+                      + [g.i(steps)], [g.i(x) for x in ints] + [tok(x) for x in fls])
+    # Entrainment (T): free-running periods either side of 24 h at four rates, from the light's phase and from nine
+    # hours past it, ten days a row for 120 days; then halving at rate 0.5 (B).
+    light = L("6.0")
+    for tau in ("23.0", "23.5", "24.0", "24.5", "25.0", "26.0", "28.0"):
+        for rate in ("0.05", "0.1", "0.2", "0.3"):
+            for phi0 in ("6.0", "15.0"):
+                t, r, phi = L(tau), L(rate), L(phi0)
+                for _ in range(12):
+                    ins = [tok(t), tok(light), tok(r), tok(phi)]
+                    for _ in range(10):
+                        phi, c = entrain_day(cm, phi, light, t, r)
+                    m.row("circadian::scenario::entrainment", "T", ins, [tok(phi), tok(c)])
+    phi = L("2.0")
+    for _ in range(4):
+        ins = [tok(L("24.0")), tok(light), tok(L("0.5")), tok(phi)]
+        phi, c = entrain_day(cm, phi, light, L("24.0"), L("0.5"))
+        m.row("circadian::scenario::entrainment_day", "B", ins, [tok(phi), tok(c)])
+    # The range of entrainment (B): the first periods past it, longer and shorter, at each rate.
+    for rate in ("0.05", "0.1", "0.2", "0.3"):
+        m.row("circadian::scenario::entrainment_range", "B", [tok(light), tok(L(rate))],
+              [g.i(x) for x in entrainment_range(cm, light, L(rate))])
     return m
 
 
@@ -5376,6 +5408,14 @@ def migration_rows():
                 k = None
             m.row(f"migration::{name}::from_json", "A", [g.sb(doc)],
                   [g.err("Deserialize") if k is None else g.e(name, values[k])])
+
+    # The M5 exit's scenario: the two-peak migration (C), each strategy over a year in middling, plentiful and poor
+    # conditions.
+    for k, st in enumerate(MIGRATION_STRATEGIES):
+        for food, temp in (("0.5", "0.5"), ("1.0", "1.0"), ("0.1", "0.2")):
+            ints, fls = two_peak_scenario(mm, k, L(food), L(temp))
+            m.row("migration::scenario::two_peak", "C", [g.e("MigrationStrategy", st), tok(L(food)), tok(L(temp))],
+                  [g.i(x) for x in ints] + [tok(x) for x in fls])
     return m
 
 
@@ -5746,6 +5786,109 @@ def holling_scenario(cm, a, h):
     lo = R(nh / L("1000.0"))
     return [nh, R(cm.holling(nh, a, h) * h), R(cm.holling(R(nh * L("1000.0")), a, h) * h),
             R(cm.holling(lo, a, h) / R(a * lo))]
+
+
+# ── the M5 exit: reference scenarios ──
+#
+# Port plan §6.2's scenarios for M5's modules, as the M3 and M4 exits': scripts over the port's functions in a fixed
+# order, their own arithmetic rounded at the tier's precision, pinned as rows appended to each module's file; the suites
+# assert the literature's properties in both tiers.
+# - The daily activity waveform (Aschoff 1966; Daan & Aschoff 1975): a clock's activity_level at every minute of its
+#   period, hour k/60; its peaks and troughs on the cycle, its mean, highest and lowest. A diurnal clock peaks once at
+#   noon, a nocturnal one at midnight, a crepuscular one twice, at dawn and dusk; a cathemeral one is flat.
+# - Entrainment to a light cycle (Aschoff 1965; Pittendrigh & Daan 1976): a clock of free-running period τ meets the
+#   light each day at its own phase φ; zeitgeber_correction pulls φ toward the light's phase, then a day of free run
+#   moves φ at the next dawn by 24 − τ. φ is never reduced, so the correction's full wrap carries a clock that slips.
+#   The clock entrains when the drift is within the correction's reach, |24 − τ| < rate·τ/2, settling where the two
+#   cancel, φ* = light + (24 − τ)/rate (the phase angle of entrainment); past that range it free-runs, slipping.
+# - The two-peak migration (Gwinner 1977, 1996; Berthold 1996): migratory_urge on each day of a year; its peaks and
+#   troughs on the cycle, its mean, and the mean in each season of season_from_day. The obligate urge (Zugunruhe)
+#   peaks twice, at the spring and autumn passages, and bottoms at the solstices.
+
+
+def cyc_extrema(vals):
+    """The peaks and troughs of a cyclic series, as index lists: a peak rises from its predecessor and is not below its
+    successor, a trough falls from its predecessor and is not above its successor; a flat run counts once, at its
+    start, and a constant series has neither."""
+    n = len(vals)
+    peaks, troughs = [], []
+    for k in range(n):
+        prev, here, nxt = vals[k - 1], vals[k], vals[(k + 1) % n]
+        if here > prev and here >= nxt:
+            peaks.append(k)
+        if here < prev and here <= nxt:
+            troughs.append(k)
+    return peaks, troughs
+
+
+def waveform_scenario(cm, clock, steps):
+    """A clock's activity at hours k/60, k = 0 … steps − 1: ([peaks, the first peak's k, troughs, the first trough's k],
+    each −1 when there is none, [the mean (a sum from +0 over the count), the highest, the lowest])."""
+    R, L = cm.R, cm.L
+    vals = [cm.activity(clock, R(R(float(k)) / L("60.0"))) for k in range(steps)]
+    peaks, troughs = cyc_extrema(vals)
+    total, hi, lo = 0.0, vals[0], vals[0]
+    for v in vals:
+        total = R(total + v)
+        if v > hi:
+            hi = v
+        if v < lo:
+            lo = v
+    ints = [len(peaks), peaks[0] if peaks else -1, len(troughs), troughs[0] if troughs else -1]
+    return ints, [R(total / R(float(steps))), hi, lo]
+
+
+def entrain_day(cm, phi, light, tau, rate):
+    """One day of the entrainment script: the correction at dawn, then the free run's 24 − τ. (The new phase, the
+    correction.)"""
+    R, L = cm.R, cm.L
+    c = cm.zeitgeber(phi, light, tau, rate)
+    return R(R(phi + c) + R(L("24.0") - tau)), c
+
+
+def entrains(cm, tau, light, rate, days=365):
+    """1 when a clock started at the light's phase moves no more than 0.001 h on the last of days, else 0."""
+    R, L = cm.R, cm.L
+    phi = prev = light
+    for _ in range(days):
+        prev = phi
+        phi, _ = entrain_day(cm, phi, light, tau, rate)
+    return 1 if abs(R(phi - prev)) <= L("0.001") else 0
+
+
+def entrainment_range(cm, light, rate):
+    """[the first k in 1 … 80 at which τ = 24 + k/10 fails to entrain, the first at which τ = 24 − k/10 does], each −1
+    when none fails."""
+    R, L = cm.R, cm.L
+    out = []
+    for sign in (1, -1):
+        first = -1
+        for k in range(1, 81):
+            step = R(R(float(k)) / L("10.0"))
+            tau = R(L("24.0") + step) if sign == 1 else R(L("24.0") - step)
+            if not entrains(cm, tau, light, rate):
+                first = k
+                break
+        out.append(first)
+    return out
+
+
+def two_peak_scenario(mm, k, food, temp):
+    """The urge of strategy k on days 0 … 364: ([peaks, the first and second peaks' days, troughs, the first trough's
+    day], each −1 when there is none, [the year's mean, then each season's mean in Season's order (Spring, Summer,
+    Autumn, Winter), each a sum from +0 over its count])."""
+    R = mm.R
+    vals = [mm.urge(d, food, temp, k) for d in range(365)]
+    peaks, troughs = cyc_extrema(vals)
+    total, sums, counts = 0.0, [0.0] * 4, [0] * 4
+    for d, v in enumerate(vals):
+        total = R(total + v)
+        sn = mm.season(d)
+        sums[sn] = R(sums[sn] + v)
+        counts[sn] += 1
+    pk = peaks + [-1, -1]
+    ints = [len(peaks), pk[0], pk[1], len(troughs), troughs[0] if troughs else -1]
+    return ints, [R(total / R(365.0))] + [R(sums[i] / R(float(counts[i]))) for i in range(4)]
 
 
 # ── bhava's call shapes (the M2 exit) ──
