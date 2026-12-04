@@ -1,11 +1,11 @@
 # kin.cyr — kin selection and inclusive fitness (Rust 1.2.0's `kin.rs`, after Hamilton 1964), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/kin.cyr; Relatedness is shared (src/kin_shared.cyr) and its
+# scripts/gen_f64.py generates src/f64/kin.cyr from src/kin.cyr; Relatedness is shared (src/kin_shared.cyr) and its
 # coefficients are generated constants (src/constants.cyr, a tier's own; ADR 002 row 17).
 #
 # Each function is transcribed in kin.rs's operation order: Hamilton's rule compares the rounded product of relatedness
 # and benefit with the cost, so a tie or a NaN refuses the act; inclusive_fitness rounds the product, then the sum; the
 # alarm call's group size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7) and converts once
-# (`as f32`). No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/kin.tsv pins it.
+# (Rust's `as` cast). No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/kin.tsv pins it.
 
 # Hamilton's rule: 1 when relatedness × benefit (rounded) exceeds the cost, so the altruistic act pays, else 0 (a tie
 # or a NaN refuses). Rust: `hamiltons_rule`.

@@ -1,5 +1,5 @@
 # instinct.cyr — instincts, their drive levels and priorities (Rust 1.2.0's `instinct.rs`), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/instinct.cyr; InstinctType and the field names are shared
+# scripts/gen_f64.py generates src/f64/instinct.cyr from src/instinct.cyr; InstinctType and the field names are shared
 # (src/instinct_shared.cyr), and the `Default` and `new` literals are generated (src/instinct_data.cyr).
 #
 # A DriveLevel is always in [0, 1]: its constructor, its updates and its JSON reader clamp, NaN to 0 (1.2.0's
@@ -160,7 +160,7 @@ fn jnt_priority_weights_for_type(p: *JntPriorityWeights, instinct_type): i64 {  
         JNT_INSTINCT_TYPE_CURIOSITY => { w = p.curiosity; }
         JNT_INSTINCT_TYPE_SOCIAL => { w = p.social; }
         JNT_INSTINCT_TYPE_REST => { w = p.rest; }
-        _ => { w = w / w; }
+        _ => { w = _jnt_nan(); }
     }
     return w;
 }
@@ -208,11 +208,29 @@ fn jnt_instinct_update_priority_with(p: *JntInstinct, weights: *JntPriorityWeigh
     return 0;
 }
 
-# Sets the priority with the default weights. Returns 0. Rust: `Instinct::update_priority`.
+# Sets the priority with the default weights: the drive times the type's default weight, read from its generated
+# constant (NaN for a value that is no variant), clamped to [0, 1], as update_priority_with does with
+# `PriorityWeights::default()`. 2.0.0 built all nine weights on the stack to read one, at about twice the time (2.0.1,
+# audit M1). Returns 0. Rust: `Instinct::update_priority`.
 fn jnt_instinct_update_priority(p: *JntInstinct): i64 {
-    var w: JntPriorityWeights;
-    jnt_priority_weights_default(&w);
-    return jnt_instinct_update_priority_with(p, &w);
+    var w: f32 = f32_from(0.0);
+    match p.instinct_type {
+        JNT_INSTINCT_TYPE_FEAR => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_FEAR; }
+        JNT_INSTINCT_TYPE_HUNGER => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_HUNGER; }
+        JNT_INSTINCT_TYPE_THIRST => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_THIRST; }
+        JNT_INSTINCT_TYPE_AGGRESSION => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_AGGRESSION; }
+        JNT_INSTINCT_TYPE_REPRODUCTION => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_REPRODUCTION; }
+        JNT_INSTINCT_TYPE_NURTURING => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_NURTURING; }
+        JNT_INSTINCT_TYPE_CURIOSITY => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_CURIOSITY; }
+        JNT_INSTINCT_TYPE_SOCIAL => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_SOCIAL; }
+        JNT_INSTINCT_TYPE_REST => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_REST; }
+        _ => { w = _jnt_nan(); }
+    }
+    var d: f32 = p.drive.value;
+    var pr: f32 = d * w;
+    var c: f32 = _jnt_clamp(pr, f32_from(0.0), f32_from(1.0));
+    p.priority = c;
+    return 0;
 }
 
 # Appends the instinct as serde_json writes it: `{"instinct_type":"Fear","drive":0.5,"priority":0.75}`, the drive a

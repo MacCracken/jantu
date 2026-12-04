@@ -2,12 +2,12 @@
 # Do not edit: change the f32 source or the transform. Regenerate: python3 -I -B scripts/gen_f64.py .
 # mating.cyr — mate choice and courtship: attractiveness, acceptance, the handicap's cost and sexual selection's
 # pressure (Rust 1.2.0's `mating.rs`, after Zahavi's handicap principle, Fisher's runaway selection and good-genes
-# theory), the f64 tier. scripts/gen_f64.py writes its f64 twin, src/f64/mating.cyr; MatingSystem, CourtshipPhase and
-# FitnessTraits' field names are shared (src/mating_shared.cyr).
+# theory), the f64 tier. scripts/gen_f64.py generates src/f64/mating.cyr from src/mating.cyr; MatingSystem,
+# CourtshipPhase and FitnessTraits' field names are shared (src/mating_shared.cyr).
 #
 # Each function is transcribed in mating.rs's operation order. mate_acceptance's competition, a u32 in 1.2.0, is an i64
-# saturated into u32's range (ADR 002 row 7) and converted once (`as f64`); both ln_1p terms are correctly rounded. No
-# change from 1.2.0: FitnessTraits' reader takes the fields as written, as 1.2.0's did. The model is
+# saturated into u32's range (ADR 002 row 7) and converted once (Rust's `as` cast); both ln_1p terms are correctly
+# rounded. No change from 1.2.0: FitnessTraits' reader takes the fields as written, as 1.2.0's did. The model is
 # scripts/oracle/gen.py's, and tests/golden/mating.tsv pins it.
 
 # A candidate's fitness traits, each meant to lie in [0, 1]: body condition, display quality (song, plumage, dance), the

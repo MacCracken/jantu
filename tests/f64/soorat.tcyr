@@ -377,6 +377,8 @@ fn field_surface() {
     var neg: f64 = jnt64_swarm_field_density_at(&f, 0 - 1);
     var axis: f64 = jnt64_swarm_field_velocity_at(&f, 0, 2);
     assert(_jnt64_is_nan(past) == 1 && _jnt64_is_nan(neg) == 1 && _jnt64_is_nan(axis) == 1, "NaN past the field");
+    var qnan: f64 = _jnt64_nan();
+    assert_eq(memeq(&past, &qnan, sizeof(f64)), 1, "Rust's NAN bits on every target (2.0.1, M6)");
     jnt64_swarm_field_drop(&f);
     assert(f.density == 0 && f.velocity == 0 && jnt64_swarm_field_cells(&f) == 0, "dropped: the empty field");
     assert_eq(jnt64_swarm_field_drop(&f), 0, "dropped twice: nothing freed");

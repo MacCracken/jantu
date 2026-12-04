@@ -1,5 +1,5 @@
 # stress.cyr — stress accumulation and its effects on drive baselines (Rust 1.2.0's `stress.rs`), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/stress.cyr; StressorType and the field names are shared
+# scripts/gen_f64.py generates src/f64/stress.cyr from src/stress.cyr; StressorType and the field names are shared
 # (src/stress_shared.cyr), and `new`'s literals are generated (src/stress_data.cyr).
 #
 # Allostatic load, in two tiers (McEwen & Stellar, 1993): acute stress rises and decays fast, a cortisol-like

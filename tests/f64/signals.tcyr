@@ -312,6 +312,8 @@ fn range_and_cost() {
     assert(over == 0.8, "the intensity clamps to 1");
     var none: f64 = jnt64_signal_range(JNT_SIGNAL_MODALITY_COUNT, one);
     assert_eq(_jnt64_is_nan(none), 1, "a modality that is no variant: NaN");
+    var qnan: f64 = _jnt64_nan();
+    assert_eq(memeq(&none, &qnan, sizeof(f64)), 1, "Rust's NAN bits on every target (2.0.1, M6)");
     var full: f64 = jnt64_signal_cost(2.0, 2.0);
     assert(full == one, "intensity and honesty clamp to 1: 1 · 1 · (0.3 + 0.7)");
     var cheap: f64 = jnt64_signal_cost(0.5, -1.0);

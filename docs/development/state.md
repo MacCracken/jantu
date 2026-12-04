@@ -63,8 +63,26 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | 2.0.1 part 1: the P(-1) audit (`audit-2.0.1.md`): four reviews of `src/`, the tooling and docs, 1,000,000-input fuzz | done 2026-12-03 |
 | 2.0.1 part 2: jantu's soorat module repaired (audit S1–S6): aliased push, `_clone` ×8, limits, readers | done 2026-12-03 |
 | 2.0.1 part 3: the text layer (audit J1–J7): linear midpoint reads, lossy text equality, atomic log init | done 2026-12-04 |
-| 2.0.1 parts 4–5: math and modules, tooling and the release | next |
+| 2.0.1 part 4: math and modules (audit X1–X5, M1–M6, S7): one rounding past 2^53, one NaN, three speedups | done 2026-12-04 |
+| 2.0.1 part 5: tooling (CI, the gates) and the 2.0.1 release | next |
 | M8: release 2.1.0, the f64 tier, after 2.0.1 | — |
+
+**2.0.1 part 4, 2026-12-04: math and modules** (audit X1–X5, M1–M6, S7; port-parity.md §42):
+- **Fixed:**
+  - `_jnt_of_int` rounds once past 2⁵³ (X1), with 170 appended math rows;
+  - every library NaN for an argument outside a function's domain is Rust's `f32::NAN`, the same bits on every
+    target (M6);
+  - `jnt_aggregate_pressure` is `#must_use` (M3).
+- **Faster, bit-identical:**
+  - `expf` where it saturates, about 7× (X2);
+  - `update_priority`, about 2× (M1);
+  - `from_agents`, 125.2 → 109.0 µs (S7).
+- **Docs:**
+  - the max/min ±0 rule (X5, ADR 002 row 19), the out-pointer convention (M2, row 3) and π and τ (M4, row 17);
+  - the transformed sources' comments hold in both tiers (M5);
+  - crf32's numbers (X3, X4).
+- **Cost:** soorat's guards from part 2 make an AgentField build-and-drop 2.7% slower than 2.0.0's (paired).
+- **Gates:** exit 0 in 829 s; the corpus is 177,600 rows on four targets.
 
 **2.0.1 part 3, 2026-12-04: the text layer** (audit J1–J7; port-parity.md §41):
 - **Fixed:**
@@ -979,17 +997,10 @@ bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.
 
 ## Next
 
-2.0.1 part 4: math and modules (audit X1–X5, M1–M6, S7):
-- `_jnt_of_int` rounds once above 2^53 (X1);
-- `_jnt_cr_expf`'s early-outs where it saturates to +0 or +inf (X2), bit-identical;
-- the crf32 doc numbers (X3, X4) and the max/min ±0 wording, with an ADR 002 row (X5);
-- `update_priority` reads its one weight (M1);
-- `#must_use` on `jnt_aggregate_pressure` (M3);
-- ADR 002 row 17 amended for TAU and π (M4);
-- the f32 sources' comments made precision-free (M5);
-- a fixed NaN for an out-of-range variant (M6);
-- the inlined two-parameter store in `from_agents` (S7);
-- the out-pointer convention documented (M2);
-- post-review benchmarks.
-
-Then part 5: tooling (CI, the gates' scaffolding, `--poison=ab`) and the 2.0.1 release.
+2.0.1 part 5: tooling and the release (audit T1, T2, D2).
+- **CI** gains `bench_record.py --check`, `gen_f64.py --build`, the fuzz harness, the cleanliness check (fmt, lint,
+  doc, vet, over src/f64/ and tests/f64/ too) and a warning count on `cyrius test`.
+- **The gates** fail on a missing tool instead of skipping it, and fuzz under `--poison=ab`.
+- **`src/main.cyr`**'s stale comment is fixed.
+- **The release:** the CHANGELOG's sections are ordered and cut as `[2.0.1]`, `VERSION` is 2.0.1, SECURITY.md's table
+  is updated, and a final gate run. M8 (2.1.0) follows.

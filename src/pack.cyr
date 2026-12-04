@@ -1,8 +1,8 @@
-# pack.cyr — pack hunting and food sharing (Rust 1.2.0's `pack.rs`), the f32 tier. scripts/gen_f64.py writes its f64
-# twin, src/f64/pack.cyr; HuntPhase is shared (src/pack_shared.cyr).
+# pack.cyr — pack hunting and food sharing (Rust 1.2.0's `pack.rs`), the f32 tier. scripts/gen_f64.py generates
+# src/f64/pack.cyr from src/pack.cyr; HuntPhase is shared (src/pack_shared.cyr).
 #
 # Both functions are transcribed in pack.rs's operation order. A pack size, a u32 in 1.2.0, is an i64 saturated into
-# u32's range (ADR 002 row 7) and converts once (`as f32`). hunt_success_probability takes the correctly rounded
+# u32's range (ADR 002 row 7) and converts once (Rust's `as` cast). hunt_success_probability takes the correctly rounded
 # `expf`; food_share is 1.2.0's closed form of the rank-weighted series, constant time at any pack size. No change from
 # 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/pack.tsv pins it.
 

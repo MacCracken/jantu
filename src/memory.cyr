@@ -1,11 +1,11 @@
-# memory.cyr — spatial and social memory (Rust 1.2.0's `memory.rs`), the f32 tier. scripts/gen_f64.py writes its f64
-# twin, src/f64/memory.cyr; MemoryType and the field names are shared (src/memory_shared.cyr), and `new`'s count is
-# generated (src/memory_data.cyr).
+# memory.cyr — spatial and social memory (Rust 1.2.0's `memory.rs`), the f32 tier. scripts/gen_f64.py generates
+# src/f64/memory.cyr from src/memory.cyr; MemoryType and the field names are shared (src/memory_shared.cyr), and `new`'s
+# count is generated (src/memory_data.cyr).
 #
 # How creatures remember locations, individuals and threats: a memory fades exponentially, more slowly the more it has
 # been reinforced, and re-exposure strengthens it with diminishing returns. Both updates are transcribed in memory.rs's
 # operation order (port plan §6.1, class T): the decays take exp correctly rounded at the tier's precision, a count
-# converts to a float once (Rust's `as f32`), and Rust's clamp passes NaN through. Counts are u32s held in an i64,
+# converts to a float once (Rust's `as` cast), and Rust's clamp passes NaN through. Counts are u32s held in an i64,
 # saturated into u32's range (ADR 002 row 7). One D11 change (ADR 002 row 11, ADR 004): the JSON reader clamps strength
 # and valence as `new` does, where 1.2.0's derived reader took any value. The model is scripts/oracle/gen.py's, and
 # tests/golden/memory.tsv pins it.

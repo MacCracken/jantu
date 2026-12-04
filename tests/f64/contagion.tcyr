@@ -322,17 +322,17 @@ fn aggregate_ties_and_nan() {
     var nan: f64 = zero / zero;
     infl(&arr, 0, nan, JNT_EMOTIONAL_STATE_EXCITEMENT);
     infl(&arr, 1, 0.1, JNT_EMOTIONAL_STATE_FEAR);
-    jnt64_aggregate_pressure(&arr, 2, &pr);
+    assert_eq(jnt64_aggregate_pressure(&arr, 2, &pr), 1, "two influences: Some");
     assert_eq(pr.state, JNT_EMOTIONAL_STATE_EXCITEMENT, "the last total NaN: compared Equal, so taken");
     var tot: f64 = pr.total;
     assert_eq(_jnt64_is_nan(tot), 1, "with its NaN");
     infl(&arr, 0, nan, JNT_EMOTIONAL_STATE_FEAR);
     infl(&arr, 1, 0.2, JNT_EMOTIONAL_STATE_CALM);
-    jnt64_aggregate_pressure(&arr, 2, &pr);
+    assert_eq(jnt64_aggregate_pressure(&arr, 2, &pr), 1, "two influences: Some");
     assert_eq(pr.state, JNT_EMOTIONAL_STATE_CALM, "a NaN first total gives way, and 0.2 then holds against 0");
     infl(&arr, 0, 0.3, JNT_EMOTIONAL_STATE_AGGRESSION);
     infl(&arr, 1, 0.3, JNT_EMOTIONAL_STATE_AGGRESSION);
-    jnt64_aggregate_pressure(&arr, 2, &pr);
+    assert_eq(jnt64_aggregate_pressure(&arr, 2, &pr), 1, "two influences: Some");
     var sum: f64 = pr.total;
     var p3: f64 = 0.3;
     var want: f64 = p3 + p3;
@@ -437,7 +437,7 @@ fn hatfield_tick(g: *Creature, n, range: f64): i64 {
             i = i + 1;
         }
         var pr: Jnt64Pressure;
-        jnt64_aggregate_pressure(&infl, k, &pr);
+        var present = jnt64_aggregate_pressure(&infl, k, &pr);
         var su: Jnt64Susceptibility;
         var bj: f64 = cj.base;
         var rj: f64 = cj.rank;

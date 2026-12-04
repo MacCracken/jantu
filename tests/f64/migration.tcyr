@@ -343,6 +343,8 @@ fn urge_surface() {
     assert(neg == u0 && huge == top, "the day saturates into u16's range");
     var bad: f64 = jnt64_migratory_urge(10, half, half, 7);
     assert_eq(_jnt64_is_nan(bad), 1, "a strategy that is no variant: NaN");
+    var qnan: f64 = _jnt64_nan();
+    assert_eq(memeq(&bad, &qnan, sizeof(f64)), 1, "Rust's NAN bits on every target (2.0.1, M6)");
     var nan: f64 = zero / zero;
     var fac: f64 = jnt64_migratory_urge(10, nan, half, JNT_MIGRATION_STRATEGY_FACULTATIVE);
     var nom: f64 = jnt64_migratory_urge(10, nan, half, JNT_MIGRATION_STRATEGY_NOMADIC);

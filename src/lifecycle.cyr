@@ -1,6 +1,6 @@
 # lifecycle.cyr — allometric scaling: a body mass to a metabolic rate, a lifespan and a heart rate (Rust 1.2.0's
-# `lifecycle.rs`, after Kleiber's law), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/lifecycle.cyr;
-# LifeStage is shared (src/lifecycle_shared.cyr).
+# `lifecycle.rs`, after Kleiber's law), the f32 tier. scripts/gen_f64.py generates src/f64/lifecycle.cyr from
+# src/lifecycle.cyr; LifeStage is shared (src/lifecycle_shared.cyr).
 #
 # allometric_scale is transcribed in lifecycle.rs's operation order, its power the tier's correctly rounded pow (with
 # IEEE 754's special cases: x^±0 = 1, 1^NaN = 1, (+inf)^y = +0 for y < 0). The three Kleiber laws are it at

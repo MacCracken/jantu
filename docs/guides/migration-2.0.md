@@ -131,6 +131,10 @@ jnt_instinct_update_priority(&hunger);
 | `dominant_instinct -> Option<&Instinct>` | the index of the dominant one, or −1 for an empty slice |
 | `aggregate_pressure -> Option<(EmotionalState, f32)>` | 1 with a `JntPressure { state; total }` filled, 0 for `None`, −1 for a state that is no variant |
 
+Where the out-pointer goes: first for a constructor (`_new`, `_default`), `_clone` and `jnt_crossover`, which makes a
+genome; last for a function standing for a returned tuple, array or `Option` (`jnt_target_to_direction`,
+`jnt_locomotion_to_footstep_params`, `jnt_aggregate_pressure`) and for the JSON readers.
+
 An array of records is stepped with a typed pointer, since `a[i].f` is refused:
 
 ```cyrius

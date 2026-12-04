@@ -2,8 +2,8 @@
 # Do not edit: change the f32 source or the transform. Regenerate: python3 -I -B scripts/gen_f64.py .
 # genetics.cyr — heritable behavioral traits: phenotypic expression, midparent inheritance with mutation, crossover and
 # a genome's fitness in an environment (Rust 1.2.0's `genetics.rs`, quantitative genetics), the f64 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/genetics.cyr; the field names are shared (src/genetics_shared.cyr) and
-# default_genome's literals generated (src/genetics_data.cyr).
+# scripts/gen_f64.py generates src/f64/genetics.cyr from src/genetics.cyr; the field names are shared
+# (src/genetics_shared.cyr) and default_genome's literals generated (src/genetics_data.cyr).
 #
 # Each function is transcribed in genetics.rs's operation order; genome_fitness sums the weights, then the weighted
 # phenotypes, left to right from the −0.0 seed of Rust's float `Sum` (P1). Rust's five-value array arguments are each

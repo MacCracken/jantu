@@ -1479,7 +1479,7 @@ fn _par_hatfield_tick(xs, rk, bs, st, it, n, rng: f32): i64 {
             i = i + 1;
         }
         var pr: JntPressure;
-        jnt_aggregate_pressure(&infl, k, &pr);
+        var present = jnt_aggregate_pressure(&infl, k, &pr);
         var su: JntSusceptibility;
         var bj: f32 = load32(bs + 4 * j);
         var rj: f32 = load32(rk + 4 * j);

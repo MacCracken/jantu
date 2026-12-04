@@ -184,8 +184,9 @@ fn bench_stress(): i64 {
     return 0;
 }
 
-# The correctly rounded binary32 exp (src/crf32.cyr): its fast path at stress's decay argument, and the exact path
-# alone, which it falls back to. A million calls each, in batches of 1,000. Returns 0.
+# The correctly rounded binary32 exp (src/crf32.cyr): its fast path at stress's decay argument, the exact path alone,
+# which it falls back to, and an argument where e^x rounds to +0 (2.0.1's early-out: the exact path before it). A
+# million calls each, in batches of 1,000. Returns 0.
 fn bench_expf(): i64 {
     var x: f32 = f32_from(-0.075);
     var acc = 0;
@@ -215,6 +216,20 @@ fn bench_expf(): i64 {
         k = k + 1;
     }
     bench_report(c);
+    var sat: f32 = f32_from(-120.0);
+    var d = bench_new("math/expf, saturating to +0 (-120; 2.0.1)");
+    k = 0;
+    while (k < 1000) {
+        bench_batch_start(d);
+        var m = 0;
+        while (m < 1000) {
+            acc = acc + _jnt_cr_expf(sat);
+            m = m + 1;
+        }
+        bench_batch_stop(d, 1000);
+        k = k + 1;
+    }
+    bench_report(d);
     if (acc == 7) { println("bench: unreachable"); }
     return 0;
 }

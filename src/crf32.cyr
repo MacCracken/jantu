@@ -89,7 +89,7 @@ fn _jnt_f32_is_mid(y: f64): i64 {
 }
 
 # The binary32 result for the midpoint y, given side, the sign of v − y: the neighbour above (side 1) or below
-# (side −1), or the nearest even (side 0, a tie). Returns the bits (+inf past f32::MAX).
+# (side −1), or the nearest even (side 0, a tie). Returns the bits (±inf past ±f32::MAX).
 #must_use
 #pure
 fn _jnt_f32_pick(y: f64, side): i64 {
@@ -222,8 +222,9 @@ fn _jnt_log1p_side(x: f64, y: f64): i64 {
 # and a rounding test on the result's bits. For a binary32 x in (−87, 88), e^x is a normal binary32, and the fast
 # value's error is below 2^-45 of it, which is 256 of its binary64 ulps (the bound below; the exhaustive scan measures
 # the largest, port-parity.md §4.8). A result more than _JNT_EXPF_GUARD ulps from a binary32 midpoint therefore lies on
-# the same side of it as e^x and narrows to the correctly rounded binary32; a nearer one (about 4 inputs in 10^6)
-# takes the exact path. Probe P12 compares the result with the exact path's over all 2^32 binary32 arguments.
+# the same side of it as e^x and narrows to the correctly rounded binary32; a nearer one (about 1 input in 10^6: P12
+# counted 2,038 of 2.24·10^9) takes the exact path. Probe P12 compares the result with the exact path's over all 2^32
+# binary32 arguments.
 const _JNT_EXPF_GUARD = 1024;
 
 # ln 2/512 rounded to binary64: kimiya's split L1 + L2 (src/crmath_data.cyr), summed and rounded once; probe P12
@@ -259,7 +260,8 @@ fn _jnt_expf_fast(xd: f64): i64 {
 }
 
 # e^x, correctly rounded to binary32, as bits. Mirrors `f32::exp`. For x in (−87, 88) the fast path (_jnt_expf_fast)
-# and its rounding test; otherwise (outside it, NaN, or a fast result within the guard of a midpoint) the exact path.
+# and its rounding test. Where e^x is certain to round to +0 or +inf, that constant. Otherwise (the rest, NaN, or a
+# fast result within the guard of a midpoint) the exact path.
 #must_use
 fn _jnt_cr_expf(x: f32): i64 {
     var xb = load32(&x) & 0xFFFFFFFF;
@@ -273,6 +275,12 @@ fn _jnt_cr_expf(x: f32): i64 {
             return f32_from(y);
         }
     }
+    # x ≤ −103.97208 (0xC2CFF1B5, to −inf) rounds to +0, and x ≥ 88.72284 (0x42B17218, to +inf) to +inf: correctly
+    # rounded exp is monotone, and MPFR gives 0 and +inf at those bits and 2^-149 and 0x7F7FFF84 just inside them. The
+    # exact path agreed on all 2,038,340,661 patterns of the two ranges (2.0.1, audit X2), at 57–72 ns where these
+    # take a few. NaNs fall outside both.
+    if (xb >= 0xC2CFF1B5 && xb <= 0xFF800000) { return 0; }
+    if (xb >= 0x42B17218 && xb <= 0x7F800000) { return 0x7F800000; }
     return _jnt_cr_expf_exact(x);
 }
 

@@ -1,6 +1,6 @@
-# soorat.cyr — visualization data for soorat, AGNOS's renderer (Rust 1.2.0's `integration::soorat`, its
-# `soorat-compat` feature), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/soorat.cyr; the owned texts
-# and buffer growth are shared (src/soorat_shared.cyr).
+# soorat.cyr — visualization data for soorat, AGNOS's renderer (Rust 1.2.0's `integration::soorat`, its `soorat-compat`
+# feature), the f32 tier. scripts/gen_f64.py generates src/f64/soorat.cyr from src/soorat.cyr; the owned texts and
+# buffer growth are shared (src/soorat_shared.cyr).
 #
 # M6 part 2 brings the four other structures and their elements: AgentField of AgentViz, TerritoryMap of
 # TerritoryRegion, MigrationPath, and SocialGraph of SocialNode and SocialEdge. 1.2.0 builds them as struct literals
@@ -17,11 +17,11 @@
 #
 # M6 part 1 brings SwarmField and from_agents, transcribed in soorat.rs's operation order: axis_cells's
 # `ceil(extent / cell)` with its one-cell floor and MAX_CELLS cap, the cap on the product, each agent paired by index
-# and binned by Rust's saturating `as usize` after its `>= 0` checks, a cell's density counted `+= 1.0` and its
-# velocity the mean of its agents', and max_density folded with `f32::max` from 0. One reordering, of pure steps only:
-# the fold visits the occupied cells alone, since an empty cell's +0 leaves a maximum seeded with +0 as it is (a
-# density is never NaN or negative), so every answer keeps its bits and an empty 64 × 64 build falls from 39 to 24 us.
-# A `Vec<[f32; 2]>` is a strided buffer of pairs, and an `[f32; 2]` argument two consecutive values (ADR 002 row 4). No
+# and binned by Rust's saturating `as usize` after its `>= 0` checks, a cell's density counted `+= 1.0` and its velocity
+# the mean of its agents', and max_density folded with Rust's float `max` from 0. One reordering, of pure steps only:
+# the fold visits the occupied cells alone, since an empty cell's +0 leaves a maximum seeded with +0 as it is (a density
+# is never NaN or negative), so every answer keeps its bits and an empty 64 × 64 build falls from 39 to 24 us. A Vec of
+# float pairs is a strided buffer of pairs, and a two-float array argument two consecutive values (ADR 002 row 4). No
 # change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/soorat.tsv pins it.
 #
 # 2.0.1 (audit S1–S6): `jnt_<type>_clone` is Rust's derived Clone for the eight types that own blocks (a deep copy; a
@@ -121,15 +121,16 @@ fn jnt_swarm_field_from_agents(out: *JntSwarmField, positions, n_positions, velo
                 var idx = iz * nx + ix;
                 var d: f32 = _jnt_at(density, idx);
                 var d1: f32 = d + one;
-                _jnt_put(density, idx, d1);
+                _jnt_put_at(density + idx * sizeof(f32), d1);
                 var vx: f32 = _jnt_at(velocities, 2 * i);
                 var vz: f32 = _jnt_at(velocities, 2 * i + 1);
                 var sx: f32 = _jnt_at(vel, 2 * idx);
                 var sz: f32 = _jnt_at(vel, 2 * idx + 1);
                 var nsx: f32 = sx + vx;
                 var nsz: f32 = sz + vz;
-                _jnt_put(vel, 2 * idx, nsx);
-                _jnt_put(vel, 2 * idx + 1, nsz);
+                var at = vel + 2 * idx * sizeof(f32);
+                _jnt_put_at(at, nsx);
+                _jnt_put_at(at + sizeof(f32), nsz);
             }
         }
         i = i + 1;
@@ -145,8 +146,9 @@ fn jnt_swarm_field_from_agents(out: *JntSwarmField, positions, n_positions, velo
             var tz: f32 = _jnt_at(vel, 2 * k + 1);
             var mx: f32 = tx / dk;
             var mz: f32 = tz / dk;
-            _jnt_put(vel, 2 * k, mx);
-            _jnt_put(vel, 2 * k + 1, mz);
+            var ak = vel + 2 * k * sizeof(f32);
+            _jnt_put_at(ak, mx);
+            _jnt_put_at(ak + sizeof(f32), mz);
         }
         k = k + 1;
     }
@@ -192,8 +194,7 @@ fn jnt_swarm_field_velocity_len(p: *JntSwarmField): i64 {
 #must_use
 fn jnt_swarm_field_density_at(p: *JntSwarmField, i): i64 {  # f32
     if (i < 0 || i >= jnt_swarm_field_cells(p)) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var d: f32 = _jnt_at(p.density, i);
@@ -205,8 +206,7 @@ fn jnt_swarm_field_density_at(p: *JntSwarmField, i): i64 {  # f32
 #must_use
 fn jnt_swarm_field_velocity_at(p: *JntSwarmField, i, axis): i64 {  # f32
     if (i < 0 || i >= p.velocity_len || axis < 0 || axis > 1) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var v: f32 = _jnt_at(p.velocity, 2 * i + axis);
@@ -688,8 +688,7 @@ fn jnt_migration_path_timestamps(p: *JntMigrationPath): i64 {
 #must_use
 fn jnt_migration_path_waypoint_at(p: *JntMigrationPath, i, axis): i64 {  # f32
     if (i < 0 || i >= p.waypoints_len || axis < 0 || axis > 2) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var v: f32 = _jnt_at(p.waypoints, 3 * i + axis);
@@ -700,8 +699,7 @@ fn jnt_migration_path_waypoint_at(p: *JntMigrationPath, i, axis): i64 {  # f32
 #must_use
 fn jnt_migration_path_timestamp_at(p: *JntMigrationPath, i): i64 {  # f32
     if (i < 0 || i >= p.timestamps_len) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var v: f32 = _jnt_at(p.timestamps, i);

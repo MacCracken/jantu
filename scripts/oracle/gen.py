@@ -607,6 +607,22 @@ def math_rows():
             a = draw_log(-3, 5)
             b = exps[rng.int(2, 8)] if rng.unit() < 0.5 else draw(-2.0, 2.0)
             m.row(fn("powf"), "C", [T(a), T(b)], [T(t.pow(a, b))])
+    # 2.0.1 (audit X1), appended: `n as f32` / `as f64` past 2^53, where a conversion through binary64 rounds twice.
+    # Each output is MPFR's one rounding of the integer's exact value (rs.decimal_to of its decimal text): binary32 ties
+    # and their neighbours, i64's ends, and draws of every width.
+    rng = Rng(0x58310000)
+    big = [2 ** 53 - 1, 2 ** 53, 2 ** 53 + 1, 2 ** 54 + 2 ** 30, 2 ** 54 + 2 ** 30 + 1, 2 ** 54 + 2 ** 30 - 1,
+           2 ** 62 + 2 ** 38, 2 ** 62 + 2 ** 38 + 1, 3 * 2 ** 60 + 2 ** 36 - 1, 2 ** 63 - 1, 2 ** 63 - 2 ** 39,
+           2 ** 63 - 2 ** 39 - 1]
+    big = big + [-n for n in big] + [-2 ** 63]
+    for _ in range(60):
+        w = rng.int(54, 63)
+        n = (1 << (w - 1)) | (rng.int(0, (1 << 24) - 1) << (w - 25))
+        n = n + rng.int(0, 6) - 3 + ((1 << (w - 26)) if rng.unit() < 0.5 else 0)
+        big.append(min(n, 2 ** 63 - 1) if rng.unit() < 0.5 else -min(n, 2 ** 63))
+    for t in TIERS:
+        for n in big:
+            m.row(f"{t.ty}::from_int", "A", [i(n)], [t.tok(rs.decimal_to(str(n), t.width))])
     return m
 
 

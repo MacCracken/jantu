@@ -17,9 +17,11 @@ recorded semantics, the rules below.
 
 ### 0.1 What carries over from mastishk's and rasayan's §0
 
-- **`min` / `max`.** Rust ignores a NaN operand in either position, and on (±0, ∓0) returns the second operand. The
-  stdlib's `f64_min` / `f64_max` (`a < b ? a : b`) agree except for a NaN in the **second** slot, which they return.
-  The same holds for Rust's `f32::min` / `f32::max`.
+- **`min` / `max`.** Rust ignores a NaN operand in either position. On (±0, ∓0) the port returns the second operand.
+  Rust leaves that case unspecified: rustc returns the second where it is a constant that is no NaN, and otherwise its
+  lowering varies by target (2.0.1, audit X5; ADR 002 row 19). The stdlib's `f64_min` / `f64_max` (`a < b ? a : b`)
+  agree except for a NaN in the **second** slot, which they return. The same holds for Rust's `f32::min` /
+  `f32::max`.
 - **`clamp`.** Rust's `x < lo → lo`, then `x > hi → hi`. NaN passes through, and −0 stays −0. `f64_clamp` is the same.
   96 of jantu's 97 clamps have literal bounds with lo ≤ hi, so Rust's panic branch is unreachable there. The
   97th, habituation's `expose`, clamps by the parameter `habituation_max`, and Rust panics when it is below 0
@@ -74,7 +76,7 @@ check of 28 cases against Rust's rules passed on 2026-12-02; the golden `math` r
 
 | Helper | Must reproduce | Form |
 |---|---|---|
-| `_jnt_max` / `_jnt_min` (+ `64`) | Rust: a NaN operand is ignored; (±0, ∓0) gives the second | `b` NaN → `a`; else `a > b ? a : b` / `a < b ? a : b` |
+| `_jnt_max` / `_jnt_min` (+ `64`) | Rust: a NaN operand is ignored; (±0, ∓0) unspecified, the port gives the second (ADR 002 row 19) | `b` NaN → `a`; else `a > b ? a : b` / `a < b ? a : b` |
 | `_jnt_clamp` (+ `64`) | Rust's two comparisons; NaN and −0 pass through | `f64_clamp`'s form |
 | `_jnt_clamp01` (+ `64`) | 1.2.0's `x.max(0.0).min(1.0)`: NaN → 0, −0 → +0 | the two helpers above |
 | `_jnt_is_nan` / `_jnt_is_finite` (+ `64`) | Rust's predicates on every bit pattern | `x != x`; the exponent bit test (f32), `(x − x) == 0` (f64) |
@@ -2222,3 +2224,18 @@ case moved into a helper of its own (`_jnt_agent_field_push_own` and the graph's
   separated 2.0.0's flag, which failed in 300 of 300 rounds, from the new one, which failed in none.
 - **Guards and docs (J2, J5–J7):** a negative count is refused by the float-array readers. The environment read and
   its cache are documented. Two comments are corrected.
+
+## 42. 2.0.1 part 4: math and modules (2026-12-04)
+
+- **`n as f32` past 2⁵³ (X1).** 2.0.0's `_jnt_of_int` converted through binary64, which rounds once below 2⁵³ and
+  twice above it: 2⁵⁴ + 2³⁰ + 1 gave 0x5A800000 where one rounding gives 0x5A800001. The helper now keeps a 32-bit
+  magnitude with a sticky bit, exact in binary64, and narrows once. 8,014 integers matched an exact rounding, and 170
+  appended rows pin the conversion past 2⁵³ in both tiers. The math rows' model `R(float(n))`, which double-rounds
+  there too, was right only because every earlier row stayed in u32's range. The new rows use MPFR's one rounding of
+  the decimal text.
+- **The fixed NaN (M6).** `0/0` gives 0xFFC00000 on x86_64 and 0x7FC00000 on aarch64. The rows compare any NaN as
+  equal, so neither the corpus nor the cross-target check could see it. `_jnt_nan()` is Rust's `f32::NAN` everywhere,
+  and the suites now check the bits in both tiers.
+- **Speed (X2, M1, S7)**, each bit-identical: `expf` where it saturates, `update_priority`, and `from_agents`' stores.
+  The record's 2.0.1 section has the interleaved timings.
+- **Corpus:** 177,600 rows.

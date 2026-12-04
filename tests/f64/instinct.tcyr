@@ -431,6 +431,12 @@ fn instinct_surface() {
     jnt64_priority_weights_default(&w);
     var f: f64 = jnt64_priority_weights_for_type(&w, 0 - 1);
     assert(f != f, "for_type of no variant: NaN");
+    var qnan: f64 = _jnt64_nan();
+    assert_eq(memeq(&f, &qnan, sizeof(f64)), 1, "Rust's NAN bits on every target (2.0.1, M6)");
+    i.instinct_type = 0 - 1;
+    jnt64_instinct_update_priority(&i);
+    var ip: f64 = i.priority;
+    assert_eq(_jnt64_is_nan(ip), 1, "update_priority of no variant: NaN, as with the default weights");
     var bad = "{\"instinct_type\":\"Fear\",\"drive\":0.5}";
     jnt64_instinct_new(&i, JNT_INSTINCT_TYPE_REST);
     var t, v = jnt64_instinct_from_json(bad, strlen(bad), &i);

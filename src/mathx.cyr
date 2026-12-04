@@ -34,8 +34,10 @@ fn _jnt_is_finite(x: f32): i64 {
     return (load32(&x) & 0x7F800000) != 0x7F800000;
 }
 
-# The larger of a and b, as rustc 1.100.0 lowers `a.max(b)`: a NaN operand is ignored (NaN only when both are), and
-# equal operands, +0 and -0 included, give b. Mirrors `f32::max`. Returns the bits.
+# The larger of a and b, as Rust's `f32::max`: a NaN operand is ignored (NaN only when both are). Equal operands give
+# b. For +0 and -0 Rust leaves the answer unspecified, and its lowerings differ by target and by whether an operand
+# is a constant; the port fixes b, which is rustc's answer where b is a constant that is no NaN (every library call
+# site but `war_of_attrition_duration`'s min; ADR 002 row 19, 2.0.1 audit X5). Returns the bits.
 #must_use
 #pure
 fn _jnt_max(a: f32, b: f32): i64 {
@@ -125,13 +127,47 @@ fn _jnt_sat_u16(n): i64 {
     return n;
 }
 
-# Rust's `n as f32` for an integer n: one rounding to nearest even. `f64_from` is exact below 2^53, which covers every
-# jantu integer (u32 counts), so the one rounding is `f32_from`'s. Returns the bits.
+# Rust's `n as f32` for an integer n: one rounding to nearest even. Below 2^53 `f64_from` is exact and the one rounding
+# is `f32_from`'s (every jantu count). From 2^53 on, f64_from would round first (2^54 + 2^30 + 1 gave 0x5A800000, not
+# 0x5A800001), so the magnitude keeps its top 32 bits with a sticky bit for the rest, which binary64 holds exactly,
+# and is narrowed once (2.0.1, audit X1). i64::MIN's magnitude, 2^63, is read unsigned. Returns the bits.
 #must_use
 #pure
 fn _jnt_of_int(n): i64 {
-    var d: f64 = f64_from(n);
-    return f32_from(d);
+    var a = n;
+    if (n < 0) { a = 0 - n; }
+    if (a >= 0 && a < 9007199254740992) {
+        var d: f64 = f64_from(n);
+        return f32_from(d);
+    }
+    var sh = 0;
+    # The smallest shift that leaves 32 bits; 32 at most, since a shift by 64 would be taken as one by 0.
+    while (sh < 32 && (a >> (sh + 32)) != 0) { sh = sh + 1; }
+    var q = a >> sh;
+    if ((a & ((1 << sh) - 1)) != 0) { q = q | 1; }
+    var scale: f64 = f64_from(1 << sh);
+    var m: f64 = f64_from(q);
+    var big: f64 = m * scale;
+    if (n < 0) { big = -big; }
+    return f32_from(big);
+}
+
+# Rust's `f32::NAN` (0x7FC00000), the one NaN the port returns for an argument outside a function's domain (a variant
+# that is no variant, a read past a list). `0.0 / 0.0` gives a NaN whose sign depends on the target (x86_64's is
+# 0xFFC00000, aarch64's 0x7FC00000; 2.0.1, audit M6). Returns the bits.
+#must_use
+#pure
+fn _jnt_nan(): i64 {
+    return 0x7FC00000;
+}
+
+# Sets the binary32 at addr to x: _jnt_put with the address computed by the caller (`p + i * sizeof(f32)`, which the
+# f64 tier's transform makes `sizeof(f64)`), in two parameters, so `#inline` takes it. A hot loop's store (2.0.1, audit
+# S7). Returns 0.
+#inline
+fn _jnt_put_at(addr, x: f32): i64 {
+    store32(addr, load32(&x));
+    return 0;
 }
 
 # Element i of a `&[f32]`: the binary32 at p + 4·i, where p holds consecutive values (a `var a: f32[N]`, which the f64
@@ -288,6 +324,21 @@ fn _jnt64_at(p, i): f64 {
 # Sets element i of a `&mut [f64]` at p to x. The f64 twin of _jnt_put. Returns 0.
 fn _jnt64_put(p, i, x: f64): i64 {
     store64(p + 8 * i, load64(&x));
+    return 0;
+}
+
+# Rust's `f64::NAN` (0x7FF8000000000000), as _jnt_nan.
+#must_use
+#pure
+fn _jnt64_nan(): f64 {
+    var n: f64 = 0x7FF8000000000000;
+    return n;
+}
+
+# Sets the binary64 at addr to x, as _jnt_put_at.
+#inline
+fn _jnt64_put_at(addr, x: f64): i64 {
+    store64(addr, load64(&x));
     return 0;
 }
 

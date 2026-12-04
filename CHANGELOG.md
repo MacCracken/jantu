@@ -19,11 +19,29 @@ the f64 tier, follows as 2.1.0.
   tooling and docs; the fuzz harness over 1,000,000 inputs with a new seed and under `--poison=ab` (both pass). Its
   ledger lists every finding with its evidence and the repair plan by part.
 
+### Performance
+- **`expf` where it saturates** (audit X2). x ≤ −103.97208 gives +0 and x ≥ 88.72284 +inf without the exact path:
+  about 7× faster there, bit-identical (the exact path agreed on all 2,038,340,661 patterns). Strong signals and long
+  decays reach these arguments.
+- **`update_priority`** (audit M1) reads its one default weight instead of building nine: about 2× faster,
+  bit-identical.
+- **`SwarmField::from_agents`** (audit S7): its stores are an inlined two-parameter `_jnt_put_at`. It takes 109.0 µs
+  against 125.2 for the bench's 1,000 agents, with byte-identical buffers.
+- **The cost of the soorat guards:** an AgentField of 1,000 agents built and dropped takes 2.7% longer (155 against
+  151 µs), the reserve's and the text's 2⁶² checks and the push's range test (audit S1, S3, S4).
+
 ### Fixed
 - **soorat: a push of the container's own element** (audit S1). In 2.0.0, `push(&f, at(&f, i))` on a full container
   read the element after the growth had freed its block: two elements then owned one text, which was freed twice, and
   a block over 4 KiB faulted. The push now copies such an argument first and leaves element i with no text. It applies
   to AgentField, SocialGraph's nodes and edges, TerritoryMap and a path's waypoints.
+- **math: `n as f32` past 2⁵³** (audit X1). `_jnt_of_int` rounded twice through binary64: 2⁵⁴ + 2³⁰ + 1 gave
+  0x5A800000, not 0x5A800001. No call site reaches it, since every count is a u32, but the helper takes any i64, and
+  its f64 twin rounded once. It now rounds once everywhere, checked against an exact rounding on 8,014 integers and by
+  170 appended golden rows.
+- **One NaN on every target** (audit M6). A variant that is no variant (`for_type`, `signal_range`,
+  `migratory_urge`) and a read past a soorat list gave `0/0`, whose sign differs between x86_64 and aarch64. They now
+  give Rust's `f32::NAN` (`_jnt_nan()`).
 - **json: linear-time reads of midpoint numbers** (audit J1). The f32 reader goes back to a number's text when its f64
   is exactly a binary32 midpoint. In 2.0.0 it found that text with a tree walk and a text scan per number, so a
   hostile document of midpoints read in quadratic time: 16,000 of them in 15.2 s. A text past 512 bytes now builds a
@@ -44,6 +62,10 @@ the f64 tier, follows as 2.1.0.
   `cyrius audit` had covered them.
 
 ### Changed
+- **Docs** (audit X3–X5, M2, M4, M5). Rust leaves `max` and `min` of +0 and −0 unspecified, and the port gives the
+  second operand (ADR 002 row 19). The out-pointer convention and the written-in-place π and τ are recorded (rows 3,
+  17). The transformed sources' comments now hold in both tiers. `jnt_aggregate_pressure` is `#must_use`, as Rust's
+  is.
 - **Roadmap:** 2.0.1 is the P(-1) release, and M8 (2.1.0) follows it. 2.0.0's shipped D11 items are checked off.
   Deleting `rust-old/` waits until the tooling reads a committed extract instead.
 

@@ -713,3 +713,23 @@ all three). Nothing in `src/` changed for it.
 
 Speed is measured, not gated. Every row returns the reference's bits, which Rust's do not always (ADR 005's class F
 (1) report).
+
+## 2.0.1: the P(-1) audit's speed changes (2026-12-04)
+
+The host was loaded through 2.0.1's work (load averages of 3 to 48), so each change was measured as an interleaved,
+pinned comparison of 2.0.0's code against 2.0.1's in one process. 2.0.0's code was taken from the `2.0.0` tag or the
+commit before the change. Both forms see the same load, so their ratio holds where absolute numbers drift.
+
+| Change | 2.0.0 | 2.0.1 | Bits |
+|---|---:|---:|---|
+| `_jnt_cr_expf` at −120, early-out (audit X2) | 131.6 ns a probe call | 19.1 ns | the exact path agreed on all 2,038,340,661 saturating patterns |
+| `instinct/update_priority`, one weight read (M1) | 49.6 ns a probe call | 23.6 ns | 13,013 cases in the audit's probe |
+| `soorat/swarm_field_1000_agents_64x64`, inlined stores (S7) | 125.2 µs | 109.0 µs | buffers byte-identical |
+| f32 JSON read of 16,000 midpoints, the number index (J1) | 15,222 ms | 25 ms | no row changed |
+| `json/f32 read, a midpoint`, a 1-number document | 1.438 µs | 1.451 µs | a short text keeps the scan |
+| AgentField of 1,000 built and dropped (S1, S3, S4's guards) | 151.1–151.7 µs | 155.2–155.8 µs | — |
+
+A pinned `cyrius bench` round at load 4–5 agrees: `instinct/update_priority` 10 ns (20 at M7), the new
+`math/expf, saturating to +0` row 7 ns, and SwarmField 119.6 µs (125.0 at M7) though untouched rows ran 5–10% slow.
+The build-and-drop's 2.7% is the price of the three guards that close audit S1, S3 and S4: the reserve's 2⁶² check,
+the text's, and the push's range test, about 4 ns an agent.

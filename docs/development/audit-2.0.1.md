@@ -158,3 +158,37 @@ the out-of-memory paths keep `*out` and leak no mapping. The suites and the pari
   - The first run failed on a comment past 120 columns in soorat's header, caught by part 2's lint loop.
   - Part 2's push was re-timed on a quiet host at 3%, and its aliased case moved into a helper: it is now within noise
     of 2.0.0 (S1 above).
+
+**Part 4 (2026-12-04), math and modules: X1–X5, M1–M6 and S7 fixed.**
+- **X1:** `_jnt_of_int` rounds once for any i64. Past 2⁵³ the magnitude keeps its top 32 bits with a sticky bit,
+  which binary64 holds exactly, and narrows once; the shift is bounded at 32. A first version looped forever on
+  i64::MIN, since a shift by 64 is taken as one by 0; the probe caught it.
+- **X2:** `_jnt_cr_expf` returns +0 for x ≤ −103.97208 and +inf for x ≥ 88.72284 without the exact path. Correctly
+  rounded exp is monotone, and MPFR gives 0 and +inf at the bounds and 2⁻¹⁴⁹ and 0x7F7FFF84 just inside them.
+- **X3, X4:** crf32's fallback rate (about 1 in 10⁶, P12's count) and `_jnt_f32_pick`'s ±inf are corrected.
+- **X5:** the max/min comments say Rust leaves (±0, ∓0) unspecified, and the port fixes the second operand. ADR 002
+  row 19 records it, and port-parity §0 is amended.
+- **M1:** `update_priority` reads its type's generated default weight in a `match`, no longer building all nine.
+- **M2:** the out-pointer convention is recorded in ADR 002 row 3 and the migration guide: first for constructors,
+  `_clone` and `jnt_crossover`, last for a returned tuple, array or `Option`.
+- **M3:** `jnt_aggregate_pressure` is `#must_use`. The five suite call sites now bind or assert its answer.
+- **M4:** ADR 002 row 17 describes π and τ as written in place: binary64 constants narrowed once to Rust's bits.
+- **M5:** the 23 transformed sources' comments name no precision except "the f32 tier" and Cyrius code. Each header
+  now says "scripts/gen_f64.py generates src/f64/X.cyr from src/X.cyr", true in both tiers, and the Rust type quotes
+  read without a width.
+- **M6:** the library's six `0/0` NaNs and `for_type`'s `w / w` are `_jnt_nan()`, Rust's `f32::NAN`, the same bits
+  on every target, with `_jnt64_nan()` its twin.
+- **S7:** `from_agents`' five stores go through `_jnt_put_at`, a two-parameter store that `#inline` takes.
+
+**Evidence:**
+- **X1:** a probe compared `_jnt_of_int` with an exact single rounding on 8,014 integers, i64's ends and exact ties
+  included: 0 differ. 170 appended math rows (`f32::from_int` and `f64::from_int` past 2⁵³, MPFR's one rounding of
+  each integer's decimal text) pass. The corpus is 177,600 rows, the earlier math rows an exact prefix.
+- **M6:** the instinct, migration, signals and soorat suites check `_jnt_nan()`'s bits in both tiers.
+- **Speed:** an interleaved, pinned probe of 2.0.0's code against 2.0.1's, on a host at load 6–7, gave these ratios:
+  `update_priority` 2.1× faster; `expf(−120)` 6.9× faster (131.6 → 19.1 ns a probe call). A new bench row,
+  `math/expf, saturating to +0`, tracks the early-out. `from_agents` against 2.0.0's (the last commit's, renamed)
+  took 109.0 µs against 125.2 (−13%), its buffers byte-identical. The whole AgentField build-and-drop against
+  2.0.0's (the tag's) took 155.2–155.8 µs against 151.1–151.7 (+2.7%), the cost of S1, S3 and S4's guards.
+  `docs/benchmarks-rust-v-cyrius.md` has the table.
+- **Gates:** exit 0 in 829 s; the corpus is 177,600 rows on four targets.

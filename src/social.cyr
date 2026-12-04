@@ -1,5 +1,5 @@
 # social.cyr — dominance hierarchies and group cohesion (Rust 1.2.0's `social.rs`), the f32 tier. scripts/gen_f64.py
-# writes its f64 twin, src/f64/social.cyr; SocialRole is shared (src/social_shared.cyr).
+# generates src/f64/social.cyr from src/social.cyr; SocialRole is shared (src/social_shared.cyr).
 #
 # A HierarchyPosition is always in [0, 1]: its constructor and its JSON reader clamp, NaN to 0 (1.2.0's
 # `math::clamp01`, and its validating `Deserialize`). A contest compares the two rounded products of position and
@@ -110,10 +110,10 @@ fn jnt_hierarchy_position_debug(sb, p: *JntHierarchyPosition, alt, depth): i64 {
 
 # ── group cohesion ──
 
-# Group cohesion, 0 scattered to 1 tight: 1 − the mean of the n distances at distances (a `&[f32]`, read through
+# Group cohesion, 0 scattered to 1 tight: 1 − the mean of the n distances at distances (a Rust float slice, read through
 # _jnt_at) over max_distance, clamped to [0, 1] (a NaN passes through). 0 for no distances or a max_distance ≤ 0. The
-# sum runs left to right from −0.0, as Rust's float `Sum` does, and the count converts once (`len() as f32`). Returns
-# the bits. Rust: `group_cohesion`.
+# sum runs left to right from −0.0, as Rust's float `Sum` does, and the count converts once (Rust's `len() as` cast).
+# Returns the bits. Rust: `group_cohesion`.
 #must_use
 fn jnt_group_cohesion(distances, n, max_distance: f32): i64 {  # f32
     var zero: f32 = f32_from(0.0);

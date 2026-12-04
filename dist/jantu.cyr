@@ -3578,7 +3578,7 @@ fn _jnt_f32_is_mid(y: f64): i64 {
 }
 
 # The binary32 result for the midpoint y, given side, the sign of v − y: the neighbour above (side 1) or below
-# (side −1), or the nearest even (side 0, a tie). Returns the bits (+inf past f32::MAX).
+# (side −1), or the nearest even (side 0, a tie). Returns the bits (±inf past ±f32::MAX).
 #must_use
 #pure
 fn _jnt_f32_pick(y: f64, side): i64 {
@@ -3711,8 +3711,9 @@ fn _jnt_log1p_side(x: f64, y: f64): i64 {
 # and a rounding test on the result's bits. For a binary32 x in (−87, 88), e^x is a normal binary32, and the fast
 # value's error is below 2^-45 of it, which is 256 of its binary64 ulps (the bound below; the exhaustive scan measures
 # the largest, port-parity.md §4.8). A result more than _JNT_EXPF_GUARD ulps from a binary32 midpoint therefore lies on
-# the same side of it as e^x and narrows to the correctly rounded binary32; a nearer one (about 4 inputs in 10^6)
-# takes the exact path. Probe P12 compares the result with the exact path's over all 2^32 binary32 arguments.
+# the same side of it as e^x and narrows to the correctly rounded binary32; a nearer one (about 1 input in 10^6: P12
+# counted 2,038 of 2.24·10^9) takes the exact path. Probe P12 compares the result with the exact path's over all 2^32
+# binary32 arguments.
 const _JNT_EXPF_GUARD = 1024;
 
 # ln 2/512 rounded to binary64: kimiya's split L1 + L2 (src/crmath_data.cyr), summed and rounded once; probe P12
@@ -3748,7 +3749,8 @@ fn _jnt_expf_fast(xd: f64): i64 {
 }
 
 # e^x, correctly rounded to binary32, as bits. Mirrors `f32::exp`. For x in (−87, 88) the fast path (_jnt_expf_fast)
-# and its rounding test; otherwise (outside it, NaN, or a fast result within the guard of a midpoint) the exact path.
+# and its rounding test. Where e^x is certain to round to +0 or +inf, that constant. Otherwise (the rest, NaN, or a
+# fast result within the guard of a midpoint) the exact path.
 #must_use
 fn _jnt_cr_expf(x: f32): i64 {
     var xb = load32(&x) & 0xFFFFFFFF;
@@ -3762,6 +3764,12 @@ fn _jnt_cr_expf(x: f32): i64 {
             return f32_from(y);
         }
     }
+    # x ≤ −103.97208 (0xC2CFF1B5, to −inf) rounds to +0, and x ≥ 88.72284 (0x42B17218, to +inf) to +inf: correctly
+    # rounded exp is monotone, and MPFR gives 0 and +inf at those bits and 2^-149 and 0x7F7FFF84 just inside them. The
+    # exact path agreed on all 2,038,340,661 patterns of the two ranges (2.0.1, audit X2), at 57–72 ns where these
+    # take a few. NaNs fall outside both.
+    if (xb >= 0xC2CFF1B5 && xb <= 0xFF800000) { return 0; }
+    if (xb >= 0x42B17218 && xb <= 0x7F800000) { return 0x7F800000; }
     return _jnt_cr_expf_exact(x);
 }
 
@@ -4236,8 +4244,10 @@ fn _jnt_is_finite(x: f32): i64 {
     return (load32(&x) & 0x7F800000) != 0x7F800000;
 }
 
-# The larger of a and b, as rustc 1.100.0 lowers `a.max(b)`: a NaN operand is ignored (NaN only when both are), and
-# equal operands, +0 and -0 included, give b. Mirrors `f32::max`. Returns the bits.
+# The larger of a and b, as Rust's `f32::max`: a NaN operand is ignored (NaN only when both are). Equal operands give
+# b. For +0 and -0 Rust leaves the answer unspecified, and its lowerings differ by target and by whether an operand
+# is a constant; the port fixes b, which is rustc's answer where b is a constant that is no NaN (every library call
+# site but `war_of_attrition_duration`'s min; ADR 002 row 19, 2.0.1 audit X5). Returns the bits.
 #must_use
 #pure
 fn _jnt_max(a: f32, b: f32): i64 {
@@ -4327,13 +4337,47 @@ fn _jnt_sat_u16(n): i64 {
     return n;
 }
 
-# Rust's `n as f32` for an integer n: one rounding to nearest even. `f64_from` is exact below 2^53, which covers every
-# jantu integer (u32 counts), so the one rounding is `f32_from`'s. Returns the bits.
+# Rust's `n as f32` for an integer n: one rounding to nearest even. Below 2^53 `f64_from` is exact and the one rounding
+# is `f32_from`'s (every jantu count). From 2^53 on, f64_from would round first (2^54 + 2^30 + 1 gave 0x5A800000, not
+# 0x5A800001), so the magnitude keeps its top 32 bits with a sticky bit for the rest, which binary64 holds exactly,
+# and is narrowed once (2.0.1, audit X1). i64::MIN's magnitude, 2^63, is read unsigned. Returns the bits.
 #must_use
 #pure
 fn _jnt_of_int(n): i64 {
-    var d: f64 = f64_from(n);
-    return f32_from(d);
+    var a = n;
+    if (n < 0) { a = 0 - n; }
+    if (a >= 0 && a < 9007199254740992) {
+        var d: f64 = f64_from(n);
+        return f32_from(d);
+    }
+    var sh = 0;
+    # The smallest shift that leaves 32 bits; 32 at most, since a shift by 64 would be taken as one by 0.
+    while (sh < 32 && (a >> (sh + 32)) != 0) { sh = sh + 1; }
+    var q = a >> sh;
+    if ((a & ((1 << sh) - 1)) != 0) { q = q | 1; }
+    var scale: f64 = f64_from(1 << sh);
+    var m: f64 = f64_from(q);
+    var big: f64 = m * scale;
+    if (n < 0) { big = -big; }
+    return f32_from(big);
+}
+
+# Rust's `f32::NAN` (0x7FC00000), the one NaN the port returns for an argument outside a function's domain (a variant
+# that is no variant, a read past a list). `0.0 / 0.0` gives a NaN whose sign depends on the target (x86_64's is
+# 0xFFC00000, aarch64's 0x7FC00000; 2.0.1, audit M6). Returns the bits.
+#must_use
+#pure
+fn _jnt_nan(): i64 {
+    return 0x7FC00000;
+}
+
+# Sets the binary32 at addr to x: _jnt_put with the address computed by the caller (`p + i * sizeof(f32)`, which the
+# f64 tier's transform makes `sizeof(f64)`), in two parameters, so `#inline` takes it. A hot loop's store (2.0.1, audit
+# S7). Returns 0.
+#inline
+fn _jnt_put_at(addr, x: f32): i64 {
+    store32(addr, load32(&x));
+    return 0;
 }
 
 # Element i of a `&[f32]`: the binary32 at p + 4·i, where p holds consecutive values (a `var a: f32[N]`, which the f64
@@ -4490,6 +4534,21 @@ fn _jnt64_at(p, i): f64 {
 # Sets element i of a `&mut [f64]` at p to x. The f64 twin of _jnt_put. Returns 0.
 fn _jnt64_put(p, i, x: f64): i64 {
     store64(p + 8 * i, load64(&x));
+    return 0;
+}
+
+# Rust's `f64::NAN` (0x7FF8000000000000), as _jnt_nan.
+#must_use
+#pure
+fn _jnt64_nan(): f64 {
+    var n: f64 = 0x7FF8000000000000;
+    return n;
+}
+
+# Sets the binary64 at addr to x, as _jnt_put_at.
+#inline
+fn _jnt64_put_at(addr, x: f64): i64 {
+    store64(addr, load64(&x));
     return 0;
 }
 
@@ -7583,7 +7642,7 @@ fn jnt_stressor_type_debug(sb, k): i64 {
 # --- stress.cyr ---
 
 # stress.cyr — stress accumulation and its effects on drive baselines (Rust 1.2.0's `stress.rs`), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/stress.cyr; StressorType and the field names are shared
+# scripts/gen_f64.py generates src/f64/stress.cyr from src/stress.cyr; StressorType and the field names are shared
 # (src/stress_shared.cyr), and `new`'s literals are generated (src/stress_data.cyr).
 #
 # Allostatic load, in two tiers (McEwen & Stellar, 1993): acute stress rises and decays fast, a cortisol-like
@@ -7819,7 +7878,7 @@ fn jnt_instinct_type_debug(sb, k): i64 {
 # --- instinct.cyr ---
 
 # instinct.cyr — instincts, their drive levels and priorities (Rust 1.2.0's `instinct.rs`), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/instinct.cyr; InstinctType and the field names are shared
+# scripts/gen_f64.py generates src/f64/instinct.cyr from src/instinct.cyr; InstinctType and the field names are shared
 # (src/instinct_shared.cyr), and the `Default` and `new` literals are generated (src/instinct_data.cyr).
 #
 # A DriveLevel is always in [0, 1]: its constructor, its updates and its JSON reader clamp, NaN to 0 (1.2.0's
@@ -7980,7 +8039,7 @@ fn jnt_priority_weights_for_type(p: *JntPriorityWeights, instinct_type): i64 {  
         JNT_INSTINCT_TYPE_CURIOSITY => { w = p.curiosity; }
         JNT_INSTINCT_TYPE_SOCIAL => { w = p.social; }
         JNT_INSTINCT_TYPE_REST => { w = p.rest; }
-        _ => { w = w / w; }
+        _ => { w = _jnt_nan(); }
     }
     return w;
 }
@@ -8028,11 +8087,29 @@ fn jnt_instinct_update_priority_with(p: *JntInstinct, weights: *JntPriorityWeigh
     return 0;
 }
 
-# Sets the priority with the default weights. Returns 0. Rust: `Instinct::update_priority`.
+# Sets the priority with the default weights: the drive times the type's default weight, read from its generated
+# constant (NaN for a value that is no variant), clamped to [0, 1], as update_priority_with does with
+# `PriorityWeights::default()`. 2.0.0 built all nine weights on the stack to read one, at about twice the time (2.0.1,
+# audit M1). Returns 0. Rust: `Instinct::update_priority`.
 fn jnt_instinct_update_priority(p: *JntInstinct): i64 {
-    var w: JntPriorityWeights;
-    jnt_priority_weights_default(&w);
-    return jnt_instinct_update_priority_with(p, &w);
+    var w: f32 = f32_from(0.0);
+    match p.instinct_type {
+        JNT_INSTINCT_TYPE_FEAR => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_FEAR; }
+        JNT_INSTINCT_TYPE_HUNGER => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_HUNGER; }
+        JNT_INSTINCT_TYPE_THIRST => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_THIRST; }
+        JNT_INSTINCT_TYPE_AGGRESSION => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_AGGRESSION; }
+        JNT_INSTINCT_TYPE_REPRODUCTION => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_REPRODUCTION; }
+        JNT_INSTINCT_TYPE_NURTURING => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_NURTURING; }
+        JNT_INSTINCT_TYPE_CURIOSITY => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_CURIOSITY; }
+        JNT_INSTINCT_TYPE_SOCIAL => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_SOCIAL; }
+        JNT_INSTINCT_TYPE_REST => { w = JNT_PRIORITY_WEIGHTS_DEFAULT_REST; }
+        _ => { w = _jnt_nan(); }
+    }
+    var d: f32 = p.drive.value;
+    var pr: f32 = d * w;
+    var c: f32 = _jnt_clamp(pr, f32_from(0.0), f32_from(1.0));
+    p.priority = c;
+    return 0;
 }
 
 # Appends the instinct as serde_json writes it: `{"instinct_type":"Fear","drive":0.5,"priority":0.75}`, the drive a
@@ -8207,7 +8284,8 @@ fn jnt_threat_response_debug(sb, k): i64 {
 # --- survival.cyr ---
 
 # survival.cyr — survival states and threat responses (Rust 1.2.0's `survival.rs`), the f32 tier. scripts/gen_f64.py
-# writes its f64 twin, src/f64/survival.cyr; SurvivalState and ThreatResponse are shared (src/survival_shared.cyr).
+# generates src/f64/survival.cyr from src/survival.cyr; SurvivalState and ThreatResponse are shared
+# (src/survival_shared.cyr).
 #
 # select_threat_response scores the four responses from a creature's traits and takes the highest, transcribed in
 # survival.rs's operation order and with its `max_by` exactly: the scores are compared fight, flight, freeze, fawn, and
@@ -8299,7 +8377,7 @@ var _JNT_HABITUATION_PARAMS_FIELDS =
 # --- habituation.cyr ---
 
 # habituation.cyr — habituation and sensitization, the dual-process model (Rust 1.2.0's `habituation.rs`), the f32
-# tier. scripts/gen_f64.py writes its f64 twin, src/f64/habituation.cyr; the field names are shared
+# tier. scripts/gen_f64.py generates src/f64/habituation.cyr from src/habituation.cyr; the field names are shared
 # (src/habituation_shared.cyr), and the Default and `new` literals are generated (src/habituation_data.cyr).
 #
 # Groves & Thompson (1970): habituation lowers the response to a repeated, innocuous stimulus; sensitization raises it
@@ -8596,14 +8674,14 @@ fn jnt_memory_type_debug(sb, k): i64 {
 
 # --- memory.cyr ---
 
-# memory.cyr — spatial and social memory (Rust 1.2.0's `memory.rs`), the f32 tier. scripts/gen_f64.py writes its f64
-# twin, src/f64/memory.cyr; MemoryType and the field names are shared (src/memory_shared.cyr), and `new`'s count is
-# generated (src/memory_data.cyr).
+# memory.cyr — spatial and social memory (Rust 1.2.0's `memory.rs`), the f32 tier. scripts/gen_f64.py generates
+# src/f64/memory.cyr from src/memory.cyr; MemoryType and the field names are shared (src/memory_shared.cyr), and `new`'s
+# count is generated (src/memory_data.cyr).
 #
 # How creatures remember locations, individuals and threats: a memory fades exponentially, more slowly the more it has
 # been reinforced, and re-exposure strengthens it with diminishing returns. Both updates are transcribed in memory.rs's
 # operation order (port plan §6.1, class T): the decays take exp correctly rounded at the tier's precision, a count
-# converts to a float once (Rust's `as f32`), and Rust's clamp passes NaN through. Counts are u32s held in an i64,
+# converts to a float once (Rust's `as` cast), and Rust's clamp passes NaN through. Counts are u32s held in an i64,
 # saturated into u32's range (ADR 002 row 7). One D11 change (ADR 002 row 11, ADR 004): the JSON reader clamps strength
 # and valence as `new` does, where 1.2.0's derived reader took any value. The model is scripts/oracle/gen.py's, and
 # tests/golden/memory.tsv pins it.
@@ -8868,7 +8946,7 @@ fn jnt_social_role_debug(sb, k): i64 {
 # --- social.cyr ---
 
 # social.cyr — dominance hierarchies and group cohesion (Rust 1.2.0's `social.rs`), the f32 tier. scripts/gen_f64.py
-# writes its f64 twin, src/f64/social.cyr; SocialRole is shared (src/social_shared.cyr).
+# generates src/f64/social.cyr from src/social.cyr; SocialRole is shared (src/social_shared.cyr).
 #
 # A HierarchyPosition is always in [0, 1]: its constructor and its JSON reader clamp, NaN to 0 (1.2.0's
 # `math::clamp01`, and its validating `Deserialize`). A contest compares the two rounded products of position and
@@ -8979,10 +9057,10 @@ fn jnt_hierarchy_position_debug(sb, p: *JntHierarchyPosition, alt, depth): i64 {
 
 # ── group cohesion ──
 
-# Group cohesion, 0 scattered to 1 tight: 1 − the mean of the n distances at distances (a `&[f32]`, read through
+# Group cohesion, 0 scattered to 1 tight: 1 − the mean of the n distances at distances (a Rust float slice, read through
 # _jnt_at) over max_distance, clamped to [0, 1] (a NaN passes through). 0 for no distances or a max_distance ≤ 0. The
-# sum runs left to right from −0.0, as Rust's float `Sum` does, and the count converts once (`len() as f32`). Returns
-# the bits. Rust: `group_cohesion`.
+# sum runs left to right from −0.0, as Rust's float `Sum` does, and the count converts once (Rust's `len() as` cast).
+# Returns the bits. Rust: `group_cohesion`.
 #must_use
 fn jnt_group_cohesion(distances, n, max_distance: f32): i64 {  # f32
     var zero: f32 = f32_from(0.0);
@@ -9049,13 +9127,13 @@ fn jnt_emotional_state_debug(sb, k): i64 {
 # --- contagion.cyr ---
 
 # contagion.cyr — emotional contagion through groups (Rust 1.2.0's `contagion.rs`), the f32 tier. scripts/gen_f64.py
-# writes its f64 twin, src/f64/contagion.cyr; EmotionalState and Susceptibility's field names are shared
+# generates src/f64/contagion.cyr from src/contagion.cyr; EmotionalState and Susceptibility's field names are shared
 # (src/contagion_shared.cyr).
 #
 # Each function is transcribed in contagion.rs's operation order. aggregate_pressure sums each state's magnitudes from
 # +0 and ranks the four totals as Rust's `max_by` with `partial_cmp(…).unwrap_or(Equal)` does: a later total is taken
 # unless the one kept compares greater, so the last of equals wins and a NaN total gives way (ADR 002 row 5; no D11
-# change). Its Rust `Option<(EmotionalState, f32)>` is a presence answer and an out-pointer. One change from 1.2.0
+# change). Its Rust `Option` of a state and a total is a presence answer and an out-pointer. One change from 1.2.0
 # (ADR 002 row 11, D11): Susceptibility's reader clamps every field to [0, 1], as `new` does, where 1.2.0's derived
 # reader took any value. The model is scripts/oracle/gen.py's, and tests/golden/contagion.tsv pins it.
 
@@ -9063,11 +9141,11 @@ fn jnt_emotional_state_debug(sb, k): i64 {
 # `new` and the reader leave them. Rust: `Susceptibility`.
 struct JntSusceptibility { base: f32; rank: f32; arousal: f32; }
 
-# One group member's influence: an emotional state (a JNT_EMOTIONAL_STATE_* value) and its magnitude. Rust: the
-# `(f32, EmotionalState)` tuple of aggregate_pressure's slice, its 8-byte field first (Cyrius packs with no padding).
+# One group member's influence: an emotional state (a JNT_EMOTIONAL_STATE_* value) and its magnitude. Rust: the Rust
+# tuple of a float and a state of aggregate_pressure's slice, its 8-byte field first (Cyrius packs with no padding).
 struct JntInfluence { state: i64; magnitude: f32; }
 
-# aggregate_pressure's answer: the dominant state and its total pressure. Rust: the `(EmotionalState, f32)` in its
+# aggregate_pressure's answer: the dominant state and its total pressure. Rust: the state-and-total pair in its
 # `Option`.
 struct JntPressure { state: i64; total: f32; }
 
@@ -9157,7 +9235,8 @@ fn jnt_emotional_influence(emitter_intensity: f32, emitter_rank: f32, distance: 
 # The aggregate pressure of the n influences at influences: each state's magnitudes summed in order from +0, and the
 # state of the highest total with that total, the last of equal totals and a NaN total giving way to the next. 1 with
 # *out filled; 0 for no influences; -1, *out untouched, when an influence's state is no variant. Rust:
-# `aggregate_pressure` (its `None` is the 0).
+# `aggregate_pressure` (its `None` is the 0), which is `#[must_use]`: an answer ignored leaves *out unread.
+#must_use
 fn jnt_aggregate_pressure(influences: *JntInfluence, n, out: *JntPressure): i64 {
     if (n <= 0) { return 0; }
     var zero: f32 = f32_from(0.0);
@@ -9248,13 +9327,13 @@ fn jnt_relatedness_debug(sb): i64 {
 # --- kin.cyr ---
 
 # kin.cyr — kin selection and inclusive fitness (Rust 1.2.0's `kin.rs`, after Hamilton 1964), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/kin.cyr; Relatedness is shared (src/kin_shared.cyr) and its
+# scripts/gen_f64.py generates src/f64/kin.cyr from src/kin.cyr; Relatedness is shared (src/kin_shared.cyr) and its
 # coefficients are generated constants (src/constants.cyr, a tier's own; ADR 002 row 17).
 #
 # Each function is transcribed in kin.rs's operation order: Hamilton's rule compares the rounded product of relatedness
 # and benefit with the cost, so a tie or a NaN refuses the act; inclusive_fitness rounds the product, then the sum; the
 # alarm call's group size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7) and converts once
-# (`as f32`). No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/kin.tsv pins it.
+# (Rust's `as` cast). No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/kin.tsv pins it.
 
 # Hamilton's rule: 1 when relatedness × benefit (rounded) exceeds the cost, so the altruistic act pays, else 0 (a tie
 # or a NaN refuses). Rust: `hamiltons_rule`.
@@ -9335,11 +9414,11 @@ fn jnt_hunt_phase_debug(sb, k): i64 {
 
 # --- pack.cyr ---
 
-# pack.cyr — pack hunting and food sharing (Rust 1.2.0's `pack.rs`), the f32 tier. scripts/gen_f64.py writes its f64
-# twin, src/f64/pack.cyr; HuntPhase is shared (src/pack_shared.cyr).
+# pack.cyr — pack hunting and food sharing (Rust 1.2.0's `pack.rs`), the f32 tier. scripts/gen_f64.py generates
+# src/f64/pack.cyr from src/pack.cyr; HuntPhase is shared (src/pack_shared.cyr).
 #
 # Both functions are transcribed in pack.rs's operation order. A pack size, a u32 in 1.2.0, is an i64 saturated into
-# u32's range (ADR 002 row 7) and converts once (`as f32`). hunt_success_probability takes the correctly rounded
+# u32's range (ADR 002 row 7) and converts once (Rust's `as` cast). hunt_success_probability takes the correctly rounded
 # `expf`; food_share is 1.2.0's closed form of the rank-weighted series, constant time at any pack size. No change from
 # 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/pack.tsv pins it.
 
@@ -9462,15 +9541,15 @@ fn jnt_pheromone_type_debug(sb, k): i64 {
 # --- swarm.cyr ---
 
 # swarm.cyr — swarm intelligence: pheromone trails, path choice and quorum sensing (Rust 1.2.0's `swarm.rs`), the f32
-# tier. scripts/gen_f64.py writes its f64 twin, src/f64/swarm.cyr; SwarmBehavior, PheromoneType and Pheromone's field
-# names are shared (src/swarm_shared.cyr).
+# tier. scripts/gen_f64.py generates src/f64/swarm.cyr from src/swarm.cyr; SwarmBehavior, PheromoneType and Pheromone's
+# field names are shared (src/swarm_shared.cyr).
 #
 # Each function is transcribed in swarm.rs's operation order. path_selection_probability sums the pheromones left to
-# right from the −0.0 seed of Rust's float `Sum` (P1), over a `&[f32]` read through _jnt_at. quorum_reached's two
-# counts, u32s in 1.2.0, are i64s saturated into u32's range (ADR 002 row 7), each converted once (`as f32`).
-# Pheromone's `[f32; 3]` position is three consecutive fields, position_x, position_y and position_z (struct fields
-# cannot be arrays; the sibling ports' form), written and read as serde's three-number array. No change from 1.2.0.
-# The model is scripts/oracle/gen.py's, and tests/golden/swarm.tsv pins it.
+# right from the −0.0 seed of Rust's float `Sum` (P1), over a Rust float slice read through _jnt_at. quorum_reached's
+# two counts, u32s in 1.2.0, are i64s saturated into u32's range (ADR 002 row 7), each converted once (Rust's `as`
+# cast). Pheromone's three-float array position is three consecutive fields, position_x, position_y and position_z
+# (struct fields cannot be arrays; the sibling ports' form), written and read as serde's three-number array. No change
+# from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/swarm.tsv pins it.
 
 # A pheromone deposit (ant colony optimization): its signal type (a JNT_PHEROMONE_TYPE_* value), its world-space
 # position and its strength (0 evaporated, 1 fresh). Rust: `Pheromone`, its 8-byte field first (Cyrius packs with no
@@ -9584,9 +9663,9 @@ fn jnt_pheromone_debug(sb, p: *JntPheromone, alt, depth): i64 {
 
 # ── path choice and quorum ──
 
-# Ant colony path choice: the path's pheromone over the total of the n pheromones at all_pheromones (a `&[f32]`, read
-# through _jnt_at, summed left to right from −0.0), or 0 when that total is ≤ 0 (a NaN total passes the test and gives
-# NaN). Returns the bits. Rust: `path_selection_probability`.
+# Ant colony path choice: the path's pheromone over the total of the n pheromones at all_pheromones (a Rust float slice,
+# read through _jnt_at, summed left to right from −0.0), or 0 when that total is ≤ 0 (a NaN total passes the test and
+# gives NaN). Returns the bits. Rust: `path_selection_probability`.
 #must_use
 fn jnt_path_selection_probability(path_pheromone: f32, all_pheromones, n): i64 {  # f32
     var zero: f32 = f32_from(0.0);
@@ -9627,11 +9706,11 @@ var _JNT_TERRITORY_MARK_FIELDS = "position\0strength\0owner_id\0";
 # --- territory.cyr ---
 
 # territory.cyr — territory marking and territorial aggression (Rust 1.2.0's `territory.rs`), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/territory.cyr; TerritoryMark's field names are shared
+# scripts/gen_f64.py generates src/f64/territory.cyr from src/territory.cyr; TerritoryMark's field names are shared
 # (src/territory_shared.cyr).
 #
 # Each function is transcribed in territory.rs's operation order. `decay` floors at 0 with Rust's max, which drops a
-# NaN, so a NaN strength or rate decays to 0. TerritoryMark's `[f32; 3]` position is three consecutive fields,
+# NaN, so a NaN strength or rate decays to 0. TerritoryMark's three-float array position is three consecutive fields,
 # position_x, position_y and position_z, as Pheromone's (src/swarm.cyr), written and read as serde's three-number
 # array; its owner id, a u64 in 1.2.0, is held as its 64-bit word (a value at or past 2^63 is a negative word here)
 # and written unsigned. No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/territory.tsv pins
@@ -9861,9 +9940,9 @@ fn jnt_signal_function_debug(sb, k): i64 {
 
 # --- signals.cyr ---
 
-# signals.cyr — animal communication: signal range, cost, detection and response (Rust 1.2.0's `signals.rs`), the
-# f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/signals.cyr; SignalModality, SignalFunction and Signal's
-# field names are shared (src/signals_shared.cyr), and `new`'s honesty is generated (src/signals_data.cyr).
+# signals.cyr — animal communication: signal range, cost, detection and response (Rust 1.2.0's `signals.rs`), the f32
+# tier. scripts/gen_f64.py generates src/f64/signals.cyr from src/signals.cyr; SignalModality, SignalFunction and
+# Signal's field names are shared (src/signals_shared.cyr), and `new`'s honesty is generated (src/signals_data.cyr).
 #
 # Each function is transcribed in signals.rs's operation order; detection_probability's sigmoid takes the correctly
 # rounded `expf`. One change from 1.2.0 (ADR 002 row 11, D11): Signal's reader clamps intensity and honesty to [0, 1],
@@ -9993,8 +10072,7 @@ fn jnt_signal_range(modality, intensity: f32): i64 {  # f32
     } elif (modality == JNT_SIGNAL_MODALITY_ELECTRIC) {
         factor = f32_from(0.15);
     } else {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var r: f32 = factor * i;
@@ -10073,12 +10151,13 @@ var _JNT_PREY_ITEM_FIELDS = "energy\0handling_time\0";
 # --- foraging.cyr ---
 
 # foraging.cyr — optimal foraging: diet choice, patch departure, giving-up density and vigilance (Rust 1.2.0's
-# `foraging.rs`, after MacArthur & Pianka 1966, Charnov 1976 and Brown 1988), the f32 tier. scripts/gen_f64.py writes
-# its f64 twin, src/f64/foraging.cyr; PreyItem's field names are shared (src/foraging_shared.cyr).
+# `foraging.rs`, after MacArthur & Pianka 1966, Charnov 1976 and Brown 1988), the f32 tier. scripts/gen_f64.py generates
+# src/f64/foraging.cyr from src/foraging.cyr; PreyItem's field names are shared (src/foraging_shared.cyr).
 #
 # Each function is transcribed in foraging.rs's operation order. vigilance_fraction's group size, a u32 in 1.2.0, is an
-# i64 saturated into u32's range (ADR 002 row 7), floored at 1 and converted once (`as f32`), and its square root is
-# correctly rounded. No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/foraging.tsv pins it.
+# i64 saturated into u32's range (ADR 002 row 7), floored at 1 and converted once (Rust's `as` cast), and its square
+# root is correctly rounded. No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/foraging.tsv
+# pins it.
 
 # A prey item: the net energy it yields and the time it takes to pursue, catch and eat. Rust: `PreyItem`.
 struct JntPreyItem { energy: f32; handling_time: f32; }
@@ -10217,9 +10296,9 @@ fn jnt_habitat_type_debug(sb, k): i64 {
 
 # --- landscape.cyr ---
 
-# landscape.cyr — the landscape of fear: perceived risk, fear-mediated foraging, group dilution and habitat value
-# (Rust 1.2.0's `landscape.rs`, after Laundré et al. 2001 and Brown et al. 1999), the f32 tier. scripts/gen_f64.py
-# writes its f64 twin, src/f64/landscape.cyr; HabitatType is shared (src/landscape_shared.cyr).
+# landscape.cyr — the landscape of fear: perceived risk, fear-mediated foraging, group dilution and habitat value (Rust
+# 1.2.0's `landscape.rs`, after Laundré et al. 2001 and Brown et al. 1999), the f32 tier. scripts/gen_f64.py generates
+# src/f64/landscape.cyr from src/landscape.cyr; HabitatType is shared (src/landscape_shared.cyr).
 #
 # Each function is transcribed in landscape.rs's operation order. perceived_risk takes the correctly rounded `ln_1p`;
 # group_dilution's group size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7), floored at 1, and
@@ -10335,8 +10414,8 @@ fn jnt_contest_strategy_debug(sb, k): i64 {
 # --- gametheory.cyr ---
 
 # gametheory.cyr — evolutionary game theory: hawk–dove, the bourgeois strategy, the war of attrition and producers and
-# scroungers (Rust 1.2.0's `gametheory.rs`, after Maynard Smith & Price 1973), the f32 tier. scripts/gen_f64.py writes
-# its f64 twin, src/f64/gametheory.cyr; ContestStrategy is shared (src/gametheory_shared.cyr).
+# scroungers (Rust 1.2.0's `gametheory.rs`, after Maynard Smith & Price 1973), the f32 tier. scripts/gen_f64.py
+# generates src/f64/gametheory.cyr from src/gametheory.cyr; ContestStrategy is shared (src/gametheory_shared.cyr).
 #
 # Each function is transcribed in gametheory.rs's operation order; a Rust `bool` is an i64, any nonzero value true.
 # producer_payoff's group size, a u32 in 1.2.0, is an i64 saturated into u32's range (ADR 002 row 7). One change from
@@ -10499,9 +10578,9 @@ fn jnt_arms_race_trait_debug(sb, k): i64 {
 # --- coevolution.cyr ---
 
 # coevolution.cyr — the predator–prey arms race: trait matchups, selection pressure, the Red Queen, encounter rates and
-# Holling's type II functional response (Rust 1.2.0's `coevolution.rs`), the f32 tier. scripts/gen_f64.py writes its
-# f64 twin, src/f64/coevolution.cyr; EcologicalRole, ArmsRaceTrait and TraitMatchup's field names are shared
-# (src/coevolution_shared.cyr).
+# Holling's type II functional response (Rust 1.2.0's `coevolution.rs`), the f32 tier. scripts/gen_f64.py generates
+# src/f64/coevolution.cyr from src/coevolution.cyr; EcologicalRole, ArmsRaceTrait and TraitMatchup's field names are
+# shared (src/coevolution_shared.cyr).
 #
 # Each function is transcribed in coevolution.rs's operation order. One change from 1.2.0 (ADR 002 row 11, D11):
 # TraitMatchup's reader clamps both traits to [0, 1], as `new` does, where 1.2.0's derived reader took any value; `new`
@@ -10751,12 +10830,12 @@ fn jnt_courtship_phase_debug(sb, k): i64 {
 
 # mating.cyr — mate choice and courtship: attractiveness, acceptance, the handicap's cost and sexual selection's
 # pressure (Rust 1.2.0's `mating.rs`, after Zahavi's handicap principle, Fisher's runaway selection and good-genes
-# theory), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/mating.cyr; MatingSystem, CourtshipPhase and
-# FitnessTraits' field names are shared (src/mating_shared.cyr).
+# theory), the f32 tier. scripts/gen_f64.py generates src/f64/mating.cyr from src/mating.cyr; MatingSystem,
+# CourtshipPhase and FitnessTraits' field names are shared (src/mating_shared.cyr).
 #
 # Each function is transcribed in mating.rs's operation order. mate_acceptance's competition, a u32 in 1.2.0, is an i64
-# saturated into u32's range (ADR 002 row 7) and converted once (`as f32`); both ln_1p terms are correctly rounded. No
-# change from 1.2.0: FitnessTraits' reader takes the fields as written, as 1.2.0's did. The model is
+# saturated into u32's range (ADR 002 row 7) and converted once (Rust's `as` cast); both ln_1p terms are correctly
+# rounded. No change from 1.2.0: FitnessTraits' reader takes the fields as written, as 1.2.0's did. The model is
 # scripts/oracle/gen.py's, and tests/golden/mating.tsv pins it.
 
 # A candidate's fitness traits, each meant to lie in [0, 1]: body condition, display quality (song, plumage, dance), the
@@ -10926,8 +11005,8 @@ const JNT_GENOME_TRAITS = 5;
 
 # genetics.cyr — heritable behavioral traits: phenotypic expression, midparent inheritance with mutation, crossover and
 # a genome's fitness in an environment (Rust 1.2.0's `genetics.rs`, quantitative genetics), the f32 tier.
-# scripts/gen_f64.py writes its f64 twin, src/f64/genetics.cyr; the field names are shared (src/genetics_shared.cyr) and
-# default_genome's literals generated (src/genetics_data.cyr).
+# scripts/gen_f64.py generates src/f64/genetics.cyr from src/genetics.cyr; the field names are shared
+# (src/genetics_shared.cyr) and default_genome's literals generated (src/genetics_data.cyr).
 #
 # Each function is transcribed in genetics.rs's operation order; genome_fitness sums the weights, then the weighted
 # phenotypes, left to right from the −0.0 seed of Rust's float `Sum` (P1). Rust's five-value array arguments are each
@@ -11231,8 +11310,8 @@ fn jnt_life_stage_debug(sb, k): i64 {
 # --- lifecycle.cyr ---
 
 # lifecycle.cyr — allometric scaling: a body mass to a metabolic rate, a lifespan and a heart rate (Rust 1.2.0's
-# `lifecycle.rs`, after Kleiber's law), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/lifecycle.cyr;
-# LifeStage is shared (src/lifecycle_shared.cyr).
+# `lifecycle.rs`, after Kleiber's law), the f32 tier. scripts/gen_f64.py generates src/f64/lifecycle.cyr from
+# src/lifecycle.cyr; LifeStage is shared (src/lifecycle_shared.cyr).
 #
 # allometric_scale is transcribed in lifecycle.rs's operation order, its power the tier's correctly rounded pow (with
 # IEEE 754's special cases: x^±0 = 1, 1^NaN = 1, (+inf)^y = +0 for y < 0). The three Kleiber laws are it at
@@ -11341,9 +11420,9 @@ fn jnt_activity_pattern_debug(sb, k): i64 {
 # --- circadian.cyr ---
 
 # circadian.cyr — circadian rhythms: an activity curve over the day, the drive modifiers it implies and a zeitgeber's
-# entrainment of the clock (Rust 1.2.0's `circadian.rs`), the f32 tier. scripts/gen_f64.py writes its f64 twin,
-# src/f64/circadian.cyr; ActivityPattern and CircadianClock's field names are shared (src/circadian_shared.cyr) and
-# `new`'s literals generated (src/circadian_data.cyr).
+# entrainment of the clock (Rust 1.2.0's `circadian.rs`), the f32 tier. scripts/gen_f64.py generates
+# src/f64/circadian.cyr from src/circadian.cyr; ActivityPattern and CircadianClock's field names are shared
+# (src/circadian_shared.cyr) and `new`'s literals generated (src/circadian_data.cyr).
 #
 # Each function is transcribed in circadian.rs's operation order. The activity curve's cosine is correctly rounded;
 # TAU and PI are Rust's constants of the tier, the nearest 2π and π. zeitgeber_correction keeps 1.2.0's one-wrap fast
@@ -11507,7 +11586,7 @@ fn jnt_circadian_clock_debug(sb, p: *JntCircadianClock, alt, depth): i64 {
 
 # ── the zeitgeber ──
 
-# Rust's `rem_euclid` as circadian.rs writes it for f32: r = x % m (C's fmod, exact), then r + m when r is negative.
+# Rust's float `rem_euclid` as circadian.rs writes it: r = x % m (C's fmod, exact), then r + m when r is negative.
 # Returns the bits.
 #must_use
 fn _jnt_circadian_rem_euclid(x: f32, m: f32): i64 {  # f32
@@ -11704,9 +11783,9 @@ fn jnt_navigation_method_debug(sb, k): i64 {
 
 # --- migration.cyr ---
 
-# migration.cyr — seasonal migration: the migratory urge by strategy and season, and the energetic cost of moving
-# (Rust 1.2.0's `migration.rs`), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/migration.cyr; the four
-# enums and season_from_day are shared (src/migration_shared.cyr).
+# migration.cyr — seasonal migration: the migratory urge by strategy and season, and the energetic cost of moving (Rust
+# 1.2.0's `migration.rs`), the f32 tier. scripts/gen_f64.py generates src/f64/migration.cyr from src/migration.cyr; the
+# four enums and season_from_day are shared (src/migration_shared.cyr).
 #
 # Each function is transcribed in migration.rs's operation order: the seasonal pulse's sine and the cost's power are
 # correctly rounded, and TAU is Rust's constant of the tier, the nearest 2π. The day of the year, a u16 in 1.2.0, is an
@@ -11773,7 +11852,7 @@ fn jnt_migratory_urge(day_of_year, food_availability: f32, temperature: f32, str
         var rn: f32 = _jnt_clamp(scarce, zero, one);
         return rn;
     }
-    var nan: f32 = zero / zero;
+    var nan: f32 = _jnt_nan();
     return nan;
 }
 
@@ -11800,14 +11879,14 @@ fn jnt_migration_energy_cost(body_mass_kg: f32, flight_capable, headwind: f32): 
 
 # bridge.cyr — cross-crate bridges: plain values from other AGNOS science crates (raasta's navigation, vanaspati's
 # botany, badal's weather, garjan's sound synthesis) converted into jantu's behaviour parameters and back (Rust 1.2.0's
-# `bridge.rs`), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/bridge.cyr. Like 1.2.0's, it depends on
-# none of those crates.
+# `bridge.rs`), the f32 tier. scripts/gen_f64.py generates src/f64/bridge.cyr from src/bridge.cyr. Like 1.2.0's, it
+# depends on none of those crates.
 #
 # Each function is transcribed in bridge.rs's operation order: the arrival radius's square root and the temperature
 # curve's exponential are correctly rounded, and the group size, a u32 in 1.2.0, is an i64 saturated into u32's range
-# (ADR 002 row 7). Two Cyrius forms (ADR 002 rows 4 and 5, as built): target_to_direction's `[f32; 3]` arguments and
-# answer are three consecutive values (a `var v: f32[3]`) read through _jnt_at and written through _jnt_put, and
-# locomotion_to_footstep_params's `(f32, f32)` is a JntFootstepParams record filled through an out-pointer. No change
+# (ADR 002 row 7). Two Cyrius forms (ADR 002 rows 4 and 5, as built): target_to_direction's three-float array arguments
+# and answer are three consecutive values (a `var v: f32[3]`) read through _jnt_at and written through _jnt_put, and
+# locomotion_to_footstep_params's pair of floats is a JntFootstepParams record filled through an out-pointer. No change
 # from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/bridge.tsv pins it.
 
 # locomotion_to_footstep_params's answer: the step rate in Hz and the impact force normalized to [0, 1]. Rust: the
@@ -11832,7 +11911,7 @@ fn jnt_target_to_direction(position, target, out): i64 {
 }
 
 # The radius within which a group has arrived: the spread times √(group size), or 0 for an empty group. The size, a
-# u32 in 1.2.0, saturates into u32's range (ADR 002 row 7) and converts once (`as f32`). Returns the bits. Rust:
+# u32 in 1.2.0, saturates into u32's range (ADR 002 row 7) and converts once (Rust's `as` cast). Returns the bits. Rust:
 # `group_spread_to_arrival_radius`.
 #must_use
 fn jnt_group_spread_to_arrival_radius(spread_m: f32, group_size): i64 {  # f32
@@ -12078,9 +12157,9 @@ fn _jnt_soorat_dbg_words(sb, alt, depth, a, b): i64 {
 
 # --- soorat.cyr ---
 
-# soorat.cyr — visualization data for soorat, AGNOS's renderer (Rust 1.2.0's `integration::soorat`, its
-# `soorat-compat` feature), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/soorat.cyr; the owned texts
-# and buffer growth are shared (src/soorat_shared.cyr).
+# soorat.cyr — visualization data for soorat, AGNOS's renderer (Rust 1.2.0's `integration::soorat`, its `soorat-compat`
+# feature), the f32 tier. scripts/gen_f64.py generates src/f64/soorat.cyr from src/soorat.cyr; the owned texts and
+# buffer growth are shared (src/soorat_shared.cyr).
 #
 # M6 part 2 brings the four other structures and their elements: AgentField of AgentViz, TerritoryMap of
 # TerritoryRegion, MigrationPath, and SocialGraph of SocialNode and SocialEdge. 1.2.0 builds them as struct literals
@@ -12097,11 +12176,11 @@ fn _jnt_soorat_dbg_words(sb, alt, depth, a, b): i64 {
 #
 # M6 part 1 brings SwarmField and from_agents, transcribed in soorat.rs's operation order: axis_cells's
 # `ceil(extent / cell)` with its one-cell floor and MAX_CELLS cap, the cap on the product, each agent paired by index
-# and binned by Rust's saturating `as usize` after its `>= 0` checks, a cell's density counted `+= 1.0` and its
-# velocity the mean of its agents', and max_density folded with `f32::max` from 0. One reordering, of pure steps only:
-# the fold visits the occupied cells alone, since an empty cell's +0 leaves a maximum seeded with +0 as it is (a
-# density is never NaN or negative), so every answer keeps its bits and an empty 64 × 64 build falls from 39 to 24 us.
-# A `Vec<[f32; 2]>` is a strided buffer of pairs, and an `[f32; 2]` argument two consecutive values (ADR 002 row 4). No
+# and binned by Rust's saturating `as usize` after its `>= 0` checks, a cell's density counted `+= 1.0` and its velocity
+# the mean of its agents', and max_density folded with Rust's float `max` from 0. One reordering, of pure steps only:
+# the fold visits the occupied cells alone, since an empty cell's +0 leaves a maximum seeded with +0 as it is (a density
+# is never NaN or negative), so every answer keeps its bits and an empty 64 × 64 build falls from 39 to 24 us. A Vec of
+# float pairs is a strided buffer of pairs, and a two-float array argument two consecutive values (ADR 002 row 4). No
 # change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/soorat.tsv pins it.
 #
 # 2.0.1 (audit S1–S6): `jnt_<type>_clone` is Rust's derived Clone for the eight types that own blocks (a deep copy; a
@@ -12201,15 +12280,16 @@ fn jnt_swarm_field_from_agents(out: *JntSwarmField, positions, n_positions, velo
                 var idx = iz * nx + ix;
                 var d: f32 = _jnt_at(density, idx);
                 var d1: f32 = d + one;
-                _jnt_put(density, idx, d1);
+                _jnt_put_at(density + idx * sizeof(f32), d1);
                 var vx: f32 = _jnt_at(velocities, 2 * i);
                 var vz: f32 = _jnt_at(velocities, 2 * i + 1);
                 var sx: f32 = _jnt_at(vel, 2 * idx);
                 var sz: f32 = _jnt_at(vel, 2 * idx + 1);
                 var nsx: f32 = sx + vx;
                 var nsz: f32 = sz + vz;
-                _jnt_put(vel, 2 * idx, nsx);
-                _jnt_put(vel, 2 * idx + 1, nsz);
+                var at = vel + 2 * idx * sizeof(f32);
+                _jnt_put_at(at, nsx);
+                _jnt_put_at(at + sizeof(f32), nsz);
             }
         }
         i = i + 1;
@@ -12225,8 +12305,9 @@ fn jnt_swarm_field_from_agents(out: *JntSwarmField, positions, n_positions, velo
             var tz: f32 = _jnt_at(vel, 2 * k + 1);
             var mx: f32 = tx / dk;
             var mz: f32 = tz / dk;
-            _jnt_put(vel, 2 * k, mx);
-            _jnt_put(vel, 2 * k + 1, mz);
+            var ak = vel + 2 * k * sizeof(f32);
+            _jnt_put_at(ak, mx);
+            _jnt_put_at(ak + sizeof(f32), mz);
         }
         k = k + 1;
     }
@@ -12272,8 +12353,7 @@ fn jnt_swarm_field_velocity_len(p: *JntSwarmField): i64 {
 #must_use
 fn jnt_swarm_field_density_at(p: *JntSwarmField, i): i64 {  # f32
     if (i < 0 || i >= jnt_swarm_field_cells(p)) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var d: f32 = _jnt_at(p.density, i);
@@ -12285,8 +12365,7 @@ fn jnt_swarm_field_density_at(p: *JntSwarmField, i): i64 {  # f32
 #must_use
 fn jnt_swarm_field_velocity_at(p: *JntSwarmField, i, axis): i64 {  # f32
     if (i < 0 || i >= p.velocity_len || axis < 0 || axis > 1) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var v: f32 = _jnt_at(p.velocity, 2 * i + axis);
@@ -12768,8 +12847,7 @@ fn jnt_migration_path_timestamps(p: *JntMigrationPath): i64 {
 #must_use
 fn jnt_migration_path_waypoint_at(p: *JntMigrationPath, i, axis): i64 {  # f32
     if (i < 0 || i >= p.waypoints_len || axis < 0 || axis > 2) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var v: f32 = _jnt_at(p.waypoints, 3 * i + axis);
@@ -12780,8 +12858,7 @@ fn jnt_migration_path_waypoint_at(p: *JntMigrationPath, i, axis): i64 {  # f32
 #must_use
 fn jnt_migration_path_timestamp_at(p: *JntMigrationPath, i): i64 {  # f32
     if (i < 0 || i >= p.timestamps_len) {
-        var zero: f32 = f32_from(0.0);
-        var nan: f32 = zero / zero;
+        var nan: f32 = _jnt_nan();
         return nan;
     }
     var v: f32 = _jnt_at(p.timestamps, i);

@@ -1,6 +1,6 @@
-# migration.cyr — seasonal migration: the migratory urge by strategy and season, and the energetic cost of moving
-# (Rust 1.2.0's `migration.rs`), the f32 tier. scripts/gen_f64.py writes its f64 twin, src/f64/migration.cyr; the four
-# enums and season_from_day are shared (src/migration_shared.cyr).
+# migration.cyr — seasonal migration: the migratory urge by strategy and season, and the energetic cost of moving (Rust
+# 1.2.0's `migration.rs`), the f32 tier. scripts/gen_f64.py generates src/f64/migration.cyr from src/migration.cyr; the
+# four enums and season_from_day are shared (src/migration_shared.cyr).
 #
 # Each function is transcribed in migration.rs's operation order: the seasonal pulse's sine and the cost's power are
 # correctly rounded, and TAU is Rust's constant of the tier, the nearest 2π. The day of the year, a u16 in 1.2.0, is an
@@ -67,7 +67,7 @@ fn jnt_migratory_urge(day_of_year, food_availability: f32, temperature: f32, str
         var rn: f32 = _jnt_clamp(scarce, zero, one);
         return rn;
     }
-    var nan: f32 = zero / zero;
+    var nan: f32 = _jnt_nan();
     return nan;
 }
 

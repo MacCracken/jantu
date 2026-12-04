@@ -310,6 +310,8 @@ fn range_and_cost() {
     assert(over == f32_from(0.8), "the intensity clamps to 1");
     var none: f32 = jnt_signal_range(JNT_SIGNAL_MODALITY_COUNT, one);
     assert_eq(_jnt_is_nan(none), 1, "a modality that is no variant: NaN");
+    var qnan: f32 = _jnt_nan();
+    assert_eq(memeq(&none, &qnan, sizeof(f32)), 1, "Rust's NAN bits on every target (2.0.1, M6)");
     var full: f32 = jnt_signal_cost(f32_from(2.0), f32_from(2.0));
     assert(full == one, "intensity and honesty clamp to 1: 1 · 1 · (0.3 + 0.7)");
     var cheap: f32 = jnt_signal_cost(f32_from(0.5), f32_from(-1.0));
