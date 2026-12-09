@@ -1,13 +1,15 @@
-# jantu — bhava 2.0.0's tests and doc examples of its calls into jantu's types, over the Cyrius port
+# jantu — bhava 2.1.0's tests and doc examples of its calls into jantu's types, over the Cyrius port
 # Stdlib auto-included via cyrius.cyml
 #
-# bhava (tag 2.0.0, src/compat.rs) is jantu's main consumer. Its conversions from stress, instincts, habituation,
-# memory, hierarchy positions, contagion, cohesion, territorial responses, signals, the landscape's risk, genomes and
-# circadian activity are
-# transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's own
-# tests and doc examples of those conversions run on the port, as bhava wrote them, to show its calls carry over (port
-# plan §6.2, consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not count them
-# (`# bhava` markers, not `# rust`).
+# bhava (tag 2.1.0, commit de03300, src/compat.rs) is jantu's main consumer, and its Cyrius port (3.x) calls jantu's
+# Cyrius API under its `instinct` feature. Its conversions from stress, instincts, habituation, memory, hierarchy
+# positions, contagion, cohesion, territorial responses, signals, the landscape's risk, genomes and circadian activity
+# are transcribed in tests/bhava_compat.cyr, and tests/golden/bhava.tsv pins them with bhava's sessions; here bhava's
+# own tests and doc examples of those conversions run on the port, as bhava wrote them, to show its calls carry over
+# (port plan §6.2, consumer call shapes). They are bhava's tests, not jantu's: scripts/rust_test_ledger.py does not
+# count them (`# bhava` markers, not `# rust`). 2.0.2 moves them from bhava 2.0.0 to 2.1.0, whose test module adds
+# dominance_from_rank_clamped_and_nan_safe and bridges_map_nan_to_neutral; its other tests and doc examples are
+# 2.0.0's.
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -352,6 +354,73 @@ fn doc_dominance_from_rank() {
 fn tiny(x: f32): i64 {
     var ax: f32 = _jnt_abs(x);
     if (ax < f32_from(0.00000011920928955078125)) { return 1; }
+    return 0;
+}
+
+# A rank past [0, 1] read from JSON gives dominance ±1, and a NaN rank a finite dominance in [−1, 1]. bhava 2.1.0's
+# regression test for its re-clamp; jantu's reader clamps through the constructor already, as 1.2.0's Deserialize
+# does, and the constructor maps NaN to 0 (the bhava rows give the re-clamp ranks written to the field).
+# bhava src/compat.rs: dominance_from_rank_clamped_and_nan_safe
+fn dominance_from_rank_clamped_and_nan_safe() {
+    test_group("bhava: dominance_from_rank_clamped_and_nan_safe");
+    var one: f32 = f32_from(1.0);
+    var over: JntHierarchyPosition;
+    var t, v = jnt_hierarchy_position_from_json("5.0", 3, &over);
+    assert_eq(is_err_result(t), 0, "serde_json::from_str(\"5.0\").unwrap()");
+    var dov: f32 = _bh_dominance_from_rank(&over);
+    var eov: f32 = dov - one;
+    assert_eq(tiny(eov), 1, "(dominance_from_rank(over) - 1.0).abs() < f32::EPSILON");
+    var under: JntHierarchyPosition;
+    var t2, v2 = jnt_hierarchy_position_from_json("-3.0", 4, &under);
+    assert_eq(is_err_result(t2), 0, "serde_json::from_str(\"-3.0\").unwrap()");
+    var dun: f32 = _bh_dominance_from_rank(&under);
+    var eun: f32 = dun + one;
+    assert_eq(tiny(eun), 1, "(dominance_from_rank(under) + 1.0).abs() < f32::EPSILON");
+    var zero: f32 = f32_from(0.0);
+    var nanv: f32 = zero / zero;
+    var nan: JntHierarchyPosition;
+    jnt_hierarchy_position_new(&nan, nanv);
+    var d: f32 = _bh_dominance_from_rank(&nan);
+    var lo: f32 = -one;
+    assert(_jnt_is_finite(d) == 1 && d >= lo && d <= one, "d.is_finite() && (-1.0..=1.0).contains(&d)");
+    return 0;
+}
+
+# Each bridge maps a NaN input to its neutral value: load, trust, stress and alertness 0, a territorial and a fear
+# contagion mood with no arousal (and no frustration), and a memory trace's ACT-R seed (0, 0).
+# bhava src/compat.rs: bridges_map_nan_to_neutral
+fn bridges_map_nan_to_neutral() {
+    test_group("bhava: bridges_map_nan_to_neutral");
+    var zero: f32 = f32_from(0.0);
+    var nan: f32 = zero / zero;
+    var stress: JntStressState;
+    jnt_stress_state_new(&stress);
+    stress.chronic = nan;
+    var load: f32 = _bh_load_from_stress(&stress);
+    assert_eq(tiny(load), 1, "load_from_stress(&stress).abs() < f32::EPSILON");
+    var trust: f32 = _bh_trust_from_cohesion(nan);
+    assert_eq(tiny(trust), 1, "trust_from_cohesion(f32::NAN).abs() < f32::EPSILON");
+    var ls: f32 = _bh_stress_from_landscape(nan);
+    assert_eq(tiny(ls), 1, "stress_from_landscape(f32::NAN).abs() < f32::EPSILON");
+    var al: f32 = _bh_alertness_from_activity(nan);
+    assert_eq(tiny(al), 1, "alertness_from_activity(f32::NAN).abs() < f32::EPSILON");
+    var terr: BhMood;
+    _bh_mood_from_territorial(nan, &terr);
+    var ta: f32 = terr.arousal;
+    var tf: f32 = terr.frustration;
+    var tmsg = "terr.arousal.abs() < f32::EPSILON && terr.frustration.abs() < f32::EPSILON";
+    assert(tiny(ta) == 1 && tiny(tf) == 1, tmsg);
+    var contagion: BhMood;
+    _bh_mood_from_contagion(JNT_EMOTIONAL_STATE_FEAR, nan, &contagion);
+    var ca: f32 = contagion.arousal;
+    assert_eq(tiny(ca), 1, "contagion.arousal.abs() < f32::EPSILON");
+    var nan_trace: JntMemoryTrace;
+    jnt_memory_trace_new(&nan_trace, JNT_MEMORY_TYPE_THREAT, f32_from(0.5), f32_from(0.5));
+    nan_trace.valence = nan;
+    nan_trace.strength = nan;
+    var sv: f32 = _bh_actr_valence(&nan_trace);
+    var st: f32 = _bh_actr_strength(&nan_trace);
+    assert(tiny(sv) == 1 && tiny(st) == 1, "v.abs() < f32::EPSILON && st.abs() < f32::EPSILON");
     return 0;
 }
 
@@ -846,6 +915,8 @@ fn main() {
     alpha_positive_dominance();
     omega_negative_dominance();
     doc_dominance_from_rank();
+    dominance_from_rank_clamped_and_nan_safe();
+    bridges_map_nan_to_neutral();
     fear_contagion_raises_arousal();
     calm_contagion_positive_trust();
     excitement_contagion_joy_and_interest();

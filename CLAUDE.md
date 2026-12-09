@@ -27,8 +27,10 @@
 ## Consumers
 
 AGNOS science stack, kiran (game engine), joshua (simulation), bhava (personality), any app needing creature
-behavior, swarm AI, or ethology. bhava and kiran use the Rust crate 1.x from crates.io; none consumes the Cyrius port
-yet. The current list is in `state.md`.
+behavior, swarm AI, or ethology. bhava's Cyrius port (3.x) consumes the Cyrius port under its `instinct` feature;
+kiran, and bhava's Rust 2.x, use the Rust crate 1.x from crates.io. A rename, a renumbered enum member or a model
+change reaches bhava's instinct bridge, so it is versioned and announced to bhava. The current list and its pins are in
+`state.md`.
 
 ## Quick Start
 

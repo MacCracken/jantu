@@ -1,16 +1,22 @@
-# bhava_compat.cyr — bhava 2.0.0's calls into jantu's types, transcribed for the tests (not part of jantu)
+# bhava_compat.cyr — bhava 2.1.0's calls into jantu's types, transcribed for the tests (not part of jantu)
 #
-# bhava 2.0.0 (tag 2.0.0, src/compat.rs) converts jantu's threat responses, stress, instincts, habituation, memory,
-# hierarchy positions, contagion pressure, group cohesion, territorial responses and signals into its mood model, the
-# landscape's perceived risk into its stress, a behavioral genome into personality trait seeds, and a circadian clock's
-# activity into alertness. Port plan §2 item
-# 10 and §6.2 pin those call shapes, as rasayan pinned sharira's: these are bhava's functions over jantu's Cyrius API,
-# in bhava's operation order, for tests/parity.tcyr (the `bhava` rows, whose model is gen.py's bhava section) and
-# tests/bhava.tcyr (bhava's own tests and doc examples of them). A Rust tuple return is two functions here.
-# mood_from_threat_response reads only the enum, which the survival rows pin. M3 part 1 adds dominance_from_rank, part
-# 2 mood_from_contagion and trust_from_cohesion, part 6 mood_from_territorial, part 7 mood_from_signal; M4 part 2 adds
-# stress_from_landscape, part 6 trait_seeds_from_genome (with TraitSeeds' serde codec, which bhava's round-trip test
-# takes); M5 part 1 adds alertness_from_activity. The including file includes jantu's modules first.
+# bhava 2.1.0 (tag 2.1.0, commit de03300, src/compat.rs) converts jantu's threat responses, stress, instincts,
+# habituation, memory, hierarchy positions, contagion pressure, group cohesion, territorial responses and signals into
+# its mood model, the landscape's perceived risk into its stress, a behavioral genome into personality trait seeds, and
+# a circadian clock's activity into alertness. Port plan §2 item 10 and §6.2 pin those call shapes, as rasayan pinned
+# sharira's: these are bhava's functions over jantu's Cyrius API, in bhava's operation order, for tests/parity.tcyr
+# (the `bhava` rows, whose model is gen.py's bhava section) and tests/bhava.tcyr (bhava's own tests and doc examples of
+# them). bhava's Cyrius port (3.x) transcribes the same 2.1.0 functions over this API under its `instinct` feature, so
+# these rows are its consumer call shapes. A Rust tuple return is two functions here. mood_from_threat_response reads
+# only the enum, which the survival rows pin. M3 part 1 adds dominance_from_rank, part 2 mood_from_contagion and
+# trust_from_cohesion, part 6 mood_from_territorial, part 7 mood_from_signal; M4 part 2 adds stress_from_landscape,
+# part 6 trait_seeds_from_genome (with TraitSeeds' serde codec, which bhava's round-trip test takes); M5 part 1 adds
+# alertness_from_activity. The including file includes jantu's modules first.
+#
+# 2.0.2 re-transcribes them from bhava 2.0.0 to 2.1.0. 2.1.0 replaces 18 of 2.0.0's `.clamp(lo, hi)` calls with its
+# `clamp_or(x, lo, hi, nan_default)` (bhava src/types.rs): a NaN gives the neutral default where `f32::clamp` passed it
+# through (_bh_clamp_or). It also re-clamps dominance_from_rank's rank and drops stress_from_landscape's outer clamp
+# (r·r of an r in [0, 1] needs none). Every other value is 2.0.0's.
 
 # bhava's Emotion variants, in declaration order (src/mood/types.rs).
 var _BH_EMOTION_NAMES = "Joy\0Arousal\0Dominance\0Trust\0Interest\0Frustration\0";
@@ -31,15 +37,23 @@ enum BhEmotion {
     BH_FRUSTRATION = 5;
 }
 
-# bhava's `load_from_stress`: the allostatic load input, acute × (1 − resilience) × 0.3 + chronic × 0.7, clamped to
-# [0, 1]. Returns the bits.
+# bhava 2.1.0's `clamp_or(x, lo, hi, nan_default)` (src/types.rs): nan_default for a NaN x, else `x.clamp(lo, hi)`
+# (Rust's clamp: an infinity goes to its bound, a zero keeps its sign). Returns the bits.
+fn _bh_clamp_or(x: f32, lo: f32, hi: f32, nan_default: f32): i64 {  # f32
+    if (x != x) { return nan_default; }
+    var r: f32 = _jnt_clamp(x, lo, hi);
+    return r;
+}
+
+# bhava's `load_from_stress`: the allostatic load input, acute × (1 − resilience) × 0.3 + chronic × 0.7,
+# `clamp_or`'d to [0, 1] (a NaN is 0). Returns the bits.
 fn _bh_load_from_stress(s: *JntStressState): i64 {  # f32
     var one: f32 = f32_from(1.0);
     var ur: f32 = one - s.resilience;
     var acute: f32 = s.acute * ur * f32_from(0.3);
     var chronic: f32 = s.chronic * f32_from(0.7);
     var sum: f32 = acute + chronic;
-    var r: f32 = _jnt_clamp(sum, f32_from(0.0), one);
+    var r: f32 = _bh_clamp_or(sum, f32_from(0.0), one, f32_from(0.0));
     return r;
 }
 
@@ -59,12 +73,12 @@ fn _bh_mood_shift_emotion(p: *JntInstinct): i64 {
     return BH_INTEREST;
 }
 
-# The magnitude of bhava's `mood_shift_from_instinct`: the priority clamped to [0, 1], times 0.5 for hunger and thirst,
-# 0.6 for nurturing, 0.4 for reproduction, −0.5 for rest (`-intensity * 0.5`, the negation first), 0.2 for a type no
-# arm names, and as it is otherwise. Returns the bits.
+# The magnitude of bhava's `mood_shift_from_instinct`: the priority `clamp_or`'d to [0, 1] (a NaN is 0), times 0.5
+# for hunger and thirst, 0.6 for nurturing, 0.4 for reproduction, −0.5 for rest (`-intensity * 0.5`, the negation
+# first), 0.2 for a type no arm names, and as it is otherwise. Returns the bits.
 fn _bh_mood_shift_magnitude(p: *JntInstinct): i64 {  # f32
     var pr: f32 = p.priority;
-    var i: f32 = _jnt_clamp(pr, f32_from(0.0), f32_from(1.0));
+    var i: f32 = _bh_clamp_or(pr, f32_from(0.0), f32_from(1.0), f32_from(0.0));
     var t = p.instinct_type;
     var r: f32 = i;
     if (t == JNT_INSTINCT_TYPE_HUNGER || t == JNT_INSTINCT_TYPE_THIRST) {
@@ -83,21 +97,22 @@ fn _bh_mood_shift_magnitude(p: *JntInstinct): i64 {  # f32
     return r;
 }
 
-# bhava's `instinct_layer_score`: the dominant instinct's priority among the n at p, clamped to [0, 1], or 0 for
-# none, through the port's dominant_instinct (its D11 NaN rule). Returns the bits.
+# bhava's `instinct_layer_score`: the dominant instinct's priority among the n at p, `clamp_or`'d to [0, 1] (a NaN is
+# 0), or 0 for none, through the port's dominant_instinct (its D11 NaN rule: a NaN priority ranks below every number,
+# so it is chosen only when every priority is NaN). Returns the bits.
 fn _bh_instinct_layer_score(p: *JntInstinct, n): i64 {  # f32
     var zero: f32 = f32_from(0.0);
     var k = jnt_dominant_instinct(p, n);
     if (k < 0) { return zero; }
     var e: *JntInstinct = p + k;
     var pr: f32 = e.priority;
-    var r: f32 = _jnt_clamp(pr, zero, f32_from(1.0));
+    var r: f32 = _bh_clamp_or(pr, zero, f32_from(1.0), zero);
     return r;
 }
 
-# bhava's `energy_drain_from_drives`: 0 for no instincts; otherwise each priority clamped to [0, 1] is added to a +0
-# total, or for rest 0.3 of it taken away, and the mean (`total / count as f32`) is clamped to [0, 1]. Returns the
-# bits.
+# bhava's `energy_drain_from_drives`: 0 for no instincts; otherwise each priority `clamp_or`'d to [0, 1] (a NaN is 0)
+# is added to a +0 total, or for rest 0.3 of it taken away, and the mean (`total / count as f32`) is clamped to [0, 1].
+# Returns the bits.
 fn _bh_energy_drain_from_drives(p: *JntInstinct, n): i64 {  # f32
     var zero: f32 = f32_from(0.0);
     var one: f32 = f32_from(1.0);
@@ -108,7 +123,7 @@ fn _bh_energy_drain_from_drives(p: *JntInstinct, n): i64 {  # f32
     while (k < n) {
         var e: *JntInstinct = p + k;
         var pr: f32 = e.priority;
-        var c: f32 = _jnt_clamp(pr, zero, one);
+        var c: f32 = _bh_clamp_or(pr, zero, one, zero);
         if (e.instinct_type == JNT_INSTINCT_TYPE_REST) {
             var d: f32 = c * f32_from(0.3);
             total = total - d;
@@ -124,33 +139,38 @@ fn _bh_energy_drain_from_drives(p: *JntInstinct, n): i64 {  # f32
     return r;
 }
 
-# bhava's `reactivity_from_habituation`: the response multiplier clamped to [0, 2]. Returns the bits.
+# bhava's `reactivity_from_habituation`: the response multiplier `clamp_or`'d to [0, 2] (a NaN is 1, the neutral
+# multiplier). Returns the bits.
 fn _bh_reactivity_from_habituation(sr: *JntStimulusResponse): i64 {  # f32
     var m: f32 = jnt_stimulus_response_response_multiplier(sr);
-    var r: f32 = _jnt_clamp(m, f32_from(0.0), f32_from(2.0));
+    var r: f32 = _bh_clamp_or(m, f32_from(0.0), f32_from(2.0), f32_from(1.0));
     return r;
 }
 
-# The valence of bhava's `actr_seed_from_memory`: the trace's valence clamped to [−1, 1]. Returns the bits.
+# The valence of bhava's `actr_seed_from_memory`: the trace's valence `clamp_or`'d to [−1, 1] (a NaN is 0). Returns
+# the bits.
 fn _bh_actr_valence(m: *JntMemoryTrace): i64 {  # f32
     var one: f32 = f32_from(1.0);
     var lo: f32 = -one;
     var v: f32 = m.valence;
-    var r: f32 = _jnt_clamp(v, lo, one);
+    var r: f32 = _bh_clamp_or(v, lo, one, f32_from(0.0));
     return r;
 }
 
-# The strength of bhava's `actr_seed_from_memory`: the trace's strength clamped to [0, 1]. Returns the bits.
+# The strength of bhava's `actr_seed_from_memory`: the trace's strength `clamp_or`'d to [0, 1] (a NaN is 0). Returns
+# the bits.
 fn _bh_actr_strength(m: *JntMemoryTrace): i64 {  # f32
     var s: f32 = m.strength;
-    var r: f32 = _jnt_clamp(s, f32_from(0.0), f32_from(1.0));
+    var r: f32 = _bh_clamp_or(s, f32_from(0.0), f32_from(1.0), f32_from(0.0));
     return r;
 }
 
-# bhava's `dominance_from_rank`: the rank in [0, 1] mapped to dominance in [−1, 1], `position.value() * 2.0 - 1.0`.
-# Returns the bits.
+# bhava's `dominance_from_rank`: the rank re-clamped to [0, 1] (bhava 2.1.0: `clamp_or`, a NaN is 0.5) and mapped to
+# dominance in [−1, 1], `clamp_or(position.value(), 0.0, 1.0, 0.5) * 2.0 - 1.0`. The constructor and the JSON reader
+# clamp already; a rank written to the field need not be. Returns the bits.
 fn _bh_dominance_from_rank(h: *JntHierarchyPosition): i64 {  # f32
-    var v: f32 = jnt_hierarchy_position_value(h);
+    var hv: f32 = jnt_hierarchy_position_value(h);
+    var v: f32 = _bh_clamp_or(hv, f32_from(0.0), f32_from(1.0), f32_from(0.5));
     var twice: f32 = v * f32_from(2.0);
     var r: f32 = twice - f32_from(1.0);
     return r;
@@ -181,11 +201,11 @@ fn _bh_neg(x: f32): i64 {  # f32
     return r;
 }
 
-# bhava's `mood_from_contagion`: the magnitude clamped to [0, 1], times each state's six coefficients (joy, arousal,
-# dominance, trust, interest, frustration), into *out; a state no arm names (bhava's `_` arm) gives 0.1 of it to
-# arousal and 0 elsewhere. Returns 0.
+# bhava's `mood_from_contagion`: the magnitude `clamp_or`'d to [0, 1] (a NaN is 0), times each state's six
+# coefficients (joy, arousal, dominance, trust, interest, frustration), into *out; a state no arm names (bhava's `_`
+# arm) gives 0.1 of it to arousal and 0 elsewhere. Returns 0.
 fn _bh_mood_from_contagion(state, magnitude: f32, out: *BhMood): i64 {
-    var mag: f32 = _jnt_clamp(magnitude, f32_from(0.0), f32_from(1.0));
+    var mag: f32 = _bh_clamp_or(magnitude, f32_from(0.0), f32_from(1.0), f32_from(0.0));
     if (state == JNT_EMOTIONAL_STATE_FEAR) {
         var f1: f32 = _bh_neg(f32_from(0.3));
         var f3: f32 = _bh_neg(f32_from(0.4));
@@ -219,23 +239,25 @@ fn _bh_mood_from_contagion(state, magnitude: f32, out: *BhMood): i64 {
     return 0;
 }
 
-# bhava's `trust_from_cohesion`: the cohesion clamped to [0, 1], less 0.5. Returns the bits.
+# bhava's `trust_from_cohesion`: the cohesion `clamp_or`'d to [0, 1] (a NaN is 0.5, so neutral trust), less 0.5.
+# Returns the bits.
 fn _bh_trust_from_cohesion(cohesion: f32): i64 {  # f32
-    var c: f32 = _jnt_clamp(cohesion, f32_from(0.0), f32_from(1.0));
+    var c: f32 = _bh_clamp_or(cohesion, f32_from(0.0), f32_from(1.0), f32_from(0.5));
     var r: f32 = c - f32_from(0.5);
     return r;
 }
 
-# bhava's `mood_from_territorial`: the response (territorial_response's answer) clamped to [0, 1], times the six
-# coefficients (joy −0.1, arousal 0.5, dominance 0.6, trust −0.2, interest 0.2, frustration 0.4), into *out. Returns 0.
+# bhava's `mood_from_territorial`: the response (territorial_response's answer) `clamp_or`'d to [0, 1] (a NaN is 0),
+# times the six coefficients (joy −0.1, arousal 0.5, dominance 0.6, trust −0.2, interest 0.2, frustration 0.4), into
+# *out. Returns 0.
 fn _bh_mood_from_territorial(response_intensity: f32, out: *BhMood): i64 {
-    var r: f32 = _jnt_clamp(response_intensity, f32_from(0.0), f32_from(1.0));
+    var r: f32 = _bh_clamp_or(response_intensity, f32_from(0.0), f32_from(1.0), f32_from(0.0));
     var j: f32 = _bh_neg(f32_from(0.1));
     var t: f32 = _bh_neg(f32_from(0.2));
     return _bh_mood_scaled(out, r, j, f32_from(0.5), f32_from(0.6), t, f32_from(0.2), f32_from(0.4));
 }
 
-# bhava's `mood_from_signal`: the effective intensity (intensity · (0.5 + honesty · 0.5)).clamp(0, 1) times the
+# bhava's `mood_from_signal`: the effective intensity `clamp_or(intensity · (0.5 + honesty · 0.5), 0, 1, 0)` times the
 # signal function's six coefficients into *out; where bhava writes a bare `0.0` the field is +0, not scaled; a function
 # no arm names (bhava's `_` arm) gives 0.1 of it to arousal and interest. Returns 0.
 fn _bh_mood_from_signal(sg: *JntSignal, out: *BhMood): i64 {
@@ -243,8 +265,8 @@ fn _bh_mood_from_signal(sg: *JntSignal, out: *BhMood): i64 {
     var hh: f32 = sg.honesty * half;
     var weight: f32 = half + hh;
     var raw: f32 = sg.intensity * weight;
-    var e: f32 = _jnt_clamp(raw, f32_from(0.0), f32_from(1.0));
     var z: f32 = f32_from(0.0);
+    var e: f32 = _bh_clamp_or(raw, z, f32_from(1.0), z);
     var f = sg.function;
     if (f == JNT_SIGNAL_FUNCTION_ALARM) {
         var a1: f32 = _bh_neg(f32_from(0.3));
@@ -298,15 +320,13 @@ fn _bh_mood_from_signal(sg: *JntSignal, out: *BhMood): i64 {
     return 0;
 }
 
-# bhava's `stress_from_landscape`: the perceived risk clamped to [0, 1], squared (so background danger stays mild), and
-# clamped. Returns the bits.
+# bhava's `stress_from_landscape`: the perceived risk `clamp_or`'d to [0, 1] (a NaN is 0), squared (so background
+# danger stays mild). bhava 2.1.0 drops 2.0.0's outer clamp: r·r of an r in [0, 1] is in [0, 1]. Returns the bits.
 fn _bh_stress_from_landscape(perceived_risk: f32): i64 {  # f32
     var zero: f32 = f32_from(0.0);
-    var one: f32 = f32_from(1.0);
-    var r: f32 = _jnt_clamp(perceived_risk, zero, one);
+    var r: f32 = _bh_clamp_or(perceived_risk, zero, f32_from(1.0), zero);
     var rr: f32 = r * r;
-    var out: f32 = _jnt_clamp(rr, zero, one);
-    return out;
+    return rr;
 }
 
 # bhava's TraitSeeds, its seven raw personality seeds in [−1, 1], in declaration order (src/compat.rs).
@@ -323,10 +343,11 @@ struct BhTraitSeeds {
 # TraitSeeds' fields, as bhava's serde derive names them.
 var _BH_TRAIT_SEEDS_FIELDS = "warmth\0empathy\0patience\0confidence\0curiosity\0risk_tolerance\0directness\0";
 
-# A genome axis in bhava's trait space: the genotype clamped to [0, 1], times 2, less 1. Returns the bits.
+# A genome axis in bhava's trait space: the genotype `clamp_or`'d to [0, 1] (a NaN is 0.5, so the axis is 0), times 2,
+# less 1. Returns the bits.
 fn _bh_axis(genotype: f32): i64 {  # f32
     var one: f32 = f32_from(1.0);
-    var c: f32 = _jnt_clamp(genotype, f32_from(0.0), one);
+    var c: f32 = _bh_clamp_or(genotype, f32_from(0.0), one, f32_from(0.5));
     var c2: f32 = c * f32_from(2.0);
     var r: f32 = c2 - one;
     return r;
@@ -389,10 +410,10 @@ fn _bh_trait_seeds_from_json(text, n, out: *BhTraitSeeds): Result {
     return _jnt_fields_from_json(text, n, out, 7, _BH_TRAIT_SEEDS_FIELDS);
 }
 
-# bhava's `alertness_from_activity`: the activity clamped to [0, 1], then the smoothstep a·a·(3 − 2·a), which keeps 0
-# and 1 fixed and softens the extremes. Returns the bits.
+# bhava's `alertness_from_activity`: the activity `clamp_or`'d to [0, 1] (a NaN is 0), then the smoothstep
+# a·a·(3 − 2·a), which keeps 0 and 1 fixed and softens the extremes. Returns the bits.
 fn _bh_alertness_from_activity(activity_level: f32): i64 {  # f32
-    var a: f32 = _jnt_clamp(activity_level, f32_from(0.0), f32_from(1.0));
+    var a: f32 = _bh_clamp_or(activity_level, f32_from(0.0), f32_from(1.0), f32_from(0.0));
     var aa: f32 = a * a;
     var two_a: f32 = f32_from(2.0) * a;
     var rest: f32 = f32_from(3.0) - two_a;

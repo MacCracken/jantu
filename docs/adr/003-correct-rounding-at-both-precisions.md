@@ -27,9 +27,10 @@ Under ADR 001 the golden values are correctly rounded at each tier's precision, 
 
 1. **Every transcendental jantu calls is correctly rounded and target-independent, in both tiers.**
    - **binary64**: `exp`, `pow`, `sin` and `cos` vendored from kimiya 2.0.1, and `log1p` from pramana 2.0.1's
-     `crmath_ext.cyr`, by `scripts/vendor_crmath.py` (pramana's and mastishk's tool): the dependency closure of those
-     roots, renamed `_km_` → `_jnt_km_` and `_pmn_` → `_jnt_`, in `src/crmath.cyr` and `src/crmath_data.cyr`.
-     `--check` re-derives both from the tags. The f64 tier calls them as `_jnt64_cr_*`.
+     `crmath_ext.cyr` (both 2.0.2 from jantu 2.0.2: the same results but for a signaling NaN, now quieted, and kimiya's
+     tables as `const` string literals), by `scripts/vendor_crmath.py` (pramana's and mastishk's tool): the dependency
+     closure of those roots, renamed `_km_` → `_jnt_km_` and `_pmn_` → `_jnt_`, in `src/crmath.cyr` and
+     `src/crmath_data.cyr`. `--check` re-derives both from the tags. The f64 tier calls them as `_jnt64_cr_*`.
    - **binary32**: `_jnt_cr_expf`, `_jnt_cr_log1pf`, `_jnt_cr_sinf`, `_jnt_cr_cosf` and `_jnt_cr_powf` in
      `src/crf32.cyr`, by soorat's method: evaluate the correctly rounded binary64 function on the widened argument and
      narrow it. The narrowing is the correctly rounded binary32 unless the binary64 result is exactly an f32

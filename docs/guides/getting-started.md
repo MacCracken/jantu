@@ -7,7 +7,7 @@ Declare jantu in your `cyrius.cyml` and include its bundle, `dist/jantu.cyr`:
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.0.1"
+tag = "2.0.2"
 modules = ["dist/jantu.cyr"]
 ```
 

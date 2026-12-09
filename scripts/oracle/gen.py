@@ -6581,10 +6581,14 @@ def two_peak_scenario(mm, k, food, temp):
 
 # ── bhava's call shapes (the M2 exit) ──
 #
-# bhava 2.0.0 (tag 2.0.0, commit 46e5849, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
-# item 10 and §6.2 pin those calls, as rasayan pinned sharira's. They are bhava's code, not jantu's spec, so they are
+# bhava 2.1.0 (tag 2.1.0, commit de03300, `src/compat.rs`) converts jantu's types into its mood model. Port plan §2
+# item 10 and §6.2 pin those calls, as rasayan pinned sharira's, and bhava's Cyrius port (3.x, its `instinct` feature)
+# transcribes the same 2.1.0 functions over jantu's Cyrius API. They are bhava's code, not jantu's spec, so they are
 # transcribed here by hand in bhava's operation order (every operation rounded to binary32, bhava's literals the
-# nearest binary32 of their text, Rust's clamp), over the port's M2 models; the harness composes the same calls in
+# nearest binary32 of their text, Rust's clamp and bhava's clamp_or), over the port's M2 models. Until 2.0.2 they were
+# bhava 2.0.0's (tag 2.0.0, commit 46e5849); 2.1.0 replaces 18 `.clamp` calls with `clamp_or`, which gives a neutral
+# default for a NaN, re-clamps dominance_from_rank's rank and drops stress_from_landscape's outer clamp. The harness
+# composes the same calls in
 # tests/bhava_compat.cyr. M2's six: load_from_stress, mood_shift_from_instinct, instinct_layer_score,
 # energy_drain_from_drives, reactivity_from_habituation and actr_seed_from_memory. mood_from_threat_response reads
 # only the enum, which the survival rows pin. M3 adds dominance_from_rank (part 1), then mood_from_contagion and
@@ -6602,16 +6606,22 @@ def bh_l(text):
     return rs.decimal_to(text, 32)
 
 
+def bh_clamp_or(x, lo, hi, nan_default):
+    """bhava 2.1.0's `clamp_or(x, lo, hi, nan_default)` (src/types.rs): nan_default for a NaN, else `x.clamp(lo, hi)`."""
+    return nan_default if x != x else rclamp(x, lo, hi)
+
+
 def bh_load_from_stress(st):
-    """`(acute · (1 − resilience) · 0.3 + chronic · 0.7).clamp(0, 1)`."""
+    """`clamp_or(acute · (1 − resilience) · 0.3 + chronic · 0.7, 0, 1, 0)`."""
     a, c, r = st
     acute = f32(f32(a * f32(bh_l("1.0") - r)) * bh_l("0.3"))
-    return rclamp(f32(acute + f32(c * bh_l("0.7"))), 0.0, 1.0)
+    return bh_clamp_or(f32(acute + f32(c * bh_l("0.7"))), 0.0, 1.0, 0.0)
 
 
 def bh_mood_shift(kinds, k, prio):
-    """(emotion, magnitude) of `mood_shift_from_instinct`: the priority clamped to [0, 1], scaled by the type's arm."""
-    i = rclamp(prio, 0.0, 1.0)
+    """(emotion, magnitude) of `mood_shift_from_instinct`: the priority `clamp_or`'d to [0, 1] (NaN 0), scaled by the
+    type's arm."""
+    i = bh_clamp_or(prio, 0.0, 1.0, 0.0)
     arms = {"Fear": ("Arousal", None), "Aggression": ("Frustration", None), "Hunger": ("Frustration", "0.5"),
             "Thirst": ("Frustration", "0.5"), "Curiosity": ("Interest", None), "Social": ("Trust", None),
             "Nurturing": ("Joy", "0.6"), "Reproduction": ("Arousal", "0.4"), "Rest": ("Arousal", "-0.5")}
@@ -6624,36 +6634,38 @@ def bh_mood_shift(kinds, k, prio):
 
 
 def bh_layer_score(prios):
-    """`dominant_instinct(instincts).map(|i| i.priority.clamp(0, 1)).unwrap_or(0.0)`, the port's dominant_instinct."""
+    """`dominant_instinct(instincts).map(|i| clamp_or(i.priority, 0, 1, 0)).unwrap_or(0.0)`, the port's
+    dominant_instinct."""
     k = dominant(prios)
-    return 0.0 if k < 0 else rclamp(prios[k], 0.0, 1.0)
+    return 0.0 if k < 0 else bh_clamp_or(prios[k], 0.0, 1.0, 0.0)
 
 
 def bh_energy_drain(kinds, insts):
-    """`energy_drain_from_drives`: 0 for none; otherwise each priority clamped to [0, 1], added, or 0.3 of it taken
-    away for Rest, from a +0 total, then the mean (`total / count as f32`) clamped to [0, 1]."""
+    """`energy_drain_from_drives`: 0 for none; otherwise each priority `clamp_or`'d to [0, 1] (NaN 0), added, or 0.3 of
+    it taken away for Rest, from a +0 total, then the mean (`total / count as f32`) clamped to [0, 1]."""
     if not insts:
         return 0.0
     total = 0.0
     for k, prio in insts:
-        p = rclamp(prio, 0.0, 1.0)
+        p = bh_clamp_or(prio, 0.0, 1.0, 0.0)
         total = f32(total - f32(p * bh_l("0.3"))) if kinds[k] == "Rest" else f32(total + p)
     return rclamp(f32(total / f32(float(len(insts)))), 0.0, 1.0)
 
 
 def bh_reactivity(hm, st):
-    """`response.response_multiplier().clamp(0, 2)`."""
-    return rclamp(hm.multiplier(st), 0.0, 2.0)
+    """`clamp_or(response.response_multiplier(), 0, 2, 1)`."""
+    return bh_clamp_or(hm.multiplier(st), 0.0, 2.0, 1.0)
 
 
 def bh_actr_seed(st):
-    """`(valence.clamp(-1, 1), strength.clamp(0, 1))`."""
-    return rclamp(st[3], bh_l("-1.0"), 1.0), rclamp(st[1], 0.0, 1.0)
+    """`(clamp_or(valence, -1, 1, 0), clamp_or(strength, 0, 1, 0))`."""
+    return bh_clamp_or(st[3], bh_l("-1.0"), 1.0, 0.0), bh_clamp_or(st[1], 0.0, 1.0, 0.0)
 
 
 def bh_dominance(p):
-    """`dominance_from_rank`: `position.value() * 2.0 - 1.0`, the rank in [0, 1] mapped to [−1, 1]."""
-    return f32(f32(p * bh_l("2.0")) - bh_l("1.0"))
+    """`dominance_from_rank`: `clamp_or(position.value(), 0, 1, 0.5) * 2.0 - 1.0`, the rank re-clamped to [0, 1] and
+    mapped to [−1, 1]."""
+    return f32(f32(bh_clamp_or(p, 0.0, 1.0, bh_l("0.5")) * bh_l("2.0")) - bh_l("1.0"))
 
 
 BH_CONTAGION = {
@@ -6665,10 +6677,10 @@ BH_CONTAGION = {
 
 
 def bh_mood_from_contagion(state, magnitude):
-    """`mood_from_contagion`: the magnitude clamped to [0, 1], times each state's six coefficients (joy, arousal,
-    dominance, trust, interest, frustration; a negative one is a negative literal); a state no arm names gives 0.1 of
-    it to arousal and 0 elsewhere."""
-    mag = rclamp(magnitude, 0.0, 1.0)
+    """`mood_from_contagion`: the magnitude `clamp_or`'d to [0, 1] (NaN 0), times each state's six coefficients (joy,
+    arousal, dominance, trust, interest, frustration; a negative one is a negative literal); a state no arm names gives
+    0.1 of it to arousal and 0 elsewhere."""
+    mag = bh_clamp_or(magnitude, 0.0, 1.0, 0.0)
     coefs = BH_CONTAGION.get(state)
     if coefs is None:
         return (0.0, f32(bh_l("0.1") * mag), 0.0, 0.0, 0.0, 0.0)
@@ -6679,9 +6691,9 @@ BH_TERRITORIAL = ("-0.1", "0.5", "0.6", "-0.2", "0.2", "0.4")
 
 
 def bh_mood_from_territorial(r):
-    """`mood_from_territorial`: the response clamped to [0, 1], times the six coefficients (joy, arousal, dominance,
-    trust, interest, frustration; a negative one is a negative literal)."""
-    rc = rclamp(r, 0.0, 1.0)
+    """`mood_from_territorial`: the response `clamp_or`'d to [0, 1] (NaN 0), times the six coefficients (joy, arousal,
+    dominance, trust, interest, frustration; a negative one is a negative literal)."""
+    rc = bh_clamp_or(r, 0.0, 1.0, 0.0)
     return tuple(f32(bh_l(c) * rc) for c in BH_TERRITORIAL)
 
 
@@ -6698,26 +6710,28 @@ BH_SIGNAL = {
 
 
 def bh_mood_from_signal(fu, i, h):
-    """`mood_from_signal`: the effective intensity `(intensity · (0.5 + honesty · 0.5)).clamp(0, 1)` times the
+    """`mood_from_signal`: the effective intensity `clamp_or(intensity · (0.5 + honesty · 0.5), 0, 1, 0)` times the
     function's six coefficients (None is bhava's literal `0.0`, not scaled); a function no arm names gives 0.1 of it to
     arousal and interest."""
-    eff = rclamp(f32(i * f32(bh_l("0.5") + f32(h * bh_l("0.5")))), 0.0, 1.0)
+    eff = bh_clamp_or(f32(i * f32(bh_l("0.5") + f32(h * bh_l("0.5")))), 0.0, 1.0, 0.0)
     coefs = BH_SIGNAL.get(fu, (None, "0.1", None, None, "0.1", None))
     return tuple(0.0 if c is None else f32(bh_l(c) * eff) for c in coefs)
 
 
 def bh_stress_from_landscape(r):
-    """`stress_from_landscape`: `(r · r).clamp(0, 1)`, r the perceived risk clamped to [0, 1]."""
-    rc = rclamp(r, 0.0, 1.0)
-    return rclamp(f32(rc * rc), 0.0, 1.0)
+    """`stress_from_landscape`: `r · r`, r the perceived risk `clamp_or`'d to [0, 1] (NaN 0); 2.1.0 drops 2.0.0's outer
+    clamp."""
+    rc = bh_clamp_or(r, 0.0, 1.0, 0.0)
+    return f32(rc * rc)
 
 
 def bh_trait_seeds_from_genome(genome):
-    """`trait_seeds_from_genome`: each genotype clamped to [0, 1] and mapped to [−1, 1] (`·2 − 1`); warmth `soc·0.8`,
-    empathy `soc·0.6 + (1 − |agg|)·0.4`, patience `−agg·0.7`, confidence `bold·0.8`, curiosity `expl·0.9`, risk
-    tolerance `bold·0.6 + agg·0.3`, directness `agg·0.5 + bold·0.3`, each clamped to [−1, 1]. Activity is unread."""
+    """`trait_seeds_from_genome`: each genotype `clamp_or`'d to [0, 1] (NaN 0.5) and mapped to [−1, 1] (`·2 − 1`);
+    warmth `soc·0.8`, empathy `soc·0.6 + (1 − |agg|)·0.4`, patience `−agg·0.7`, confidence `bold·0.8`, curiosity
+    `expl·0.9`, risk tolerance `bold·0.6 + agg·0.3`, directness `agg·0.5 + bold·0.3`, each clamped to [−1, 1]. Activity
+    is unread."""
     def axis(t):
-        return f32(f32(rclamp(t[0], 0.0, 1.0) * bh_l("2.0")) - bh_l("1.0"))
+        return f32(f32(bh_clamp_or(t[0], 0.0, 1.0, bh_l("0.5")) * bh_l("2.0")) - bh_l("1.0"))
 
     agg, bold, soc, _, expl = (axis(t) for t in genome)
 
@@ -6734,22 +6748,23 @@ def bh_trait_seeds_from_genome(genome):
 
 
 def bh_alertness_from_activity(a):
-    """`alertness_from_activity`: the activity clamped to [0, 1], then the smoothstep `a·a·(3 − 2·a)`."""
-    ac = rclamp(a, 0.0, 1.0)
+    """`alertness_from_activity`: the activity `clamp_or`'d to [0, 1] (NaN 0), then the smoothstep `a·a·(3 − 2·a)`."""
+    ac = bh_clamp_or(a, 0.0, 1.0, 0.0)
     return f32(f32(ac * ac) * f32(bh_l("3.0") - f32(bh_l("2.0") * ac)))
 
 
 def bh_trust_from_cohesion(c):
-    """`trust_from_cohesion`: `cohesion.clamp(0, 1) - 0.5`."""
-    return f32(rclamp(c, 0.0, 1.0) - bh_l("0.5"))
+    """`trust_from_cohesion`: `clamp_or(cohesion, 0, 1, 0.5) - 0.5`."""
+    return f32(bh_clamp_or(c, 0.0, 1.0, bh_l("0.5")) - bh_l("0.5"))
 
 
 def bhava_rows():
-    """bhava 2.0.0's call shapes over jantu's types, the f32 tier. The M2 exit's: each of the six conversions over its
+    """bhava 2.1.0's call shapes over jantu's types, the f32 tier. The M2 exit's: each of the six conversions over its
     inputs' edges (NaN, ±inf, ±0, past the ranges) and draws, the instinct slices empty, single, tied, with NaN and
     with Rest among the drives (B; actr_seed_from_memory A); and bhava's sessions (T), frame by frame: its tests' and
     doc examples' runs and 60-Hz game loops, each frame's state with bhava's value of it. M3 part 1's:
-    dominance_from_rank over the positions HierarchyPosition's constructor makes (B)."""
+    dominance_from_rank over the positions HierarchyPosition's constructor makes (B), and (2.0.2, bhava 2.1.0's
+    re-clamp) over ranks written to the field unclamped."""
     m = g.Module("bhava")
     rng = Rng(0x62686176)  # "bhav"
     tok, R = T32.tok, T32.rnd
@@ -6845,6 +6860,10 @@ def bhava_rows():
     for v in ranks:
         p = clamp01(v)
         m.row("bhava::compat::dominance_from_rank", "B", [tok(p)], [tok(bh_dominance(p))])
+    # 2.0.2: bhava 2.1.0 re-clamps the rank (`clamp_or(value, 0, 1, 0.5)`), for a position its constructor did not
+    # make (2.1.0's dominance_from_rank_clamped_and_nan_safe). The harness writes each rank to the field as it is.
+    for v in [R(x) for x in (NAN, -INF, -3.0, -1.0, -F32_SUB, 1.5, 2.0, 5.0, INF)] + [T32.next_up(1.0), T32.qnan_neg]:
+        m.row("bhava::compat::dominance_from_rank", "B", [tok(v)], [tok(bh_dominance(v))])
 
     # M3 part 2: mood_from_contagion and trust_from_cohesion, each alone and fed by the jantu call bhava documents.
     cstates = CONTAGION_STATES

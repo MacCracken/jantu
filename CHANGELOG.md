@@ -6,6 +6,64 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-09
+
+A patch for bhava's Cyrius port, which calls jantu under its `instinct` feature and is the first consumer of the
+Cyrius library. Every non-NaN result is 2.0.1's, on x86_64 ELF, x86_64 PE and aarch64.
+- **What changes for callers:** none in the f32 tier, which returns 2.0.1's bits, NaN payloads included. The
+  vendored binary64 primitives (kimiya's `exp`, `pow`, `sin` and `cos`, pramana's `log1p`, which the f64 tier will
+  call) now return a signaling NaN argument quieted.
+- **What changes for a program:** about 47 KB less static data. A program built on `dist/jantu.cyr` holds 21,376 B of
+  `.bss` on x86_64 ELF, from 68,192 B (aarch64 21,216 from 68,008), and shares the table bytes with every other
+  library that vendors kimiya 2.0.2.
+- **bhava's call shapes** are bhava 2.1.0's, not 2.0.0's (`tests/golden/bhava.tsv`, `tests/bhava_compat.cyr`,
+  `tests/bhava.tcyr`).
+
+### Changed
+- **The correctly rounded primitives are re-vendored from kimiya 2.0.2** (tag `2.0.2`, `a4e70e2`; its Migration
+  notes) **and pramana 2.0.2** (tag `2.0.2`, `1b34d37`), whose `log1p` is written on kimiya's ln core, so the two tags
+  move together. kimiya's tables are `const` string literals since 2.0.2. `scripts/vendor_crmath.py` gathers the `const` items of
+  its `src/mathx_data.cyr` with the `var` ones and copies each line byte for byte, renaming only the name, and
+  refuses a table line that is not kimiya's. `src/crmath_data.cyr` holds 6 tables and 33 scalars, as before. A table
+  is read without `&` (a const has no storage, and cyrius 6.7.18 refuses the `&`): `_jnt_expf_fast`,
+  `_jnt_log1pf_fast`, `_jnt_powf_fast` and `_jnt_sincosf_fast` in `src/crf32.cyr`. `_jnt_pmn_log1p_td` comes from
+  pramana 2.0.2 already fixed at the source; pramana's text is copied as it is.
+  - Why: the six tables (46,792 B) were writable global arrays. They counted toward the compiler's 131,072 B
+    static-data advisory, and dead-code elimination keeps every global. bhava's core with jantu's bundle (its
+    `instinct` build) held 115,528 B, with 15.5 KB left for all of bhava's later modules. As literals they count as
+    no static data, and identical literals are stored once, so bhava's copy of the same kimiya tables and jantu's
+    share one. A probe of jantu's bundle with kimiya 2.0.2's own tables found all six of jantu's names at kimiya's
+    addresses.
+  - Measured on cyrius 6.7.18 against a program without the bundle (port-parity.md §43): jantu's share of `.bss` is
+    3,312 B, from 50,128 (ELF), and 3,304 from 50,096 (aarch64). The bytes move to `.rodata`.
+- **bhava's call shapes move to bhava 2.1.0** (tag `2.1.0`, `de03300`), its port's spec. 2.1.0 replaces 18 of 2.0.0's
+  `.clamp` calls with `clamp_or(x, lo, hi, nan_default)`, which gives a neutral value for a NaN, re-clamps
+  `dominance_from_rank` and drops `stress_from_landscape`'s outer clamp. `tests/bhava_compat.cyr` and `gen.py`'s
+  models transcribe it. 262 rows of `tests/golden/bhava.tsv` that gave NaN now give the neutral value, and no other
+  output changes. 11 rows are appended that give `dominance_from_rank` ranks written to the field unclamped, for its
+  re-clamp (2,465 rows; the corpus is 177,611). `tests/bhava.tcyr` ports 2.1.0's two new tests,
+  `dominance_from_rank_clamped_and_nan_safe` and `bridges_map_nan_to_neutral` (104 assertions, from 92). The rows
+  stay because bhava's port plan (§6.2) replays them as its consumer call shapes.
+- **Docs: bhava is a Cyrius consumer.** `state.md`, `CLAUDE.md` and the README record bhava's Cyrius port (3.x), which
+  pins jantu under its `instinct` feature, and the surface it calls. The roadmap's 2.2 habituation item would change
+  `response_multiplier`, which bhava's `reactivity_from_habituation` reads, so it ships opt-in or is announced to
+  bhava. Its M8 row (2.1.0) notes that bhava's 3.1.0 f64 `instinct` bridge needs the f64 tier. The migration guide's
+  2.1.0 note says which names keep one name in both tiers. The dependency examples name 2.0.2.
+
+### Fixed
+- **A signaling NaN given to the binary64 `exp`, `pow`, `sin`, `cos` or `log1p` comes back quiet** (kimiya 2.0.2,
+  pramana 2.0.2). Its sign and payload are kept, as glibc keeps them, and `pow(sNaN, ±0)` and `pow(+1, sNaN)` are a
+  quiet NaN, not 1. These are the f64 tier's `_jnt64_cr_*` (2.1.0). The f32 tier was quiet already, since widening an
+  f32 quiets it. No row and no workaround depended on the old behaviour: the rows compare any NaN as equal.
+
+### Performance
+- No change in the code this release touches (`docs/benchmarks-rust-v-cyrius.md`, 2.0.2). The bench binaries of
+  2.0.1 and 2.0.2 ran alternately, pinned to one core, three rounds each, with medians in ns, 2.0.1 → 2.0.2:
+  `math/expf` 26 → 26, `math/log1pf (25)` 36 → 36, `math/powf` 92 → 91, `math/sinf (0.75)` 46 → 46, `math/cosf (100)`
+  45 → 45, `memory/forget` 56 → 56 and `stress/recover` 93 → 95. Two short rows whose code is untouched,
+  `landscape/group_dilution` (24 → 27–28) and `bridge/precipitation_to_shelter_urgency` (9 → 10), moved by code
+  placement: a 2.0.1 build with only a NaN branch they never run added moved `group_dilution` as well.
+
 ## [2.0.1] - 2026-12-04
 
 The P(-1) hardening release on 2.0.0: an audit of `src/`, the tooling and the docs, and its repairs

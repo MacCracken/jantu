@@ -99,9 +99,9 @@
 #   value built from its tokens through the module's constructors and pushes, and dropped after its row; then (M6
 #   part 3) every type's to_json and Debug (both forms) of a value built so (a SwarmField built raw, its buffers
 #   filled here), and its from_json, the value read written back as its tokens;
-# - `bhava` rows (the M2 exit, then each M3 part): bhava 2.0.0's calls into jantu's types, composed in
-#   tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each frame's state
-#   with bhava's value of it).
+# - `bhava` rows (the M2 exit, then each M3 part): bhava 2.1.0's calls into jantu's types (2.0.0's before 2.0.2),
+#   composed in tests/bhava_compat.cyr (bhava's code, not jantu's), single calls and bhava's sessions (class T, each
+#   frame's state with bhava's value of it).
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -3993,7 +3993,7 @@ fn _par_bh_slice(base: *JntInstinct, k): i64 {
     return n;
 }
 
-# One `bhava` row: bhava 2.0.0's calls into jantu's M2 types (tests/bhava_compat.cyr), single calls and sessions.
+# One `bhava` row: bhava 2.1.0's calls into jantu's M2 types (tests/bhava_compat.cyr), single calls and sessions.
 # Appends a BhMood's six fields in bhava's declaration order, md an untyped address (a typed one would step by the
 # struct). Returns 1.
 fn _par_got_mood(md): i64 {

@@ -2,7 +2,7 @@
 
 **Jantu** (Sanskrit: जन्तु — creature, living being) — ethology and creature behavior engine for the AGNOS ecosystem.
 
-> **Cyrius 2.0.1.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
+> **Cyrius 2.0.2.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
 > [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/jantu) for Rust
 > consumers. Every Rust module, test, benchmark and example has a Cyrius counterpart. The
 > [migration guide](docs/guides/migration-2.0.md) maps the API; the [state](docs/development/state.md) and the
@@ -65,7 +65,7 @@ Declare jantu in your `cyrius.cyml` (`cyrius deps` fetches the stdlib modules it
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.0.1"
+tag = "2.0.2"
 modules = ["dist/jantu.cyr"]
 ```
 
@@ -107,10 +107,10 @@ and [getting started](docs/guides/getting-started.md) walks through the API's sh
 ## Accuracy
 
 Every result is the source's formula in binary32, in 1.2.0's operation order, with `exp`, `ln_1p`, `sin`, `cos` and
-`powf` correctly rounded, so it is the same on every target. The golden corpus (`tests/golden/`, 177,169 rows) holds
+`powf` correctly rounded, so it is the same on every target. The golden corpus (`tests/golden/`, 177,611 rows) holds
 each function's accurate value, written by Python models on MPFR (`scripts/oracle/`); no Rust runs anywhere (ADR
 001). Every row passes at 0 ulp on x86_64 ELF, x86_64 PE and aarch64. 1.2.0 called the platform's libm, so the two
-differ in the last bit wherever that libm misrounds: against a model of 1.2.0 on glibc 2.44, 33 of the 177,169 rows,
+differ in the last bit wherever that libm misrounds: against a model of 1.2.0 on glibc 2.44, 33 of the 177,611 rows,
 by 1 or 2 ulp, with no discrete result changed (ADRs 003, 005).
 
 ## Platforms
@@ -124,10 +124,11 @@ logs nor reads or writes JSON. Cyrius has no WASM target: a WASM consumer stays 
 |---------|-------|
 | [kiran](https://github.com/MacCracken/kiran) | Game engine — creature AI behaviors, NPC instincts |
 | [joshua](https://github.com/MacCracken/joshua) | Simulation — population dynamics, predator-prey modeling |
-| [bhava](https://github.com/MacCracken/bhava) | Human personality — builds on jantu's animal instinct layer |
+| [bhava](https://github.com/MacCracken/bhava) | Human personality — builds on jantu's animal instinct layer. Its Cyrius port (3.x) calls this library under its `instinct` feature |
 | AGNOS science stack | Ethology research, behavioral modeling |
 
-They use the Rust crate 1.x today; [`state.md`](docs/development/state.md) tracks who has moved.
+bhava's Cyrius port is the first consumer of the Cyrius library; the others, and bhava's Rust 2.x, use the Rust crate
+1.x. [`state.md`](docs/development/state.md) tracks who has moved and what each pins.
 
 ## Design principles
 

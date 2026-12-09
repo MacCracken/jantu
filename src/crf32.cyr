@@ -252,8 +252,8 @@ fn _jnt_expf_fast(xd: f64): i64 {
     var h: f64 = (r * c3) + 0.5;
     var q: f64 = ((r * r) * h) + r;                  # e^r − 1 to 2^-46.7
     var ti = (k & 511) * 32;
-    var a: f64 = load64(&_JNT_KM_CR_EXP_T + ti);
-    var b: f64 = load64(&_JNT_KM_CR_EXP_T + ti + 8);
+    var a: f64 = load64(_JNT_KM_CR_EXP_T + ti);
+    var b: f64 = load64(_JNT_KM_CR_EXP_T + ti + 8);
     var tj: f64 = a + b;
     var y0: f64 = (tj * q) + tj;
     return load64(&y0) + ((k >>> 9) << 52);
@@ -341,9 +341,9 @@ fn _jnt_log1pf_fast(xd: f64): i64 {
     var ti = ((t >> 43) & 511) * 32;
     var mb = ui - (e << 52);
     var m: f64 = mb;
-    var c: f64 = load64(&_JNT_KM_CR_LN_T + ti);
-    var lh: f64 = load64(&_JNT_KM_CR_LN_T + ti + 8);
-    var lm: f64 = load64(&_JNT_KM_CR_LN_T + ti + 16);
+    var c: f64 = load64(_JNT_KM_CR_LN_T + ti);
+    var lh: f64 = load64(_JNT_KM_CR_LN_T + ti + 8);
+    var lm: f64 = load64(_JNT_KM_CR_LN_T + ti + 16);
     var r: f64 = (m * c) - 1.0;
     var c3: f64 = _JNT_KM_CR_LN_C3;                # 1/3
     var c5: f64 = _JNT_KM_CR_LN_C5;                # 1/5
@@ -432,10 +432,10 @@ fn _jnt_sincosf_fast(a: f64, sel): i64 {
     var ai = i;
     if (i < 0) { ai = 0 - i; }
     var off = ai * 64;
-    var sa0: f64 = load64(&_JNT_KM_CR_SC_T + off);
-    var sb0: f64 = load64(&_JNT_KM_CR_SC_T + off + 8);
-    var ca0: f64 = load64(&_JNT_KM_CR_SC_T + off + 32);
-    var cb0: f64 = load64(&_JNT_KM_CR_SC_T + off + 40);
+    var sa0: f64 = load64(_JNT_KM_CR_SC_T + off);
+    var sb0: f64 = load64(_JNT_KM_CR_SC_T + off + 8);
+    var ca0: f64 = load64(_JNT_KM_CR_SC_T + off + 32);
+    var cb0: f64 = load64(_JNT_KM_CR_SC_T + off + 40);
     var sa: f64 = sa0 + sb0;
     var ca: f64 = ca0 + cb0;
     if (i < 0) { sa = -sa; }
@@ -579,9 +579,9 @@ fn _jnt_powf_fast(xd: f64, yd: f64): i64 {
     var ti = ((t >> 43) & 511) * 32;
     var mb = ui - (e << 52);
     var m: f64 = mb;
-    var c: f64 = load64(&_JNT_KM_CR_LN_T + ti);
-    var lh: f64 = load64(&_JNT_KM_CR_LN_T + ti + 8);
-    var lm: f64 = load64(&_JNT_KM_CR_LN_T + ti + 16);
+    var c: f64 = load64(_JNT_KM_CR_LN_T + ti);
+    var lh: f64 = load64(_JNT_KM_CR_LN_T + ti + 8);
+    var lm: f64 = load64(_JNT_KM_CR_LN_T + ti + 16);
     var r: f64 = (m * c) - 1.0;                    # exact
     var c3: f64 = _JNT_KM_CR_LN_C3;                # 1/3
     var c4: f64 = _JNT_KM_CR_LN_C4;                # −1/4
@@ -629,8 +629,8 @@ fn _jnt_powf_fast(xd: f64, yd: f64): i64 {
     q2 = (xr * q2) + 0.5;
     var q: f64 = ((xr * xr) * q2) + xr;            # e^r − 1 to 2^-59.4
     var tj = (k & 511) * 32;
-    var ta: f64 = load64(&_JNT_KM_CR_EXP_T + tj);
-    var tb: f64 = load64(&_JNT_KM_CR_EXP_T + tj + 8);
+    var ta: f64 = load64(_JNT_KM_CR_EXP_T + tj);
+    var tb: f64 = load64(_JNT_KM_CR_EXP_T + tj + 8);
     var tab: f64 = ta + tb;
     var y0: f64 = (tab * q) + tab;
     return load64(&y0) + ((k >>> 9) << 52);

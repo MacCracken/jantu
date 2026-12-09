@@ -5,9 +5,12 @@
 
 ## Version
 
-**2.0.1** in `VERSION` (2026-12-04): the P(-1) hardening release on 2.0.0 (the f32 tier), the audit's repairs
-([`audit-2.0.1.md`](audit-2.0.1.md)); the tag is the maintainer's. 2.1.0 (M8) adds the f64 tier. The Rust crate
-1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release, and the functional spec for the port.
+**2.0.2** in `VERSION` (2026-12-09): a patch on 2.0.1 for bhava's Cyrius port, the first Cyrius consumer: kimiya
+2.0.2 and pramana 2.0.2 re-vendored (kimiya's tables as `const` string literals, which count as no static data; a
+signaling NaN quieted), bhava 2.1.0's call shapes, and bhava recorded as a consumer. Every non-NaN result is 2.0.1's.
+The tag is the maintainer's. 2.1.0 (M8) adds the
+f64 tier. The Rust crate 1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release, and the functional spec for the
+port.
 
 ## Port progress
 
@@ -65,7 +68,32 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | 2.0.1 part 3: the text layer (audit J1–J7): linear midpoint reads, lossy text equality, atomic log init | done 2026-12-04 |
 | 2.0.1 part 4: math and modules (audit X1–X5, M1–M6, S7): one rounding past 2^53, one NaN, three speedups | done 2026-12-04 |
 | 2.0.1 part 5: tooling (CI, the gates) and the 2.0.1 release | done 2026-12-04: **2.0.1** |
+| 2.0.2: kimiya 2.0.2 and pramana 2.0.2 re-vendored, bhava 2.1.0's call shapes, bhava as a Cyrius consumer | done 2026-12-09: **2.0.2** |
 | M8: release 2.1.0, the f64 tier | next |
+
+**2.0.2, 2026-12-08–09: a patch for bhava's Cyrius port** (port-parity.md §43). 2.0.2 complete.
+- **kimiya 2.0.2 and pramana 2.0.2 re-vendored** (tags `a4e70e2`, `1b34d37`), the two tags together:
+  `vendor_crmath.py` gathers kimiya's `const` tables with its `var` scalars, copies each table's line byte for byte but
+  for the name, and refuses one that is not kimiya's. `src/crf32.cyr`'s four fast paths drop the `&` before a table;
+  pramana's `_pmn_log1p_td` comes without it from its source, and pramana's text is copied as it is. The sequencing
+  waited a day for pramana's tag rather than patch its text here.
+- **Static data:** a program on `dist/jantu.cyr` holds 21,376 B of `.bss` on x86_64 ELF, from 68,192 (aarch64 21,216
+  from 68,008); jantu's own share is 3,312 B, from 50,128. The six tables are `.rodata` literals, stored once with
+  kimiya's and every vendor's copy of the same tag (a probe found jantu's six names at kimiya's addresses).
+- **Bit-identical:** a probe of 2.0.1's and 2.0.2's bundles (400,000 random patterns per function and eight
+  specials, on ELF, aarch64 and PE) gives the same bits for the five binary32 functions, NaNs included, and for the
+  five binary64 ones but a signaling NaN, now quieted.
+- **bhava 2.1.0's call shapes:** `tests/bhava_compat.cyr`, `gen.py`'s models and `tests/bhava.tcyr` move from bhava
+  2.0.0 to 2.1.0 (`clamp_or`, the re-clamped rank, the dropped outer clamp, two new tests). 262 `bhava.tsv` rows go
+  from NaN to the neutral value, none other changes, and 11 are appended (2,465; the corpus 177,611).
+- **Docs:** bhava's Cyrius port is recorded as a consumer here, in `CLAUDE.md` and the README; the roadmap's 2.2
+  habituation item is opt-in or announced to bhava; the M8 row names bhava 3.1.0's need.
+- **Speed:** no change in the code it touches, pinned and alternated against 2.0.1's bench binary; two short
+  untouched rows move 1–3 ns by code placement (the benchmark record's 2.0.2 section).
+- **Gates:** `scripts/gates.sh` exits 0 in 914 s, every step run: the corpus is 177,611 rows ok on x86_64 ELF,
+  `--bounds`, PE and aarch64 with one summary line; 55 test files and 0 warning lines on each; `cr_verify.py`
+  correctly rounded and identical on the three targets; coverage 612 of 615 functions; the cleanliness script,
+  `cyrius audit`, the fuzz harness under `--poison=ab` and the probes clean.
 
 **2.0.1 part 5, 2026-12-04: tooling and the release. 2.0.1 complete.**
 - **CI** runs the cleanliness check (the new `scripts/cleanliness.sh`, which the gates call too: fmt, lint and doc on
@@ -962,7 +990,9 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 ## Source
 
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
-- **Cyrius port** (13,291 lines in `src/*.cyr`, 5,790 of them generated or vendored):
+- **Cyrius port** (12,447 lines in `src/*.cyr`; 2,737 of them generated or vendored: `src/constants.cyr`,
+  `src/ucd.cyr`, the `_data.cyr` files, `src/crmath*.cyr` and `src/fmtf.cyr`; kimiya 2.0.2's tables took
+  `src/crmath_data.cyr` from 1,597 lines to 131):
   - the shared math layer: `src/constants.cyr` (generated), `src/crmath_data.cyr` and `src/crmath.cyr` (vendored),
     `src/crf32.cyr` and `src/mathx.cyr`;
   - the shared text layer: `src/error.cyr` with its generated `src/ucd.cyr`, `src/fmtf.cyr` (vendored), `src/json.cyr`,
@@ -975,16 +1005,16 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 
 ## Tests
 
-The parity corpus: **177,169 rows** in 31 modules, all ok at 0 ulp on x86_64 ELF, `--bounds`, PE and aarch64:
-constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177, debug 25,342, stress 5,791, instinct
+The parity corpus: **177,611 rows** in 31 modules, all ok at 0 ulp on x86_64 ELF, `--bounds`, PE and aarch64:
+constants 17, math 13,600, midpoints 32, error 1,101, logging 140, json 42,177, debug 25,342, stress 5,791, instinct
 1,319, survival 4,781, habituation 9,585, memory 8,881, social 6,207, contagion 5,064, kin 3,845, pack 2,600, swarm
 2,957, territory 1,582, signals 4,270, foraging 3,734, landscape 2,241, gametheory 3,573, coevolution 4,003, mating
-2,487, genetics 3,532, lifecycle 3,002, circadian 5,586, migration 2,979, bridge 3,488, soorat 969, bhava 2,454.
-- **Suites** (assertions): json 139, soorat 123, circadian 118, error 109, migration 106, coevolution 101, bhava 92
-  (bhava's own call shapes), social 82, gametheory 82, swarm 80, instinct 79, signals 78, mating 77, logging 75,
-  memory 71, contagion 70, foraging 64, stress 61, kin 58, habituation 57, genetics 50, lifecycle 46, landscape 46,
-  bridge 45, pack 44, survival 41, territory 34, debug 34, integration 23, math 17 and the smoke suite 2. The 23
-  module suites' f64 twins in `tests/f64/` pass too.
+2,487, genetics 3,532, lifecycle 3,002, circadian 5,586, migration 2,979, bridge 3,488, soorat 1,230, bhava 2,465.
+- **Suites** (assertions): soorat 173, json 151, circadian 118, error 115, migration 107, bhava 104 (bhava 2.1.0's
+  own call shapes), coevolution 101, social 82, gametheory 82, instinct 81, swarm 80, signals 79, mating 77, logging
+  75, contagion 73, memory 71, foraging 64, stress 61, kin 58, habituation 57, genetics 50, lifecycle 46, landscape
+  46, bridge 45, pack 44, survival 41, territory 34, debug 34, integration 23, math 17 and the smoke suite 2. With the
+  23 module suites' f64 twins in `tests/f64/` and the parity corpus, `cyrius test` passes 55 files.
 - **Rust test ledger** (`rust-test-ledger.md`): **363 of 363** ported (258 unit and integration, 105 doc), and the 4
   examples. **Surface parity:** every public Rust item has its Cyrius name.
 - **Examples:** `scripts/examples.sh`, 4 of 4 outputs identical to gen.py's `.expected`. **Doc snippets:**
@@ -999,18 +1029,30 @@ constants 17, math 13,430, midpoints 32, error 1,101, logging 140, json 42,177, 
 
 - **stdlib** (`[deps]`): string, fmt, alloc, str, syscalls, io, math, result, sakshi, log, bayan, freelist.
 - **test stdlib**: assert, bench, overflow (the harness's saturating ulp distance).
-- **vendored**: kimiya 2.0.1 and pramana 2.0.1 primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`); selah
-  1.0.1's float printer (`src/fmtf.cyr`, `scripts/vendor_fmtf.py`).
+- **vendored**: kimiya 2.0.2 (tag `2.0.2`, `a4e70e2`; its six tables as `const` string literals) and pramana 2.0.2
+  (tag `2.0.2`, `1b34d37`; log1p) primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`); selah 1.0.1's float
+  printer (`src/fmtf.cyr`, `scripts/vendor_fmtf.py`).
 - **reference tooling**: Python 3 (stdlib) and MPFR through ctypes. No Rust.
 
 ## Consumers
 
-bhava 2.0.0 (Rust, optional `instinct` feature) and kiran use crates.io jantu 1.x. No Cyrius consumer yet.
+- **bhava 3.x (Cyrius port of bhava 2.1.0)**, under its `instinct` feature: pins jantu 2.0.1 at `965b695` in its
+  `cyrius.lock` since its M0 part 3b (2026-12-08), and re-pins 2.0.2. It calls `jnt_hierarchy_position_value`,
+  `jnt_dominant_instinct` and `jnt_stimulus_response_response_multiplier` from its bridge; reads the fields of
+  JntInstinct, JntStressState, JntMemoryTrace, JntBehavioralGenome and JntSignal; matches the members of
+  ThreatResponse, InstinctType, EmotionalState and SignalFunction; and, in its tests and doc examples, takes the
+  constructors, `jnt_behavioral_genome_default_genome`, `jnt_circadian_clock_activity_level`,
+  `jnt_territorial_response` and `jnt_hierarchy_position_from_json`. `tests/bhava_compat.cyr` and
+  `tests/golden/bhava.tsv` hold its call shapes (bhava 2.1.0's `src/compat.rs`). Its 3.1.0 (its M12) f64 `instinct`
+  bridge needs this library's 2.1.0 (`jnt64_*`). A rename, a renumbered member or a model change reaching these is
+  versioned and announced to bhava (roadmap, 2.2).
+- **Rust crate 1.x** (crates.io): kiran, and bhava's Rust releases (2.1.0 resolves jantu 1.2.0, optional `instinct`
+  feature).
 
 ## Next
 
-Tag 2.0.1 (the maintainer's). Then M8: release 2.1.0, the f64 tier (port plan §7's M8 row). Every module's twin is
-already generated, compiled and tested in both tiers; M8 adds:
+Tag 2.0.2 (the maintainer's); bhava re-pins it. Then M8: release 2.1.0, the f64 tier (port plan §7's M8 row), which
+bhava's 3.1.0 waits on. Every module's twin is already generated, compiled and tested in both tiers; M8 adds:
 - the f64 golden rows (`gen.py`'s 64-bit models, gated at 0 ulp);
 - the `_jnt64_cr_*` primitives exposed, and `[lib.f64]` and `[lib.dual]`;
 - the class F (2) report, with P6's stall table in both tiers;

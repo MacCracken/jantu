@@ -5,8 +5,9 @@
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology; `jantu/docs/development/jantu-port-plan.md` §3.4, ledger L1) is f32
 throughout. Its 2.0.0 ships an f32 tier with 1.2.0's types, and 2.1.0 a generated f64 tier (its ADR 005). It calls
 `exp`, `ln_1p`, `sin`, `cos` and `powf`, so it needs all five correctly rounded **at binary32 and at binary64**.
-Meanwhile it vendors kimiya 2.0.1's exp, pow, sin and cos and pramana 2.0.1's log1p: 54 functions and 39 tables
-(`jantu/scripts/vendor_crmath.py`). It builds binary32 from them by soorat's narrowing method (`jantu/src/crf32.cyr`).
+Meanwhile it vendors kimiya's exp, pow, sin and cos and pramana's log1p (tags 2.0.1, then 2.0.2 from jantu 2.0.2): 54
+functions, 6 tables and 33 scalars (`jantu/scripts/vendor_crmath.py`). It builds binary32 from them by soorat's
+narrowing method (`jantu/src/crf32.cyr`).
 
 **Why the binary32 tier needs more than narrowing** (probe P3, `jantu/docs/development/port-parity.md` §4.2). Narrowing
 a correctly rounded binary64 result to binary32 is correctly rounded except where that result lands exactly on a

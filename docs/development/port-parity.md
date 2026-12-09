@@ -97,6 +97,7 @@ tables from kimiya 2.0.1 (tag `2.0.1`, `9cb3936`): `exp`, `pow`, `sin`, `cos` wi
 and the accurate-path internals the binary32 tie-break reads; plus pramana 2.0.1's `log1p` (tag `2.0.1`, `4a3d02e`,
 6 functions), whose references to pramana's vendored kimiya resolve to kimiya's own functions and tables from the same
 tag. Renamed `_km_` → `_jnt_km_`, `_KM_` → `_JNT_KM_`, `_pmn_` → `_jnt_pmn_`; no original name is left in code.
+jantu 2.0.2 moves both to tag 2.0.2, kimiya's tables becoming `const` string literals (§43).
 
 **Binary32 by narrowing** (`src/crf32.cyr`, soorat's method, ADR 003): `_jnt_cr_expf`, `_log1pf`, `_sinf`, `_cosf`,
 `_powf` narrow the correctly rounded binary64 result; only when that is an exact binary32 midpoint does the function's
@@ -900,7 +901,7 @@ Both scenarios were checked on the binary32 and binary64 models before the tests
 their margins are the same in both tiers.
 
 **bhava's call shapes** (port plan §2 item 10). bhava 2.0.0 (tag 2.0.0, `src/compat.rs`) converts jantu's types into
-its mood model. Its six conversions over M2's types are bhava's code, not jantu's, so they are transcribed twice, as
+its mood model (2.0.2 re-transcribes every bhava shape to bhava 2.1.0: §43). Its six conversions over M2's types are bhava's code, not jantu's, so they are transcribed twice, as
 rasayan did sharira's: by hand in `gen.py` (the model) and in `tests/bhava_compat.cyr` over the port's API (the
 harness). `tests/golden/bhava.tsv` pins them:
 
@@ -1512,7 +1513,7 @@ traits through it (an object of traits in any order, or an array of five, each t
 
 Every row passes at 0 ulp on the four targets.
 
-**bhava's genome shape.** `trait_seeds_from_genome` (bhava 2.0.0's `src/compat.rs`, transcribed in
+**bhava's genome shape.** `trait_seeds_from_genome` (bhava 2.0.0's `src/compat.rs`, 2.1.0's since 2.0.2, transcribed in
 `tests/bhava_compat.cyr` with TraitSeeds and its serde codec): each of four genotypes clamped and mapped to [−1, 1],
 then seven seeds, each clamped. 109 rows (bhava's test genomes, the default, each genotype at 12 edges, 40 drawn) and 30
 `bhava::flow::offspring_seeds` rows (crossover's child, then its seeds) are appended to `bhava.tsv` (2,222; the earlier
@@ -2239,3 +2240,78 @@ case moved into a helper of its own (`_jnt_agent_field_push_own` and the graph's
 - **Speed (X2, M1, S7)**, each bit-identical: `expf` where it saturates, `update_priority`, and `from_agents`' stores.
   The record's 2.0.1 section has the interleaved timings.
 - **Corpus:** 177,600 rows.
+
+## 43. 2.0.2: kimiya and pramana 2.0.2, bhava 2.1.0's call shapes (2026-12-08–09)
+
+A patch for bhava's Cyrius port, which pins jantu under its `instinct` feature. No library result changes but a
+signaling NaN in the internal binary64 primitives; bhava's call shapes move from bhava 2.0.0 to 2.1.0. The re-vendor
+waited for pramana 2.0.2's tag (`1b34d37`), so that pramana's text is fixed at its source rather than patched here.
+
+**kimiya 2.0.2** (tag `2.0.2`, `a4e70e2`; its CHANGELOG's Migration and `docs/architecture/001-vendored-mathx.md`)
+**and pramana 2.0.2** (tag `2.0.2`, `1b34d37`), whose `log1p` is written on kimiya's ln core, so the two tags move
+together.
+`scripts/vendor_crmath.py` gathers the `const` items of kimiya's `src/mathx_data.cyr` with its `var`s and copies each
+line byte for byte, renaming only the name, and refuses a table line that is not kimiya's. The six tables jantu reads
+(`EXP_T`, `EXP_ACC`, `LN_T`, `LN_ACC`, `SC_T`, `TWOPI`: 46,792 B) become `const` string literals, read without `&`;
+the 33 scalars stay `var`s. jantu's own four reads drop the `&` (`_jnt_expf_fast`, `_jnt_log1pf_fast`,
+`_jnt_powf_fast`, `_jnt_sincosf_fast`). pramana's `_pmn_log1p_td`, vendored as `_jnt_pmn_log1p_td`, is fixed at its
+source in pramana 2.0.2; the script copies pramana's text as it is, and it differs from 2.0.1's copy only in those six
+reads and `_pmn_log1p_special`'s NaN branch. kimiya's and pramana's other change is in their NaN branches: each
+returns `x + x` (or `x + y`), so a signaling NaN comes back quiet.
+
+Static data, on cyrius 6.7.18: a program that includes `dist/jantu.cyr` and nothing else, with jantu's stdlib
+leaves, against the same program without the bundle.
+
+| Target | Without jantu | With 2.0.1 | With 2.0.2 | jantu's share |
+|---|---|---|---|---|
+| x86_64 ELF, `.bss` | 18,064 B | 68,192 B | 21,376 B | 50,128 → 3,312 B |
+| aarch64 ELF, `.bss` | 17,912 B | 68,008 B | 21,216 B | 50,096 → 3,304 B |
+| x86_64 PE, `.rdata` (holds both) | 381,936 B | 435,213 B | 435,195 B | the file is 1,628,672 B in both |
+
+The bytes move to `.rodata` (+46,798 B on ELF: the six literals and their terminators), which the compiler does not
+count against its 131,072 B advisory, and identical literals are stored once. A probe built on the bundle and kimiya
+2.0.2's own `src/mathx_data.cyr` found every one of jantu's six table names at the address of kimiya's (6 of 6); the
+program's `.rodata` grew by only kimiya's four other tables (6,556 B: 6,552 and their terminators). So bhava's renamed copy, from the same kimiya
+tag, shares the bytes with jantu's.
+
+Bit-identity, by a probe that hashes 400,000 results of each binary32 function (`_jnt_cr_expf`, `_log1pf`, `_sinf`,
+`_cosf`, `_powf`; random bit patterns, NaNs and infinities included) and of each binary64 one (`_jnt64_cr_exp`,
+`_log1p`, `_sin`, `_cos`, `_pow`), plus eight specials (two signaling and two quiet NaNs, ±0, ±∞), built on 2.0.1's
+bundle and on 2.0.2's:
+- the binary32 functions give the same bits, NaN payloads included: widening an f32 argument (`f32_to`) quiets a
+  signaling NaN before the binary64 primitive sees it, as it did in 2.0.1;
+- the binary64 `exp`, `log1p`, `sin`, `cos` and `pow` give the same NaN-blind hash. Only a signaling NaN argument
+  differs: 0x7FF0000000000001 now gives 0x7FF8000000000001, its payload and sign kept;
+- the output is the same on x86_64 ELF, aarch64 (qemu) and x86_64 PE (wine), for both bundles.
+
+No golden row and no workaround depended on the old NaN: the rows compare any NaN as equal, the f32 tier's NaN bits
+were already quiet, and probe P1 only classifies bit patterns. `scripts/oracle/cr_verify.py` checks the vendored
+primitives against MPFR on the three targets in the gates.
+
+**bhava 2.1.0's call shapes** (tag `2.1.0`, `de03300`; its Rust is bhava's `rust-old/src/compat.rs`, read as text).
+2.1.0 replaces 18 of 2.0.0's `.clamp(lo, hi)` calls with `clamp_or(x, lo, hi, nan_default)` (its `src/types.rs`), which
+gives the default for a NaN where `f32::clamp` passed it on; it re-clamps `dominance_from_rank`'s rank (default 0.5)
+and drops `stress_from_landscape`'s outer clamp, which an `r` in [0, 1] never needed. `tests/bhava_compat.cyr` and
+`gen.py`'s models now transcribe 2.1.0, with `_bh_clamp_or` / `bh_clamp_or` (15 call sites; one axis helper serves
+the genome's four). The defaults: 0 everywhere but `trust_from_cohesion`, `dominance_from_rank` and the genome axes
+(0.5) and `reactivity_from_habituation` (1).
+
+| `bhava.tsv` against 2.0.1's | Rows |
+|---|---|
+| a NaN output now the neutral value: `load_from_stress` 132, `mood_from_signal` 44, `reactivity_from_habituation` 21, `actr_seed_from_memory` 21, `energy_drain_from_drives` 12, `instinct_layer_score` 10, `mood_shift_from_instinct` 9, `mood_from_contagion` 4, `trait_seeds_from_genome` 4, and `trust_from_cohesion`, `flow::group_trust`, `mood_from_territorial`, `stress_from_landscape`, `alertness_from_activity` 1 each | 262 changed |
+| any other output | 0 changed |
+| `dominance_from_rank` over ranks written to the field unclamped (NaN, a negative NaN, ±∞, −3, −1, −2⁻¹⁴⁹, 1.5, the next binary32 above 1, 2, 5), after its other rows | 11 appended |
+
+`bhava.tsv` is 2,465 rows and the corpus 177,611, every other file unchanged (`gen.py --check`: one digest, then 0
+differences). `tests/bhava.tcyr` ports 2.1.0's two new tests, `dominance_from_rank_clamped_and_nan_safe` and
+`bridges_map_nan_to_neutral` (104 assertions, from 92). jantu's JSON reader and constructor clamp a rank already (as
+1.2.0's `Deserialize` goes through `new`), so the test's re-clamp is a no-op on jantu's side; the appended rows give
+it ranks the constructor never made.
+
+One difference of jantu's own stays, for bhava's ADR to record: with a NaN priority, Rust 1.2.0's `dominant_instinct`
+picks by input order, and jantu demotes the NaN (ADR 002 row 10). So 2.1.0's `instinct_layer_score` over
+[0.5, NaN] is 0 in Rust and 0.5 here; the rows hold jantu's value.
+
+**Gates:** `scripts/gates.sh` exits 0 in 914 s: 177,611 rows ok on x86_64 ELF, `--bounds`, PE and aarch64 with one
+summary line, `cr_verify.py` correctly rounded and identical on the three targets, and probes P0–P15 unchanged.
+

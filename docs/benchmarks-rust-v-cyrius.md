@@ -733,3 +733,35 @@ A pinned `cyrius bench` round at load 4–5 agrees: `instinct/update_priority` 1
 `math/expf, saturating to +0` row 7 ns, and SwarmField 119.6 µs (125.0 at M7) though untouched rows ran 5–10% slow.
 The build-and-drop's 2.7% is the price of the three guards that close audit S1, S3 and S4: the reserve's 2⁶² check,
 the text's, and the push's range test, about 4 ns an agent.
+
+## 2.0.2: kimiya 2.0.2's tables as `const` literals (2026-12-09)
+
+The change moves the six vendored tables from writable globals to read-only string literals: a table's address is
+now a literal's, and the four binary32 fast paths read `load64(T + off)` where they read `load64(&T + off)`. pramana
+2.0.2's `log1p` adds a NaN branch's few instructions. Measured against 2.0.1's code on a shared host (load average
+5–15). `cyrius bench` compiles and runs unpinned, and under that load its rounds disagreed by up to 30% on rows whose
+code is untouched, so the bench binaries were built once (`tests/jantu.bcyr` with the test stdlib) and run
+alternately pinned to one core, three rounds each in rotating order, with a third build as a control: 2.0.1's tree
+with only pramana 2.0.2's NaN branch added.
+
+| Row (ns, median of 3 pinned rounds) | 2.0.1 | 2.0.1 + the NaN branch | 2.0.2 |
+|---|---:|---:|---:|
+| `math/expf (-0.075)` | 26 | 26 | 26 |
+| `math/log1pf (25)` | 36 | 35 | 36 |
+| `math/powf (70, 0.75)` | 92 | 90 | 91 |
+| `math/sinf (0.75)` | 46 | 47 | 46 |
+| `math/cosf (100)` | 45 | 47 | 45 |
+| `stress/recover` | 93 | 92 | 95 |
+| `memory/forget` | 56 | 55 | 56 |
+| `circadian/activity_level` | 73 | 71 | 73 |
+| `lifecycle/basal_metabolic_rate` | 105 | 100 | 102 |
+| all 88 rows, the sum of medians | 1,300,990 | 1,290,557 | 1,310,189 |
+
+No change in the code the release touches. Two short rows whose code it does not touch moved in a second pinned
+series of four alternations: `landscape/group_dilution` 24 → 27–28 ns and `bridge/precipitation_to_shelter_urgency`
+8–9 → 10 ns. Neither reads a table or calls a vendored function, and the control build, whose only change is in a NaN
+branch they never run, moved `group_dilution` past 10% as well: it is code placement. The unpinned `cyrius bench`
+rounds showed `memory/forget` at 57 → 69 ns and `pack/food_share` at 16 → 21; pinned, both are 2.0.1's (55–56 and 16).
+Every result is 2.0.1's but a signaling NaN in the binary64 primitives (port-parity.md §43). On aarch64 a program on
+the bundle has 936 B more `.text` (1,206,624 B against 1,205,688); not timed, since qemu's timings say nothing about
+hardware.

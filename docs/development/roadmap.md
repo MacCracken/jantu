@@ -17,7 +17,8 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 | M6 | visualization: soorat, its nine types freelist-owned with their JSON and Debug, DCE checked (done 2026-12-03) | — |
 | M7 | the f32 tier: the same types as 1.2.0, correctly rounded at binary32 (done 2026-12-03: the four examples, the docs for Cyrius, class F (1), the benchmark record, the release) | **2.0.0** |
 | P(-1) | the hardening pass on 2.0.0: an audit of `src/`, the tooling and the docs, and its repairs ([`audit-2.0.1.md`](audit-2.0.1.md); done 2026-12-04) | **2.0.1** |
-| M8 | the f64 tier (`jnt64_*`), generated from the f32 source, after 2.0.1 | **2.1.0** |
+| — | a patch for bhava's Cyrius port: kimiya 2.0.2 and pramana 2.0.2 re-vendored (kimiya's tables as `const` literals: no static data), bhava 2.1.0's call shapes, bhava recorded as a Cyrius consumer (done 2026-12-09) | **2.0.2** |
+| M8 | the f64 tier (`jnt64_*`), generated from the f32 source, after 2.0.2. bhava needs it for its 3.1.0 (its M12) f64 `instinct` bridge, which calls the `jnt64_*` twins of the names its f32 bridge calls | **2.1.0** |
 
 ## Completed
 
@@ -54,9 +55,15 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
   (ADR 003), checked on three targets
 - Benchmarking the `no_std` path: not applicable, since Cyrius has no `std` / `no_std` split
 
-**In 2.2** (model changes, after the f64 tier; no new physics in 2.0 or 2.1):
-- [ ] **habituation**: sensitization accumulates linearly with no ceiling between `decay()` calls — a saturating form
-- [ ] **bridge**: `temperature_to_activity_scale` drops from ~0.17 to 0.0 at the −10 °C / 50 °C cut-offs — taper to zero
+**In 2.2** (model changes, after the f64 tier; no new physics in 2.0 or 2.1). bhava's Cyrius port is a consumer
+(`state.md`), and its reference is bhava 2.1.0 over jantu 1.2.0's models. A model change that alters a value bhava
+reads ships opt-in (a new function or parameter, the old behaviour kept) or is announced to bhava before its tag:
+- [ ] **habituation**: sensitization accumulates linearly with no ceiling between `decay()` calls — a saturating form.
+  It changes `response_multiplier`, which bhava's `reactivity_from_habituation` reads, so bhava's value would no longer
+  be 2.1.0's reference: opt-in, or announced to bhava
+- [ ] **bridge**: `temperature_to_activity_scale` drops from ~0.17 to 0.0 at the −10 °C / 50 °C cut-offs — taper to
+  zero. No bhava bridge calls jantu's `bridge` module (bhava 2.1.0's `compat.rs`); the rule above holds for whoever
+  does
 - [ ] A benchmark regression gate against the Cyrius record
 
 ## v2.0 Criteria (met by the port's 2.0.0)
@@ -69,6 +76,9 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 ## After the port
 
 - **2.0.1** (done 2026-12-04): the P(-1) audit's repairs ([`audit-2.0.1.md`](audit-2.0.1.md)) and bit-identical performance work.
+- **2.0.2** (done 2026-12-09): kimiya 2.0.2 and pramana 2.0.2 re-vendored (kimiya's tables as `const` string
+  literals, a signaling NaN quieted), bhava 2.1.0's call shapes, and bhava's Cyrius port recorded as a consumer.
+  Every non-NaN result is 2.0.1's.
 - **After 2.1.0**: replace the tooling's reads of `rust-old/` (gen.py through `rustsrc.py`, the ledgers,
   `bench_record.py`, `libm_model.py`, the probes) with a committed extract, then delete `rust-old/` (the maintainer).
   Move the zugot recipe to the Cyrius bundle; a deprecation notice for crates.io 1.2.x.

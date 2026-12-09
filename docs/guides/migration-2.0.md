@@ -16,7 +16,7 @@ Declare jantu in your `cyrius.cyml`; `cyrius deps` reads the stdlib modules the 
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.0.1"
+tag = "2.0.2"
 modules = ["dist/jantu.cyr"]
 ```
 
@@ -262,5 +262,8 @@ neither allocates, logs nor reads or writes JSON. Cyrius has no WASM target, so 
 
 ## Next: the f64 tier (2.1.0)
 
-2.1.0 adds every function, type and codec again in binary64 (`jnt64_*`, `Jnt64*`), generated from the f32 source,
-with `[lib.f64]` and `[lib.dual]` bundles. 2.0.0 code keeps working unchanged.
+2.1.0 adds every function, type and codec that depends on the precision again in binary64 (`jnt64_*`, `Jnt64*`),
+generated from the f32 source, with `[lib.f64]` and `[lib.dual]` bundles. The precision-free items in the
+`src/*_shared.cyr` files keep their one name in both tiers: the unit enums and their members, their JSON codecs and
+Debug (75 functions) and `jnt_season_from_day`, as do the error codes and integer constants. 2.0.0 code keeps working
+unchanged.
