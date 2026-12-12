@@ -11,6 +11,8 @@
 # (migration), with a round trip on what they take; bridge's conversions, which read no text, on the input's
 # bits. M6: SwarmField::from_agents on the input's bits as bounds, cell size and agents, the other structures built
 # from its bytes, and every soorat reader on the input as a document, with a round trip on what it takes.
+# M8 (2.1.0): every f64-tier reader (the twins in src/f64/, both tiers linked as [lib.dual] links them) on the input as
+# a document, what it takes written back and read again (fuzz_f64).
 
 include "src/constants.cyr"
 include "src/crmath_data.cyr"
@@ -75,6 +77,29 @@ include "src/migration.cyr"
 include "src/bridge.cyr"
 include "src/soorat_shared.cyr"
 include "src/soorat.cyr"
+include "src/f64/stress.cyr"
+include "src/f64/instinct.cyr"
+include "src/f64/survival.cyr"
+include "src/f64/habituation.cyr"
+include "src/f64/memory.cyr"
+include "src/f64/social.cyr"
+include "src/f64/contagion.cyr"
+include "src/f64/kin.cyr"
+include "src/f64/pack.cyr"
+include "src/f64/swarm.cyr"
+include "src/f64/territory.cyr"
+include "src/f64/signals.cyr"
+include "src/f64/foraging.cyr"
+include "src/f64/landscape.cyr"
+include "src/f64/gametheory.cyr"
+include "src/f64/coevolution.cyr"
+include "src/f64/mating.cyr"
+include "src/f64/genetics.cyr"
+include "src/f64/lifecycle.cyr"
+include "src/f64/circadian.cyr"
+include "src/f64/migration.cyr"
+include "src/f64/bridge.cyr"
+include "src/f64/soorat.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -330,6 +355,8 @@ fn fuzz_debug(data, len) {
 }
 
 var _fz_mod_read = 0;
+# The f64 tier's values its readers took (fuzz_f64).
+var _fz_f64_read = 0;
 
 # The module readers on one input (M2: StressState, StressorType): a document a reader takes writes back to one that
 # reads to the same value (bit for bit), and a refused one leaves the caller's state as it was.
@@ -1655,6 +1682,381 @@ fn fuzz_soorat_json(data, len) {
     return 0;
 }
 
+# The f64 tier's readers on one input (2.1.0, M8): every `jnt64_*_from_json` reads the input as a document, and a
+# value it takes is written back (its JSON and its `{:#?}`, f64 text being longer than f32's) and read again; an owned
+# soorat value is dropped after. The twins are generated from the f32 readers above, which carry the round-trip
+# properties; this checks the twins' memory under --poison and --bounds. Returns 0.
+fn fuzz_f64(data, len) {
+    var a0: Jnt64StressState;
+    var t0, e0 = jnt64_stress_state_from_json(data, len, &a0);
+    if (is_err_result(t0) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s0 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w0 = jnt64_stress_state_to_json(s0, &a0);
+        if (w0 <= 8192) {
+            var b0: Jnt64StressState;
+            var u0, f0 = jnt64_stress_state_from_json(_fz_json_out, w0, &b0);
+        }
+        var g0 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_stress_state_debug(g0, &a0, 1, 0);
+    }
+    var a1: Jnt64DriveLevel;
+    var t1, e1 = jnt64_drive_level_from_json(data, len, &a1);
+    if (is_err_result(t1) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s1 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w1 = jnt64_drive_level_to_json(s1, &a1);
+        if (w1 <= 8192) {
+            var b1: Jnt64DriveLevel;
+            var u1, f1 = jnt64_drive_level_from_json(_fz_json_out, w1, &b1);
+        }
+        var g1 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_drive_level_debug(g1, &a1, 1, 0);
+    }
+    var a2: Jnt64PriorityWeights;
+    var t2, e2 = jnt64_priority_weights_from_json(data, len, &a2);
+    if (is_err_result(t2) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s2 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w2 = jnt64_priority_weights_to_json(s2, &a2);
+        if (w2 <= 8192) {
+            var b2: Jnt64PriorityWeights;
+            var u2, f2 = jnt64_priority_weights_from_json(_fz_json_out, w2, &b2);
+        }
+        var g2 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_priority_weights_debug(g2, &a2, 1, 0);
+    }
+    var a3: Jnt64Instinct;
+    var t3, e3 = jnt64_instinct_from_json(data, len, &a3);
+    if (is_err_result(t3) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s3 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w3 = jnt64_instinct_to_json(s3, &a3);
+        if (w3 <= 8192) {
+            var b3: Jnt64Instinct;
+            var u3, f3 = jnt64_instinct_from_json(_fz_json_out, w3, &b3);
+        }
+        var g3 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_instinct_debug(g3, &a3, 1, 0);
+    }
+    var a4: Jnt64StimulusResponse;
+    var t4, e4 = jnt64_stimulus_response_from_json(data, len, &a4);
+    if (is_err_result(t4) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s4 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w4 = jnt64_stimulus_response_to_json(s4, &a4);
+        if (w4 <= 8192) {
+            var b4: Jnt64StimulusResponse;
+            var u4, f4 = jnt64_stimulus_response_from_json(_fz_json_out, w4, &b4);
+        }
+        var g4 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_stimulus_response_debug(g4, &a4, 1, 0);
+    }
+    var a5: Jnt64HabituationParams;
+    var t5, e5 = jnt64_habituation_params_from_json(data, len, &a5);
+    if (is_err_result(t5) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s5 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w5 = jnt64_habituation_params_to_json(s5, &a5);
+        if (w5 <= 8192) {
+            var b5: Jnt64HabituationParams;
+            var u5, f5 = jnt64_habituation_params_from_json(_fz_json_out, w5, &b5);
+        }
+        var g5 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_habituation_params_debug(g5, &a5, 1, 0);
+    }
+    var a6: Jnt64MemoryTrace;
+    var t6, e6 = jnt64_memory_trace_from_json(data, len, &a6);
+    if (is_err_result(t6) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s6 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w6 = jnt64_memory_trace_to_json(s6, &a6);
+        if (w6 <= 8192) {
+            var b6: Jnt64MemoryTrace;
+            var u6, f6 = jnt64_memory_trace_from_json(_fz_json_out, w6, &b6);
+        }
+        var g6 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_memory_trace_debug(g6, &a6, 1, 0);
+    }
+    var a7: Jnt64HierarchyPosition;
+    var t7, e7 = jnt64_hierarchy_position_from_json(data, len, &a7);
+    if (is_err_result(t7) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s7 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w7 = jnt64_hierarchy_position_to_json(s7, &a7);
+        if (w7 <= 8192) {
+            var b7: Jnt64HierarchyPosition;
+            var u7, f7 = jnt64_hierarchy_position_from_json(_fz_json_out, w7, &b7);
+        }
+        var g7 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_hierarchy_position_debug(g7, &a7, 1, 0);
+    }
+    var a8: Jnt64Susceptibility;
+    var t8, e8 = jnt64_susceptibility_from_json(data, len, &a8);
+    if (is_err_result(t8) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s8 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w8 = jnt64_susceptibility_to_json(s8, &a8);
+        if (w8 <= 8192) {
+            var b8: Jnt64Susceptibility;
+            var u8, f8 = jnt64_susceptibility_from_json(_fz_json_out, w8, &b8);
+        }
+        var g8 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_susceptibility_debug(g8, &a8, 1, 0);
+    }
+    var a9: Jnt64Pheromone;
+    var t9, e9 = jnt64_pheromone_from_json(data, len, &a9);
+    if (is_err_result(t9) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s9 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w9 = jnt64_pheromone_to_json(s9, &a9);
+        if (w9 <= 8192) {
+            var b9: Jnt64Pheromone;
+            var u9, f9 = jnt64_pheromone_from_json(_fz_json_out, w9, &b9);
+        }
+        var g9 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_pheromone_debug(g9, &a9, 1, 0);
+    }
+    var a10: Jnt64TerritoryMark;
+    var t10, e10 = jnt64_territory_mark_from_json(data, len, &a10);
+    if (is_err_result(t10) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s10 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w10 = jnt64_territory_mark_to_json(s10, &a10);
+        if (w10 <= 8192) {
+            var b10: Jnt64TerritoryMark;
+            var u10, f10 = jnt64_territory_mark_from_json(_fz_json_out, w10, &b10);
+        }
+        var g10 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_territory_mark_debug(g10, &a10, 1, 0);
+    }
+    var a11: Jnt64Signal;
+    var t11, e11 = jnt64_signal_from_json(data, len, &a11);
+    if (is_err_result(t11) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s11 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w11 = jnt64_signal_to_json(s11, &a11);
+        if (w11 <= 8192) {
+            var b11: Jnt64Signal;
+            var u11, f11 = jnt64_signal_from_json(_fz_json_out, w11, &b11);
+        }
+        var g11 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_signal_debug(g11, &a11, 1, 0);
+    }
+    var a12: Jnt64PreyItem;
+    var t12, e12 = jnt64_prey_item_from_json(data, len, &a12);
+    if (is_err_result(t12) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s12 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w12 = jnt64_prey_item_to_json(s12, &a12);
+        if (w12 <= 8192) {
+            var b12: Jnt64PreyItem;
+            var u12, f12 = jnt64_prey_item_from_json(_fz_json_out, w12, &b12);
+        }
+        var g12 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_prey_item_debug(g12, &a12, 1, 0);
+    }
+    var a13: Jnt64TraitMatchup;
+    var t13, e13 = jnt64_trait_matchup_from_json(data, len, &a13);
+    if (is_err_result(t13) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s13 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w13 = jnt64_trait_matchup_to_json(s13, &a13);
+        if (w13 <= 8192) {
+            var b13: Jnt64TraitMatchup;
+            var u13, f13 = jnt64_trait_matchup_from_json(_fz_json_out, w13, &b13);
+        }
+        var g13 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_trait_matchup_debug(g13, &a13, 1, 0);
+    }
+    var a14: Jnt64FitnessTraits;
+    var t14, e14 = jnt64_fitness_traits_from_json(data, len, &a14);
+    if (is_err_result(t14) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s14 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w14 = jnt64_fitness_traits_to_json(s14, &a14);
+        if (w14 <= 8192) {
+            var b14: Jnt64FitnessTraits;
+            var u14, f14 = jnt64_fitness_traits_from_json(_fz_json_out, w14, &b14);
+        }
+        var g14 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_fitness_traits_debug(g14, &a14, 1, 0);
+    }
+    var a15: Jnt64HeritableTrait;
+    var t15, e15 = jnt64_heritable_trait_from_json(data, len, &a15);
+    if (is_err_result(t15) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s15 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w15 = jnt64_heritable_trait_to_json(s15, &a15);
+        if (w15 <= 8192) {
+            var b15: Jnt64HeritableTrait;
+            var u15, f15 = jnt64_heritable_trait_from_json(_fz_json_out, w15, &b15);
+        }
+        var g15 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_heritable_trait_debug(g15, &a15, 1, 0);
+    }
+    var a16: Jnt64BehavioralGenome;
+    var t16, e16 = jnt64_behavioral_genome_from_json(data, len, &a16);
+    if (is_err_result(t16) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s16 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w16 = jnt64_behavioral_genome_to_json(s16, &a16);
+        if (w16 <= 8192) {
+            var b16: Jnt64BehavioralGenome;
+            var u16, f16 = jnt64_behavioral_genome_from_json(_fz_json_out, w16, &b16);
+        }
+        var g16 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_behavioral_genome_debug(g16, &a16, 1, 0);
+    }
+    var a17: Jnt64CircadianClock;
+    var t17, e17 = jnt64_circadian_clock_from_json(data, len, &a17);
+    if (is_err_result(t17) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s17 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w17 = jnt64_circadian_clock_to_json(s17, &a17);
+        if (w17 <= 8192) {
+            var b17: Jnt64CircadianClock;
+            var u17, f17 = jnt64_circadian_clock_from_json(_fz_json_out, w17, &b17);
+        }
+        var g17 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_circadian_clock_debug(g17, &a17, 1, 0);
+    }
+    var a18: Jnt64TerritoryRegion;
+    var t18, e18 = jnt64_territory_region_from_json(data, len, &a18);
+    if (is_err_result(t18) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s18 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w18 = jnt64_territory_region_to_json(s18, &a18);
+        if (w18 <= 8192) {
+            var b18: Jnt64TerritoryRegion;
+            var u18, f18 = jnt64_territory_region_from_json(_fz_json_out, w18, &b18);
+        }
+        var g18 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_territory_region_debug(g18, &a18, 1, 0);
+    }
+    var a19: Jnt64AgentViz;
+    var t19, e19 = jnt64_agent_viz_from_json(data, len, &a19);
+    if (is_err_result(t19) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s19 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w19 = jnt64_agent_viz_to_json(s19, &a19);
+        if (w19 <= 8192) {
+            var b19: Jnt64AgentViz;
+            var u19, f19 = jnt64_agent_viz_from_json(_fz_json_out, w19, &b19);
+            if (is_err_result(u19) == 0) { jnt64_agent_viz_drop(&b19); }
+        }
+        var g19 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_agent_viz_debug(g19, &a19, 1, 0);
+        jnt64_agent_viz_drop(&a19);
+    }
+    var a20: Jnt64AgentField;
+    var t20, e20 = jnt64_agent_field_from_json(data, len, &a20);
+    if (is_err_result(t20) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s20 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w20 = jnt64_agent_field_to_json(s20, &a20);
+        if (w20 <= 8192) {
+            var b20: Jnt64AgentField;
+            var u20, f20 = jnt64_agent_field_from_json(_fz_json_out, w20, &b20);
+            if (is_err_result(u20) == 0) { jnt64_agent_field_drop(&b20); }
+        }
+        var g20 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_agent_field_debug(g20, &a20, 1, 0);
+        jnt64_agent_field_drop(&a20);
+    }
+    var a21: Jnt64TerritoryMap;
+    var t21, e21 = jnt64_territory_map_from_json(data, len, &a21);
+    if (is_err_result(t21) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s21 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w21 = jnt64_territory_map_to_json(s21, &a21);
+        if (w21 <= 8192) {
+            var b21: Jnt64TerritoryMap;
+            var u21, f21 = jnt64_territory_map_from_json(_fz_json_out, w21, &b21);
+            if (is_err_result(u21) == 0) { jnt64_territory_map_drop(&b21); }
+        }
+        var g21 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_territory_map_debug(g21, &a21, 1, 0);
+        jnt64_territory_map_drop(&a21);
+    }
+    var a22: Jnt64MigrationPath;
+    var t22, e22 = jnt64_migration_path_from_json(data, len, &a22);
+    if (is_err_result(t22) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s22 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w22 = jnt64_migration_path_to_json(s22, &a22);
+        if (w22 <= 8192) {
+            var b22: Jnt64MigrationPath;
+            var u22, f22 = jnt64_migration_path_from_json(_fz_json_out, w22, &b22);
+            if (is_err_result(u22) == 0) { jnt64_migration_path_drop(&b22); }
+        }
+        var g22 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_migration_path_debug(g22, &a22, 1, 0);
+        jnt64_migration_path_drop(&a22);
+    }
+    var a23: Jnt64SocialNode;
+    var t23, e23 = jnt64_social_node_from_json(data, len, &a23);
+    if (is_err_result(t23) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s23 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w23 = jnt64_social_node_to_json(s23, &a23);
+        if (w23 <= 8192) {
+            var b23: Jnt64SocialNode;
+            var u23, f23 = jnt64_social_node_from_json(_fz_json_out, w23, &b23);
+            if (is_err_result(u23) == 0) { jnt64_social_node_drop(&b23); }
+        }
+        var g23 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_social_node_debug(g23, &a23, 1, 0);
+        jnt64_social_node_drop(&a23);
+    }
+    var a24: Jnt64SocialEdge;
+    var t24, e24 = jnt64_social_edge_from_json(data, len, &a24);
+    if (is_err_result(t24) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s24 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w24 = jnt64_social_edge_to_json(s24, &a24);
+        if (w24 <= 8192) {
+            var b24: Jnt64SocialEdge;
+            var u24, f24 = jnt64_social_edge_from_json(_fz_json_out, w24, &b24);
+            if (is_err_result(u24) == 0) { jnt64_social_edge_drop(&b24); }
+        }
+        var g24 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_social_edge_debug(g24, &a24, 1, 0);
+        jnt64_social_edge_drop(&a24);
+    }
+    var a25: Jnt64SocialGraph;
+    var t25, e25 = jnt64_social_graph_from_json(data, len, &a25);
+    if (is_err_result(t25) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s25 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w25 = jnt64_social_graph_to_json(s25, &a25);
+        if (w25 <= 8192) {
+            var b25: Jnt64SocialGraph;
+            var u25, f25 = jnt64_social_graph_from_json(_fz_json_out, w25, &b25);
+            if (is_err_result(u25) == 0) { jnt64_social_graph_drop(&b25); }
+        }
+        var g25 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_social_graph_debug(g25, &a25, 1, 0);
+        jnt64_social_graph_drop(&a25);
+    }
+    var a26: Jnt64SwarmField;
+    var t26, e26 = jnt64_swarm_field_from_json(data, len, &a26);
+    if (is_err_result(t26) == 0) {
+        _fz_f64_read = _fz_f64_read + 1;
+        var s26 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        var w26 = jnt64_swarm_field_to_json(s26, &a26);
+        if (w26 <= 8192) {
+            var b26: Jnt64SwarmField;
+            var u26, f26 = jnt64_swarm_field_from_json(_fz_json_out, w26, &b26);
+            if (is_err_result(u26) == 0) { jnt64_swarm_field_drop(&b26); }
+        }
+        var g26 = jnt_sb_on(&_fz_json_hdr, _fz_json_out, 8192);
+        jnt64_swarm_field_debug(g26, &a26, 1, 0);
+        jnt64_swarm_field_drop(&a26);
+    }
+    return 0;
+}
+
 # Runs the readers and writers over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
@@ -1765,6 +2167,7 @@ fn main() {
         fuzz_error_json(buf, n);
         fuzz_debug(buf, n);
         fuzz_modules(buf, n);
+        fuzz_f64(buf, n);
         i = i + 1;
     }
     if (_fz_bad != 0) {
@@ -1782,6 +2185,8 @@ fn main() {
     fmt_int(_fz_json_read);
     print(", module values read: ", 22);
     fmt_int(_fz_mod_read);
+    print(", f64-tier values read: ", 24);
+    fmt_int(_fz_f64_read);
     println(")");
     return 0;
 }

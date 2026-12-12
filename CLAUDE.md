@@ -39,7 +39,7 @@ cyrius deps                                   # resolve dependencies (vendors li
 cyrius build src/main.cyr build/jantu         # compile
 cyrius test                                   # run tests/*.tcyr
 cyrius bench                                  # run benchmarks
-cyrius distlib --all                          # dist/jantu.cyr ([lib]) once modules land
+cyrius distlib --all                          # dist/jantu.cyr ([lib]), dist/jantu-f64.cyr, dist/jantu-dual.cyr
 ```
 
 The reference tooling (from M0 part 2; Python only, MPFR through ctypes; `scripts/oracle/README.md`):
@@ -60,7 +60,7 @@ python3 -I -B scripts/bench_record.py . --check    # every Rust bench has its tw
 
 Generated files are never edited by hand: `src/constants.cyr`, `src/ucd.cyr`, `src/<module>_data.cyr`, the
 examples' `docs/examples/*.expected` and the golden corpus (`gen.py`); `src/crmath.cyr`, `src/crmath_data.cyr` (`vendor_crmath.py`); `src/fmtf.cyr` (`vendor_fmtf.py`);
-everything under `src/f64/` and the transformed tests and benches (`gen_f64.py`). `scripts/oracle/f32_midpoints.tsv`
+everything under `src/f64/` and `tests/f64/`, and `cyrius.cyml`'s `[lib.f64]` and `[lib.dual]` lists (`gen_f64.py`). `scripts/oracle/f32_midpoints.tsv`
 is written by `scripts/probes/p3_midpoints.py --scan` (minutes, by hand) and checked by its `--check`.
 
 ## Development Process
@@ -171,7 +171,9 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
 ### The two tiers
 
 - **Only the f32 tier is written by hand.** `src/f64/` and the transformed tests and benches come from
-  `scripts/gen_f64.py`; fix the f32 source or the transform, never the output.
+  `scripts/gen_f64.py`; fix the f32 source or the transform, never the output. The parity harness's module
+  dispatchers (`tests/parity_tier.cyr`) follow the f32 conventions too, and the f64 tier's harness is generated from
+  them; the shared dispatchers (`tests/parity_shared.cyr`) serve both harnesses untransformed.
 - **f32 conventions** (they keep the transform mechanical; port plan §0.3):
   - every float literal is `f32_from(<decimal>)`, a typed `f32` local or global, or a generated bit pattern (D9);
   - every f32 result is returned as its bits in an `i64` (Cyrius refuses `: f32` return types), marked `# f32` after
@@ -212,8 +214,9 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
 - **Borrow pointers over copies.** State is passed as `p: *T` and called with `&x`, because a by-value struct over
   8 B is a copy.
 - **Column tables and sorted arrays over `hashmap`.** Never iterate a `hashmap`: its seed is random per process.
-- **Bundles for optional stacks.** `[lib]` is the f32 tier; `[lib.f64]` and `[lib.dual]` arrive with the f64 tier.
-  `soorat` is in each, and DCE drops it from consumers that never call it.
+- **Bundles for optional stacks.** `[lib]` is the f32 tier; `[lib.f64]` (the f64 tier alone, standalone) and
+  `[lib.dual]` (both tiers) are generated from it by `gen_f64.py`. A program takes one bundle, never two: each holds
+  the shared files. `soorat` is in each, and DCE drops it from consumers that never call it.
 
 ### Logging, errors and memory
 

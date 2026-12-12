@@ -175,6 +175,29 @@ Every row that differs, the reference's value and the modelled 1.2.0 value:
 | migration | `migration::migratory_urge(345, 0.5, 0.5, MigrationStrategy::Partial)` | 0.43500906 | 0.4350091 | 1 |
 | migration | `migration::migration_energy_cost(18.3409, 0, 0.6793087)` | 0.55971444 | 0.5597145 | 1 |
 
+## As built (M8, 2.1.0, 2026-12-11)
+
+The f64 tier ships as the decision has it, generated whole by `scripts/gen_f64.py` from the f32 source:
+- **Bundles.** `[lib.f64]` is `[lib]` with each f32-tier module replaced by its twin (`dist/jantu-f64.cyr`, which
+  stands alone), and `[lib.dual]` is `[lib]` then the twins (`dist/jantu-dual.cyr`). `gen_f64.py` writes both lists
+  into `cyrius.cyml` from `[lib]`; `--build` compiles both warning-free and `scripts/dce_check.py` runs a consumer of
+  each. A program takes one bundle, never two: each holds the shared files.
+- **Golden rows.** `gen.py`'s module builders take the tier; at binary64 they write `tests/golden/f64/<module>.tsv`
+  (92,768 rows, 23 modules: every module but bhava's, whose rows model bhava 2.1.0's binary32 bridge). The f32 rows
+  are byte for byte 2.0.2's.
+- **Harness.** The module dispatchers moved to `tests/parity_tier.cyr`, written under the f32 conventions (a result
+  through `_par_got_g`, float slices as typed arrays and pointers), which `gen_f64.py` transforms into
+  `tests/f64/parity_tier.cyr` (`_par_got_g` → `_par_got_f`, its one test-side twin) and drives from the generated
+  `tests/f64/parity.tcyr`. Every f64 row is at 0 ulp.
+- **What the transform could not carry**: the binary32 primitives' exact paths (`_jnt_cr_*f_exact`) have no f64 twin.
+  Their benches moved to `tests/crf32.bcyr`, which is never transformed, and `gen_f64.py` refuses the call elsewhere.
+
+**Class F (2), on the port.** P6's stall thresholds (the appendix) are the model's. `tests/precision.tcyr` runs the
+port one step just past six of them, both tiers in one program: memory `forget` at count 30,000, chronic decay at
+safety 0.0003, `apply_stressor(4e-7)`, `DriveLevel::increase(2e-8)` at 0.75, `Pheromone::evaporate(2e-8)` and
+`expose(1e-5)` at sensitization 100, all at dt = 1/60 where it applies. At each the f32 tier leaves the state unchanged,
+as 1.2.0 does, and the f64 tier moves it. `docs/guides/precision.md` names the stalls when it says which tier to choose.
+
 ## Alternatives considered
 
 - **f64 only** (mastishk's D1). Rejected for now: it changes every type, doubles the soorat grid's memory and breaks

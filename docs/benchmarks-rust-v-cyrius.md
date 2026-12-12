@@ -765,3 +765,77 @@ rounds showed `memory/forget` at 57 → 69 ns and `pack/food_share` at 16 → 21
 Every result is 2.0.1's but a signaling NaN in the binary64 primitives (port-parity.md §43). On aarch64 a program on
 the bundle has 936 B more `.text` (1,206,624 B against 1,205,688); not timed, since qemu's timings say nothing about
 hardware.
+
+## 2.1.0: the f64 tier (M8, 2026-12-11)
+
+The 56 twins in both tiers: `tests/jantu.bcyr` and its generated twin `tests/f64/jantu.bcyr` (each name ending in
+" (f64)"), the same bodies at binary64. Three rounds, pinned to core 5, at a load average of 1.8–2.0; each cell is the
+median of the rounds' averages (`scripts/bench_record.py`). The f32 tier's code is 2.0.2's, so its column moves only
+within the host's noise. The f64 tier costs about the same where a body is scalar arithmetic and clamps; the two
+slice bodies (`social/group_cohesion_100`, `swarm/path_selection_probability`) take 1.6–1.7 times as long; and a body
+that calls a transcendental costs more: the binary32 primitives have fast paths of their own (P12–P15), while the f64 tier calls the
+vendored binary64 primitives (kimiya, pramana) directly, so `lifecycle` (`pow`), `circadian` (`cos`), `migration`,
+`mating` and `landscape` (`ln_1p`) run 1.3–2.4 times the f32 tier's time. soorat's grid holds twice the bytes.
+
+| Bench | Rust 1.2.0 | Cyrius, f32 tier | Cyrius / Rust | Cyrius, f64 tier |
+|---|---:|---:|---:|---:|
+| `instinct/drive_level_new` | 0 ns | 12 ns | — | 12 ns |
+| `instinct/update_priority` | 1 ns | 9 ns | 9.0× | 9 ns |
+| `instinct/dominant_instinct_9` | 4 ns | 43 ns | 10.8× | 44 ns |
+| `select_threat_response` | 2 ns | 23 ns | 11.5× | 21 ns |
+| `lifecycle/basal_metabolic_rate` | 5 ns | 96 ns | 19.2× | 151 ns |
+| `lifecycle/estimated_lifespan` | 5 ns | 95 ns | 19.0× | 152 ns |
+| `lifecycle/heart_rate_bpm` | 5 ns | 95 ns | 19.0× | 152 ns |
+| `pack/hunt_success_probability` | 5 ns | 67 ns | 13.4× | 72 ns |
+| `pack/food_share` | 1 ns | 20 ns | 20.0× | 15 ns |
+| `pack/food_share_10000` | 1 ns | 20 ns | 20.0× | 15 ns |
+| `social/hierarchy_contest` | 1 ns | 6 ns | 6.0× | 6 ns |
+| `social/group_cohesion_100` | 40 ns | 269 ns | 6.7× | 469 ns |
+| `swarm/path_selection_probability` | 3 ns | 17 ns | 5.7× | 27 ns |
+| `swarm/quorum_reached` | 1 ns | 20 ns | 20.0× | 18 ns |
+| `territorial_response` | 1 ns | 14 ns | 14.0× | 14 ns |
+| `habituation/expose` | 5 ns | 25 ns | 5.0× | 25 ns |
+| `habituation/decay` | 5 ns | 63 ns | 12.6× | 101 ns |
+| `habituation/response_multiplier` | 0 ns | 5 ns | — | 5 ns |
+| `circadian/activity_level` | 2 ns | 68 ns | 34.0× | 100 ns |
+| `circadian/drive_modifier` | 5 ns | 71 ns | 14.2× | 107 ns |
+| `circadian/zeitgeber_correction` | 2 ns | 17 ns | 8.5× | 17 ns |
+| `contagion/emotional_influence` | 2 ns | 25 ns | 12.5× | 25 ns |
+| `contagion/aggregate_pressure_20` | 26 ns | 110 ns | 4.2× | 107 ns |
+| `migration/migratory_urge_obligate` | 6 ns | 71 ns | 11.8× | 114 ns |
+| `migration/migration_energy_cost` | 6 ns | 107 ns | 17.8× | 154 ns |
+| `mating/attractiveness` | 1 ns | 15 ns | 15.0× | 14 ns |
+| `mating/mate_acceptance` | 9 ns | 84 ns | 9.3× | 138 ns |
+| `mating/display_cost` | 1 ns | 20 ns | 20.0× | 19 ns |
+| `mating/selection_pressure` | 4 ns | 41 ns | 10.2× | 97 ns |
+| `coevolution/trait_pressure` | 1 ns | 23 ns | 23.0× | 24 ns |
+| `coevolution/functional_response_type2` | 1 ns | 14 ns | 14.0× | 15 ns |
+| `stress/apply_stressor` | 3 ns | 27 ns | 9.0× | 26 ns |
+| `stress/recover` | 20 ns | 89 ns | 4.5× | 127 ns |
+| `stress/stress_drive_modifier` | 2 ns | 10 ns | 5.0× | 11 ns |
+| `memory/reinforce` | 5 ns | 20 ns | 4.0× | 20 ns |
+| `memory/forget` | 3 ns | 67 ns | 22.3× | 76 ns |
+| `memory/social_recognition` | 5 ns | 90 ns | 18.0× | 114 ns |
+| `signals/signal_range` | 1 ns | 9 ns | 9.0× | 8 ns |
+| `signals/detection_probability` | 6 ns | 71 ns | 11.8× | 91 ns |
+| `genetics/crossover` | 4 ns | 146 ns | 36.5× | 159 ns |
+| `genetics/genome_fitness` | 5 ns | 115 ns | 23.0× | 149 ns |
+| `foraging/should_pursue` | 0 ns | 7 ns | — | 7 ns |
+| `foraging/giving_up_density` | 1 ns | 15 ns | 15.0× | 15 ns |
+| `foraging/vigilance_fraction` | 2 ns | 38 ns | 19.0× | 32 ns |
+| `gametheory/hawk_dove_ess` | 1 ns | 11 ns | 11.0× | 11 ns |
+| `gametheory/war_of_attrition_duration` | 1 ns | 18 ns | 18.0× | 18 ns |
+| `gametheory/producer_payoff` | 2 ns | 32 ns | 16.0× | 32 ns |
+| `kin/hamiltons_rule` | 0 ns | 6 ns | — | 6 ns |
+| `kin/should_alarm_call` | 1 ns | 25 ns | 25.0× | 25 ns |
+| `landscape/perceived_risk` | 6 ns | 65 ns | 10.8× | 123 ns |
+| `landscape/fear_foraging_efficiency` | 1 ns | 21 ns | 21.0× | 21 ns |
+| `landscape/group_dilution` | 4 ns | 28 ns | 7.0× | 24 ns |
+| `bridge/temperature_to_activity_scale` | 3 ns | 45 ns | 15.0× | 58 ns |
+| `bridge/precipitation_to_shelter_urgency` | 0 ns | 8 ns | — | 9 ns |
+| `bridge/locomotion_to_footstep_params` | 1 ns | 13 ns | 13.0× | 13 ns |
+| `soorat/swarm_field_1000_agents_64x64` | 7066 ns | 108.83 µs | 15.4× | 166.50 µs |
+
+The binary32 primitives' own benches (`math/expf` … `math/cosf`, with their exact paths alone) moved to
+`tests/crf32.bcyr` at 2.1.0, unchanged: the exact paths have no f64 counterpart.
+

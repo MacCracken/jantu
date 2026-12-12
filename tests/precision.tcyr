@@ -1,0 +1,219 @@
+# jantu — the two tiers side by side at probe P6's stall points (ADR 005; M8, 2.1.0)
+# Stdlib auto-included via cyrius.cyml
+#
+# Class F (2), on the port: P6 modelled every stateful update of 1.2.0 in binary32 and binary64 and bisected where one
+# step leaves the state unchanged (ADR 005's appendix). Here the port runs one step just past each binary32 threshold
+# in both tiers, linked together as dist/jantu-dual.cyr links them: the f32 tier keeps 1.2.0's stall (the state is
+# unchanged, as 1.2.0's f32 arithmetic leaves it), and its f64 twin moves. The thresholds' values and the rate errors
+# are the appendix's; docs/guides/precision.md says which tier to choose. Written by hand for both tiers: it is no
+# module's suite, so scripts/gen_f64.py does not transform it.
+
+include "src/constants.cyr"
+include "src/crmath_data.cyr"
+include "src/crmath.cyr"
+include "src/crf32.cyr"
+include "src/mathx.cyr"
+include "src/ucd.cyr"
+include "src/error.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/debug.cyr"
+include "src/logging.cyr"
+include "src/stress_data.cyr"
+include "src/stress_shared.cyr"
+include "src/stress.cyr"
+include "src/instinct_data.cyr"
+include "src/instinct_shared.cyr"
+include "src/instinct.cyr"
+include "src/survival_shared.cyr"
+include "src/survival.cyr"
+include "src/habituation_data.cyr"
+include "src/habituation_shared.cyr"
+include "src/habituation.cyr"
+include "src/memory_data.cyr"
+include "src/memory_shared.cyr"
+include "src/memory.cyr"
+include "src/social_shared.cyr"
+include "src/social.cyr"
+include "src/contagion_shared.cyr"
+include "src/contagion.cyr"
+include "src/kin_shared.cyr"
+include "src/kin.cyr"
+include "src/pack_shared.cyr"
+include "src/pack.cyr"
+include "src/swarm_shared.cyr"
+include "src/swarm.cyr"
+include "src/territory_shared.cyr"
+include "src/territory.cyr"
+include "src/signals_data.cyr"
+include "src/signals_shared.cyr"
+include "src/signals.cyr"
+include "src/foraging_shared.cyr"
+include "src/foraging.cyr"
+include "src/landscape_shared.cyr"
+include "src/landscape.cyr"
+include "src/gametheory_shared.cyr"
+include "src/gametheory.cyr"
+include "src/coevolution_shared.cyr"
+include "src/coevolution.cyr"
+include "src/mating_shared.cyr"
+include "src/mating.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics_shared.cyr"
+include "src/genetics.cyr"
+include "src/lifecycle_shared.cyr"
+include "src/lifecycle.cyr"
+include "src/circadian_data.cyr"
+include "src/circadian_shared.cyr"
+include "src/circadian.cyr"
+include "src/migration_shared.cyr"
+include "src/migration.cyr"
+include "src/bridge.cyr"
+include "src/soorat_shared.cyr"
+include "src/soorat.cyr"
+include "src/f64/stress.cyr"
+include "src/f64/instinct.cyr"
+include "src/f64/survival.cyr"
+include "src/f64/habituation.cyr"
+include "src/f64/memory.cyr"
+include "src/f64/social.cyr"
+include "src/f64/contagion.cyr"
+include "src/f64/kin.cyr"
+include "src/f64/pack.cyr"
+include "src/f64/swarm.cyr"
+include "src/f64/territory.cyr"
+include "src/f64/signals.cyr"
+include "src/f64/foraging.cyr"
+include "src/f64/landscape.cyr"
+include "src/f64/gametheory.cyr"
+include "src/f64/coevolution.cyr"
+include "src/f64/mating.cyr"
+include "src/f64/genetics.cyr"
+include "src/f64/lifecycle.cyr"
+include "src/f64/circadian.cyr"
+include "src/f64/migration.cyr"
+include "src/f64/bridge.cyr"
+include "src/f64/soorat.cyr"
+
+# memory `forget`: at reinforcement count 30,000 (the binary32 stall starts at 27,958 for dt = 1/60), strength 0.75.
+fn stall_memory_forget() {
+    var dt: f32 = f32_from(1.0) / f32_from(60.0);
+    var m: JntMemoryTrace;
+    jnt_memory_trace_new(&m, JNT_MEMORY_TYPE_FOOD_SOURCE, f32_from(0.75), f32_from(0.5));
+    m.reinforcement_count = 30000;
+    var s0: f32 = m.strength;
+    jnt_memory_trace_forget(&m, dt);
+    var s1: f32 = m.strength;
+    assert(s1 == s0, "f32 tier: forget at count 30,000 and dt 1/60 leaves the strength unchanged (1.2.0's stall)");
+    var dt64: f64 = 1.0 / 60.0;
+    var w: Jnt64MemoryTrace;
+    jnt64_memory_trace_new(&w, JNT_MEMORY_TYPE_FOOD_SOURCE, 0.75, 0.5);
+    w.reinforcement_count = 30000;
+    var t0: f64 = w.strength;
+    jnt64_memory_trace_forget(&w, dt64);
+    var t1: f64 = w.strength;
+    assert(t1 < t0, "f64 tier: forget at count 30,000 and dt 1/60 decays the strength");
+}
+
+# stress `recover`: chronic 0.5 at safety 0.0003 and full resilience (k = 1.5e-6, below the binary32 stall's 3.58e-4
+# in safety·resilience at dt = 1/60).
+fn stall_chronic_recover() {
+    var dt: f32 = f32_from(1.0) / f32_from(60.0);
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    s.chronic = f32_from(0.5);
+    jnt_stress_state_recover(&s, dt, f32_from(0.0003));
+    var c1: f32 = s.chronic;
+    assert(c1 == f32_from(0.5), "f32 tier: chronic stress at safety 0.0003 does not decay (1.2.0's stall)");
+    var dt64: f64 = 1.0 / 60.0;
+    var w: Jnt64StressState;
+    jnt64_stress_state_new(&w);
+    w.chronic = 0.5;
+    jnt64_stress_state_recover(&w, dt64, 0.0003);
+    var d1: f64 = w.chronic;
+    assert(d1 < 0.5, "f64 tier: chronic stress at safety 0.0003 decays");
+}
+
+# stress `apply_stressor`: intensity 4e-7 adds no chronic stress at 0.5 in binary32 (the stall is at 5.96e-7).
+fn stall_apply_stressor() {
+    var s: JntStressState;
+    jnt_stress_state_new(&s);
+    s.chronic = f32_from(0.5);
+    jnt_stress_state_apply_stressor(&s, f32_from(0.0000004));
+    var c1: f32 = s.chronic;
+    assert(c1 == f32_from(0.5), "f32 tier: apply_stressor(4e-7) adds no chronic stress (1.2.0's stall)");
+    var w: Jnt64StressState;
+    jnt64_stress_state_new(&w);
+    w.chronic = 0.5;
+    jnt64_stress_state_apply_stressor(&w, 0.0000004);
+    var d1: f64 = w.chronic;
+    assert(d1 > 0.5, "f64 tier: apply_stressor(4e-7) adds chronic stress");
+}
+
+# DriveLevel::increase by 2e-8 at 0.75, and Pheromone::evaporate(2e-8) at 0.75: amounts below the binary32 stalls
+# (2.98e-8 for both: 0.75 + a and 1 − r round back).
+fn stall_small_amounts() {
+    var d: JntDriveLevel;
+    jnt_drive_level_new(&d, f32_from(0.75));
+    jnt_drive_level_increase(&d, f32_from(0.00000002));
+    var v1: f32 = d.value;
+    assert(v1 == f32_from(0.75), "f32 tier: DriveLevel::increase(2e-8) at 0.75 does nothing (1.2.0's stall)");
+    var e: Jnt64DriveLevel;
+    jnt64_drive_level_new(&e, 0.75);
+    jnt64_drive_level_increase(&e, 0.00000002);
+    var u1: f64 = e.value;
+    assert(u1 > 0.75, "f64 tier: DriveLevel::increase(2e-8) at 0.75 adds it");
+    var p: JntPheromone;
+    p.pheromone_type = JNT_PHEROMONE_TYPE_FOOD;
+    p.position_x = f32_from(0.0);
+    p.position_y = f32_from(0.0);
+    p.position_z = f32_from(0.0);
+    p.strength = f32_from(0.75);
+    jnt_pheromone_evaporate(&p, f32_from(0.00000002));
+    var ps: f32 = p.strength;
+    assert(ps == f32_from(0.75), "f32 tier: Pheromone::evaporate(2e-8) does nothing (1 - r rounds to 1)");
+    var q: Jnt64Pheromone;
+    q.pheromone_type = JNT_PHEROMONE_TYPE_FOOD;
+    q.position_x = 0.0;
+    q.position_y = 0.0;
+    q.position_z = 0.0;
+    q.strength = 0.75;
+    jnt64_pheromone_evaporate(&q, 0.00000002);
+    var qs: f64 = q.strength;
+    assert(qs < 0.75, "f64 tier: Pheromone::evaporate(2e-8) evaporates");
+}
+
+# habituation `expose`: at sensitization 100, intensity 1e-5 adds nothing in binary32 (the stall is at 1.27e-5).
+fn stall_sensitization() {
+    var hp: JntHabituationParams;
+    jnt_habituation_params_default(&hp);
+    var r: JntStimulusResponse;
+    jnt_stimulus_response_new(&r);
+    r.sensitization = f32_from(100.0);
+    jnt_stimulus_response_expose(&r, f32_from(0.00001), &hp);
+    var s1: f32 = r.sensitization;
+    assert(s1 == f32_from(100.0), "f32 tier: expose(1e-5) at sensitization 100 adds nothing (1.2.0's stall)");
+    var hq: Jnt64HabituationParams;
+    jnt64_habituation_params_default(&hq);
+    var t: Jnt64StimulusResponse;
+    jnt64_stimulus_response_new(&t);
+    t.sensitization = 100.0;
+    jnt64_stimulus_response_expose(&t, 0.00001, &hq);
+    var t1: f64 = t.sensitization;
+    assert(t1 > 100.0, "f64 tier: expose(1e-5) at sensitization 100 sensitizes");
+}
+
+# Runs the stall points in both tiers and reports.
+fn main(): i64 {
+    alloc_init();
+    stall_memory_forget();
+    stall_chronic_recover();
+    stall_apply_stressor();
+    stall_small_amounts();
+    stall_sensitization();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

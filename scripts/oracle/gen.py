@@ -82,6 +82,11 @@ class Tier:
         self.tok = g.g if width == 32 else g.f
         self.rnd = f32 if width == 32 else (lambda x: x)
         self.prefix = "JNT_" if width == 32 else "JNT64_"
+        # The golden corpus's directory for the tier's module rows (M8): the f32 tier's at tests/golden/, the f64
+        # tier's under tests/golden/f64/, listed in modules.txt as `f64/<module>`.
+        self.dir = "" if width == 32 else "f64/"
+        self.bits = bits32 if width == 32 else bits
+        self.from_bits = from_bits32 if width == 32 else from_bits
         self.const_fn = "const" if width == 32 else "const64"
         self.exp = mpfr_ref.expf if width == 32 else mpfr_ref.exp
         self.log1p = mpfr_ref.log1pf if width == 32 else mpfr_ref.log1p
@@ -113,6 +118,10 @@ class Tier:
 
     def next_down(self, x):
         return -self.next_up(-x)
+
+    def nb(self, x):
+        """x and its neighbours at the tier's precision."""
+        return [self.next_down(x), x, self.next_up(x)]
 
     def specials(self):
         return [0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 2.0, self.tiny, -self.tiny, self.sub, -self.sub, self.max,
@@ -1569,16 +1578,16 @@ def allostatic_load_script():
     return ops
 
 
-def stress_rows():
+def stress_rows(T=T32):
     """stress.rs (M2 part 1), the f32 tier (the f64 tier's rows come at M8): StressState::new and default (A);
     apply_stressor (B) and recover (C, exp) one step at a time over the state's and inputs' edges (NaN, ±inf, ±0, the
     1e-6 floors, the 0.7 and 0.6 thresholds) and seeded draws; the predicates (A), behavioral_impact,
     stress_drive_modifier and immune_function (B); 64 sessions (T) in frames of 20 steps, each frame from the state the
     last one reached; StressState's and StressorType's serde codecs and Debug (A)."""
-    m = g.Module("stress")
+    m = g.Module(T.dir + "stress")
     rng = Rng(0x73747273)  # "strs"
-    sm = StressModel(T32)
-    tok = T32.tok
+    sm = StressModel(T)
+    tok = T.tok
     R, L = sm.R, sm.L
 
     def st_toks(st):
@@ -1591,11 +1600,11 @@ def stress_rows():
     states = [(R(a), R(c), R(r)) for a, c, r in [
         (0.7, 0.6, 1.0), (0.0, 0.0, 1.0), (1.0, 1.0, 0.0), (0.5, 0.5, 0.5), (NAN, 0.5, 0.5), (0.5, NAN, 0.5),
         (0.5, 0.5, NAN), (INF, 0.0, 1.0), (-0.0, -0.0, 0.0), (-0.5, 1.5, 2.0)]]
-    one_up = from_bits32(bits32(L("0.7")) + 1)
-    states += [(L("0.7"), L("0.6"), 1.0), (one_up, from_bits32(bits32(L("0.6")) + 1), 0.5)]
+    one_up = T.from_bits(T.bits(L("0.7")) + 1)
+    states += [(L("0.7"), L("0.6"), 1.0), (one_up, T.from_bits(T.bits(L("0.6")) + 1), 0.5)]
     floor = L("0.000001")
-    states += [(floor, floor, 1.0), (from_bits32(bits32(floor) - 1), from_bits32(bits32(floor) - 1), 1.0),
-               (from_bits32(bits32(floor) + 1), floor, 0.25)]
+    states += [(floor, floor, 1.0), (T.from_bits(T.bits(floor) - 1), T.from_bits(T.bits(floor) - 1), 1.0),
+               (T.from_bits(T.bits(floor) + 1), floor, 0.25)]
     states += [(R(rng.uniform(-0.5, 1.5)), R(rng.uniform(-0.5, 1.5)), R(rng.unit())) for _ in range(120)]
     intensities = edges32 + [R(rng.unit()) for _ in range(20)]
     for st in states[:40]:
@@ -1646,9 +1655,9 @@ def stress_rows():
     shown = states[:24] + [sm.apply(sm.new(), L("0.5")), sm.recover(sm.apply(sm.new(), L("0.8")), L("10.0"), L("0.9"))]
     docs = []
     for st in shown:
-        doc = "{" + ",".join(f'"{k}":{rs.json_float(x, 32)}' for k, x in zip(STRESS_FIELDS, st)) + "}"
+        doc = "{" + ",".join(f'"{k}":{rs.json_float(x, T.width)}' for k, x in zip(STRESS_FIELDS, st)) + "}"
         m.row("stress::StressState::to_json", "A", st_toks(st), [g.s(doc)])
-        v = ("struct", "StressState", [(k, ("f32", x)) for k, x in zip(STRESS_FIELDS, st)])
+        v = ("struct", "StressState", [(k, (T.ty, x)) for k, x in zip(STRESS_FIELDS, st)])
         m.row("stress::StressState::debug", "A", st_toks(st), [g.s(rs.debug_render(v, False)),
                                                                  g.s(rs.debug_render(v, True))])
         if all(x == x and not math.isinf(x) for x in st):
@@ -1665,7 +1674,7 @@ def stress_rows():
             nodes = serde_struct(json_value(doc), STRESS_FIELDS)
         except JsonRefused:
             nodes = None
-        vals = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        vals = None if nodes is None else [json_node_float(n, T.width) for n in nodes]
         outs = [g.err("Deserialize")] if vals is None or None in vals else [tok(x) for x in vals]
         m.row("stress::StressState::from_json", "A", [g.sb(doc)], outs)
     for name in variants:
@@ -1787,35 +1796,35 @@ def partial_cmp(a, b):
     return 2
 
 
-def instinct_rows():
+def instinct_rows(T=T32):
     """instinct.rs (M2 part 2), the f32 tier: DriveLevel's constructor, predicates, updates and comparisons over NaN,
     ±inf, ±0 and the 0.2, 0.8 and [0, 1] edges; PriorityWeights' default and for_type; Instinct's new and its two
     priority updates (B); dominant_instinct over ties, ±0, infinities and a NaN at every position (A); the serde codecs
     and Debug of DriveLevel, InstinctType, PriorityWeights and Instinct, the readers clamping a drive (A)."""
-    m = g.Module("instinct")
+    m = g.Module(T.dir + "instinct")
     rng = Rng(0x696E7374)  # "inst"
-    im = InstinctModel(T32)
-    tok, R, L = T32.tok, im.R, im.L
+    im = InstinctModel(T)
+    tok, R, L = T.tok, im.R, im.L
     kinds, fields = im.kinds, im.fields
 
     def ek(k):
         return g.e("InstinctType", kinds[k])
 
     def up(x):
-        return from_bits32(bits32(x) + 1) if x > 0 else from_bits32(bits32(x) - 1)
+        return T.from_bits(T.bits(x) + 1) if x > 0 else T.from_bits(T.bits(x) - 1)
 
-    vals = [NAN, from_bits32(0xFFC00001), -INF, -1.0, -0.5, -0.0, 0.0, F32_SUB, 1e-7, L("0.2"), up(L("0.2")),
-            from_bits32(bits32(L("0.2")) - 1), 0.5, L("0.8"), up(L("0.8")), from_bits32(bits32(L("0.8")) - 1), 1.0,
+    vals = [NAN, T.from_bits(0xFFC00001), -INF, -1.0, -0.5, -0.0, 0.0, F32_SUB, 1e-7, L("0.2"), up(L("0.2")),
+            T.from_bits(T.bits(L("0.2")) - 1), 0.5, L("0.8"), up(L("0.8")), T.from_bits(T.bits(L("0.8")) - 1), 1.0,
             up(1.0), 1.5, 2.0, INF]
     vals = [R(x) for x in vals] + [R(rng.uniform(-0.5, 1.5)) for _ in range(30)]
     for v in vals:
         m.row("instinct::DriveLevel::new", "A", [tok(v)], [tok(im.drive_new(v))])
         m.row("instinct::DriveLevel::is_critical", "A", [tok(v)], [g.i(im.critical(v))])
         m.row("instinct::DriveLevel::is_sated", "A", [tok(v)], [g.i(im.sated(v))])
-    clamped = sorted({bits32(im.drive_new(v)) for v in vals})
+    clamped = sorted({T.bits(im.drive_new(v)) for v in vals})
     amounts = [R(x) for x in (NAN, -INF, -1.0, -0.3, -0.0, 0.0, 1e-7, 0.1, 0.3, 0.5, 1.0, 2.0, INF)]
     for b in clamped[::2]:
-        v = from_bits32(b)
+        v = T.from_bits(b)
         for a in amounts:
             m.row("instinct::DriveLevel::increase", "B", [tok(v), tok(a)], [tok(im.increase(v, a))])
             m.row("instinct::DriveLevel::decrease", "B", [tok(v), tok(a)], [tok(im.decrease(v, a))])
@@ -1833,10 +1842,10 @@ def instinct_rows():
     for k in range(len(kinds)):
         ki, d, p = im.new(k)
         m.row("instinct::Instinct::new", "A", [ek(k)], [ek(ki), tok(d), tok(p)])
-    drives = sorted({bits32(im.drive_new(v)) for v in vals})
+    drives = sorted({T.bits(im.drive_new(v)) for v in vals})
     for k in range(len(kinds)):
         for b in drives[::3]:
-            inst = (k, from_bits32(b), R(rng.unit()))
+            inst = (k, T.from_bits(b), R(rng.unit()))
             k2, d2, p2 = im.update(inst)
             m.row("instinct::Instinct::update_priority", "B", [ek(k), tok(inst[1]), tok(inst[2])], [ek(k2), tok(d2),
                                                                                                     tok(p2)])
@@ -1859,15 +1868,15 @@ def instinct_rows():
 
     # serde and Debug.
     for v in clamped:
-        x = from_bits32(v)
-        m.row("instinct::DriveLevel::to_json", "A", [tok(x)], [g.s(rs.json_float(x, 32))])
-        dv = ("tuple", "DriveLevel", [("f32", x)])
+        x = T.from_bits(v)
+        m.row("instinct::DriveLevel::to_json", "A", [tok(x)], [g.s(rs.json_float(x, T.width))])
+        dv = ("tuple", "DriveLevel", [(T.ty, x)])
         m.row("instinct::DriveLevel::debug", "A", [tok(x)], [g.s(rs.debug_render(dv, False)),
                                                              g.s(rs.debug_render(dv, True))])
     ddocs = [b"0.75", b"5.0", b"-3.5", b"1", b"0", b"-0", b"-0.0", b"1e39", b"-1e39", b"1e400", b"0.20000000298023224",
              b" 0.5 ", b"[0.5]", b'"0.5"', b"null", b"", b'{"DriveLevel":0.5}', b"0.80000001"]
     for doc in ddocs:
-        x = json_read_float(doc, 32)
+        x = json_read_float(doc, T.width)
         m.row("instinct::DriveLevel::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize") if x is None else tok(clamp01(x))])
     for k in range(len(kinds)):
@@ -1883,11 +1892,11 @@ def instinct_rows():
         m.row("instinct::InstinctType::from_json", "A", [g.sb(doc)], [g.err("Deserialize") if k is None else ek(k)])
 
     def pw_doc(w):
-        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(fields, w)) + "}"
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, T.width)}' for f, x in zip(fields, w)) + "}"
 
     for w in weight_sets + [[R(rng.uniform(0.0, 3.0)) for _ in fields] for _ in range(4)]:
         m.row("instinct::PriorityWeights::to_json", "A", [tok(x) for x in w], [g.s(pw_doc(w))])
-        v = ("struct", "PriorityWeights", [(f, ("f32", x)) for f, x in zip(fields, w)])
+        v = ("struct", "PriorityWeights", [(f, (T.ty, x)) for f, x in zip(fields, w)])
         m.row("instinct::PriorityWeights::debug", "A", [tok(x) for x in w], [g.s(rs.debug_render(v, False)),
                                                                             g.s(rs.debug_render(v, True))])
     pdocs = [pw_doc(weight_sets[0]).encode(), pw_doc(weight_sets[1]).encode(),
@@ -1901,21 +1910,21 @@ def instinct_rows():
             nodes = serde_struct(json_value(doc), fields)
         except JsonRefused:
             nodes = None
-        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        xs = None if nodes is None else [json_node_float(n, T.width) for n in nodes]
         m.row("instinct::PriorityWeights::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs])
 
     def inst_value(k, d, p):
         return ("struct", "Instinct", [("instinct_type", ("unit", kinds[k])),
-                                       ("drive", ("tuple", "DriveLevel", [("f32", d)])), ("priority", ("f32", p))])
+                                       ("drive", ("tuple", "DriveLevel", [(T.ty, d)])), ("priority", (T.ty, p))])
 
     insts = [im.new(k) for k in range(len(kinds))]
-    insts += [(rng.int(0, len(kinds) - 1), from_bits32(drives[rng.int(0, len(drives) - 1)]), R(rng.uniform(-0.5, 1.5)))
+    insts += [(rng.int(0, len(kinds) - 1), T.from_bits(drives[rng.int(0, len(drives) - 1)]), R(rng.uniform(-0.5, 1.5)))
               for _ in range(12)]
     insts += [(2, 0.0, NAN), (0, 1.0, INF), (8, 0.5, -0.0)]
     for k, d, p in insts:
         ins = [ek(k), tok(d), tok(p)]
-        doc = '{"instinct_type":"' + kinds[k] + '","drive":' + rs.json_float(d, 32) + ',"priority":'             + rs.json_float(p, 32) + "}"
+        doc = '{"instinct_type":"' + kinds[k] + '","drive":' + rs.json_float(d, T.width) + ',"priority":'             + rs.json_float(p, T.width) + "}"
         m.row("instinct::Instinct::to_json", "A", ins, [g.s(doc)])
         v = inst_value(k, d, p)
         m.row("instinct::Instinct::debug", "A", ins, [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
@@ -1933,8 +1942,8 @@ def instinct_rows():
         out = None
         if nodes is not None:
             k = serde_unit(nodes[0], kinds)
-            d = json_node_float(nodes[1], 32)
-            p = json_node_float(nodes[2], 32)
+            d = json_node_float(nodes[1], T.width)
+            p = json_node_float(nodes[2], T.width)
             if k is not None and d is not None and p is not None:
                 out = [ek(k), tok(clamp01(d)), tok(p)]
         m.row("instinct::Instinct::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
@@ -1965,17 +1974,17 @@ def threat_response(R, L, a, s, rs, sr):
     return best
 
 
-def survival_rows():
+def survival_rows(T=T32):
     """survival.rs (M2 part 3), the f32 tier: select_threat_response over a grid of quarters (exact ties among the
     scores, which go to the later response), an edge grid (NaN, ±inf, ±0, −1, 2) and seeded draws over the documented
     ranges and past them; SurvivalState's and ThreatResponse's serde codecs and Debug. Class A."""
-    m = g.Module("survival")
+    m = g.Module(T.dir + "survival")
     rng = Rng(0x73757276)  # "surv"
-    tok = T32.tok
-    R = T32.rnd
+    tok = T.tok
+    R = T.rnd
 
     def L(text):
-        return rs.decimal_to(text, 32)
+        return rs.decimal_to(text, T.width)
 
     states = enum_variants("survival", "SurvivalState")
     responses = enum_variants("survival", "ThreatResponse")
@@ -2163,7 +2172,7 @@ def dual_process_scripts():
             trials(0.2, 40) + [(2, 0.9)] + trials(0.2, 5), [(0, 1.0)] * 5 + [(1, 1.0)] * 20]
 
 
-def habituation_rows():
+def habituation_rows(T=T32):
     """habituation.rs (M2 part 4), the f32 tier: StimulusResponse's new and default and HabituationParams' default
     (A); expose (B) and decay (C, exp) one step at a time over each field's edges (NaN, ±inf, ±0, the 1e-6 floors,
     habituation_max, the count at 0 and u32's maximum and past them) under the default and edge parameters (a negative
@@ -2171,10 +2180,10 @@ def habituation_rows():
     is_sensitized (A) at the 0.2 and 1.5 thresholds; dishabituation_boost and generalized_habituation (B); 68 sessions
     (T) in frames of 20 steps, each frame from the state the last one reached; the serde codecs and Debug of both
     structs (A)."""
-    m = g.Module("habituation")
+    m = g.Module(T.dir + "habituation")
     rng = Rng(0x68616269)  # "habi"
-    hm = HabituationModel(T32)
-    tok, R, L = T32.tok, hm.R, hm.L
+    hm = HabituationModel(T)
+    tok, R, L = T.tok, hm.R, hm.L
 
     if rs.struct_names(rs.module_src("habituation"), "StimulusResponse") != SR_FIELDS:
         raise SystemExit("gen: StimulusResponse's fields changed")
@@ -2195,7 +2204,7 @@ def habituation_rows():
     floor = L("1e-6")
     hmax = d[1]
     vals = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 0.5, 1.0, 2.0, INF)]
-    vals += [floor, T32.next_down(floor), T32.next_up(floor), hmax, T32.next_down(hmax), T32.next_up(hmax)]
+    vals += [floor, T.next_down(floor), T.next_up(floor), hmax, T.next_down(hmax), T.next_up(hmax)]
     counts = [0, 1, 7, U32_MAX - 1, U32_MAX, -1, U32_MAX + 1, 1 << 40]
     states = [(h, s, counts[(i + j) % len(counts)]) for i, h in enumerate(vals) for j, s in enumerate(vals[::2])]
     states += [(R(rng.uniform(-0.2, 1.0)), R(rng.uniform(0.0, 3.0)), rng.int(0, 1000)) for _ in range(120)]
@@ -2239,10 +2248,10 @@ def habituation_rows():
     shown = list(states)
     h8 = L("0.8")
     for k in range(-3, 4):
-        shown.append((from_bits32(bits32(h8) + k), 0.0, 0))
+        shown.append((T.from_bits(T.bits(h8) + k), 0.0, 0))
     s5 = L("0.5")
     for k in range(-3, 4):
-        shown.append((0.0, from_bits32(bits32(s5) + k), 0))
+        shown.append((0.0, T.from_bits(T.bits(s5) + k), 0))
     for st in shown:
         m.row("habituation::StimulusResponse::response_multiplier", "B", st_toks(st), [tok(hm.multiplier(st))])
         m.row("habituation::StimulusResponse::is_habituated", "A", st_toks(st), [g.i(hm.habituated(st))])
@@ -2269,11 +2278,11 @@ def habituation_rows():
 
     # serde and Debug.
     def sr_doc(st):
-        return ('{"habituation":' + rs.json_float(st[0], 32) + ',"sensitization":' + rs.json_float(st[1], 32)
+        return ('{"habituation":' + rs.json_float(st[0], T.width) + ',"sensitization":' + rs.json_float(st[1], T.width)
                 + f',"exposure_count":{sat_u32(st[2])}}}')
 
     def sr_value(st):
-        return ("struct", "StimulusResponse", [("habituation", ("f32", st[0])), ("sensitization", ("f32", st[1])),
+        return ("struct", "StimulusResponse", [("habituation", (T.ty, st[0])), ("sensitization", (T.ty, st[1])),
                                                ("exposure_count", ("int", sat_u32(st[2])))])
 
     seen = states[:30] + states[-6:] + [hm.expose(hm.new(), L("0.5"), d), (L("0.5"), L("0.3"), 7)]
@@ -2311,7 +2320,7 @@ def habituation_rows():
             nodes = None
         out = None
         if nodes is not None:
-            h, s = json_node_float(nodes[0], 32), json_node_float(nodes[1], 32)
+            h, s = json_node_float(nodes[0], T.width), json_node_float(nodes[1], T.width)
             n = json_node_uint(nodes[2], 32)
             if None not in (h, s, n):
                 out = [tok(h), tok(s), g.i(n)]
@@ -2319,9 +2328,9 @@ def habituation_rows():
 
     pdocs = []
     for p in params + [(R(rng.unit()), R(rng.unit()), R(rng.unit()), R(rng.unit()), R(rng.unit())) for _ in range(6)]:
-        doc = "{" + ",".join(f'"{k}":{rs.json_float(x, 32)}' for k, x in zip(HP_FIELDS, p)) + "}"
+        doc = "{" + ",".join(f'"{k}":{rs.json_float(x, T.width)}' for k, x in zip(HP_FIELDS, p)) + "}"
         m.row("habituation::HabituationParams::to_json", "A", p_toks(p), [g.s(doc)])
-        v = ("struct", "HabituationParams", [(k, ("f32", x)) for k, x in zip(HP_FIELDS, p)])
+        v = ("struct", "HabituationParams", [(k, (T.ty, x)) for k, x in zip(HP_FIELDS, p)])
         m.row("habituation::HabituationParams::debug", "A", p_toks(p),
               [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
         if all(x == x and not math.isinf(x) for x in p):
@@ -2339,7 +2348,7 @@ def habituation_rows():
             nodes = serde_struct(json_value(doc), HP_FIELDS)
         except JsonRefused:
             nodes = None
-        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        xs = None if nodes is None else [json_node_float(n, T.width) for n in nodes]
         outs = [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs]
         m.row("habituation::HabituationParams::from_json", "A", [g.sb(doc)], outs)
 
@@ -2472,16 +2481,16 @@ def memory_sessions(rng, mm, kinds):
     return out
 
 
-def memory_rows():
+def memory_rows(T=T32):
     """memory.rs (M2 part 5), the f32 tier: MemoryTrace's new over its inputs' edges (A); reinforce (B) and forget (C,
     exp) one step at a time over each field's edges (NaN, ±inf, ±0, the 1e-6 floor, the count at 0, 27,958 and u32's
     maximum and past them) and seeded draws; the three predicates at their thresholds (A); neophobia_modifier and
     spatial_reliability (B); social_recognition (C) over its counts and times; 68 sessions (T) in frames of 20 steps;
     the serde codecs and Debug of MemoryType and MemoryTrace, the reader clamping as `new` does (A, ADR 002 row 11)."""
-    m = g.Module("memory")
+    m = g.Module(T.dir + "memory")
     rng = Rng(0x6D656D6F)  # "memo"
-    mm = MemoryModel(T32)
-    tok, R, L = T32.tok, mm.R, mm.L
+    mm = MemoryModel(T)
+    tok, R, L = T.tok, mm.R, mm.L
     kinds = enum_variants("memory", "MemoryType")
     if kinds != ["FoodSource", "WaterSource", "Shelter", "Threat", "Individual", "Territory", "Waypoint"]:
         raise SystemExit(f"gen: MemoryType's variants changed: {kinds}")
@@ -2495,10 +2504,10 @@ def memory_rows():
         return [ek(st[0]), tok(st[1]), g.i(st[2]), tok(st[3])]
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     strengths = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 1e-7, 0.5, 0.8, 1.0, 2.0, INF)]
-    strengths += nb(L("1e-6")) + nb(L("0.1")) + [T32.next_down(1.0)]
+    strengths += nb(L("1e-6")) + nb(L("0.1")) + [T.next_down(1.0)]
     valences = [R(x) for x in (NAN, -INF, -2.0, -1.0, -0.0, 0.0, 1.0, 2.0, INF)] + nb(L("-0.3")) + nb(L("0.3"))
     for k in range(len(kinds)):
         for s in strengths:
@@ -2571,12 +2580,12 @@ def memory_rows():
               [g.err("Deserialize") if k is None else g.e("MemoryType", kinds[k])])
 
     def mt_doc(st):
-        return (f'{{"memory_type":"{kinds[st[0]]}","strength":' + rs.json_float(st[1], 32)
-                + f',"reinforcement_count":{sat_u32(st[2])},"valence":' + rs.json_float(st[3], 32) + "}")
+        return (f'{{"memory_type":"{kinds[st[0]]}","strength":' + rs.json_float(st[1], T.width)
+                + f',"reinforcement_count":{sat_u32(st[2])},"valence":' + rs.json_float(st[3], T.width) + "}")
 
     def mt_value(st):
-        fields = [("memory_type", ("unit", kinds[st[0]])), ("strength", ("f32", st[1])),
-                  ("reinforcement_count", ("int", sat_u32(st[2]))), ("valence", ("f32", st[3]))]
+        fields = [("memory_type", ("unit", kinds[st[0]])), ("strength", (T.ty, st[1])),
+                  ("reinforcement_count", ("int", sat_u32(st[2]))), ("valence", (T.ty, st[3]))]
         return ("struct", "MemoryTrace", fields)
 
     seen = states[:40] + states[-6:]
@@ -2616,9 +2625,9 @@ def memory_rows():
         out = None
         if nodes is not None:
             k = serde_unit(nodes[0], kinds)
-            s = json_node_float(nodes[1], 32)
+            s = json_node_float(nodes[1], T.width)
             n = json_node_uint(nodes[2], 32)
-            v = json_node_float(nodes[3], 32)
+            v = json_node_float(nodes[3], T.width)
             if None not in (k, s, n, v):
                 out = [ek(k), tok(rclamp(s, 0.0, 1.0)), g.i(n), tok(rclamp(v, L("-1.0"), 1.0))]
         m.row("memory::MemoryTrace::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
@@ -2669,26 +2678,26 @@ class SocialModel:
         return rclamp(R(L("1.0") - R(avg / mx)), 0.0, 1.0)
 
 
-def social_rows():
+def social_rows(T=T32):
     """social.rs (M3 part 1), the f32 tier: HierarchyPosition's constructor and predicates over NaN, ±inf, ±0 and the
     0.3, 0.7 and [0, 1] edges (A); contest over a grid of positions and aggressions (NaN, ±inf, ±0, negatives, past
     1), draws, and near ties where the two products round together or apart (B); eq and cmp (A); group_cohesion over
     empty, single, tied and long slices, NaN, ±inf, ±0 and negative distances, sums whose order shows, and maxima at
     their edges (B); the serde codecs and Debug of SocialRole and HierarchyPosition, the reader clamping (A)."""
-    m = g.Module("social")
+    m = g.Module(T.dir + "social")
     rng = Rng(0x736F6369)  # "soci"
-    sm = SocialModel(T32)
-    tok, R, L = T32.tok, sm.R, sm.L
+    sm = SocialModel(T)
+    tok, R, L = T.tok, sm.R, sm.L
     roles = enum_variants("social", "SocialRole")
     if roles != SOCIAL_ROLES:
         raise SystemExit(f"gen: SocialRole's variants changed: {roles}")
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
-    vals = [R(x) for x in (NAN, from_bits32(0xFFC00001), -INF, -1.0, -0.5, -0.0, 0.0, F32_SUB, 1e-7, 0.5, 1.0, 1.5,
+    vals = [R(x) for x in (NAN, T.from_bits(0xFFC00001), -INF, -1.0, -0.5, -0.0, 0.0, F32_SUB, 1e-7, 0.5, 1.0, 1.5,
                            2.0, INF)]
-    vals += nb(L("0.3")) + nb(L("0.7")) + [T32.next_down(1.0), T32.next_up(1.0)]
+    vals += nb(L("0.3")) + nb(L("0.7")) + [T.next_down(1.0), T.next_up(1.0)]
     vals += [R(rng.uniform(-0.5, 1.5)) for _ in range(30)]
     for v in vals:
         m.row("social::HierarchyPosition::new", "A", [tok(v)], [tok(clamp01(v))])
@@ -2755,18 +2764,18 @@ def social_rows():
             k = None
         m.row("social::SocialRole::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize") if k is None else g.e("SocialRole", roles[k])])
-    clamped = sorted({bits32(clamp01(v)) for v in vals})
+    clamped = sorted({T.bits(clamp01(v)) for v in vals})
     for b in clamped:
-        x = from_bits32(b)
-        m.row("social::HierarchyPosition::to_json", "A", [tok(x)], [g.s(rs.json_float(x, 32))])
-        hv = ("tuple", "HierarchyPosition", [("f32", x)])
+        x = T.from_bits(b)
+        m.row("social::HierarchyPosition::to_json", "A", [tok(x)], [g.s(rs.json_float(x, T.width))])
+        hv = ("tuple", "HierarchyPosition", [(T.ty, x)])
         m.row("social::HierarchyPosition::debug", "A", [tok(x)], [g.s(rs.debug_render(hv, False)),
                                                                   g.s(rs.debug_render(hv, True))])
     hdocs = [b"0.85", b"0.5", b"42.0", b"-1.0", b"5.0", b"-3.5", b"1", b"0", b"-0", b"-0.0", b"1e39", b"-1e39",
              b"1e400", b"0.69999998807907104", b"0.70000001", b" 0.3 ", b"[0.5]", b'"0.5"', b"null", b"",
              b'{"HierarchyPosition":0.5}', b"NaN", b"true"]
     for doc in hdocs:
-        x = json_read_float(doc, 32)
+        x = json_read_float(doc, T.width)
         m.row("social::HierarchyPosition::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize") if x is None else tok(clamp01(x))])
     return m
@@ -2838,17 +2847,17 @@ class ContagionModel:
         return rclamp(R(R(inf * s) * bonus), 0.0, 1.0)
 
 
-def contagion_rows():
+def contagion_rows(T=T32):
     """contagion.rs (M3 part 2), the f32 tier: Susceptibility's new (A) and effective (B) over a grid of each field's
     edges (NaN, ±inf, ±0, the smallest subnormal, past [0, 1]) and draws; emotional_influence (B) over intensities,
     ranks, distances and ranges at their edges, at and beside the range, and draws; aggregate_pressure (B: presence,
     state and total) over empty, single, tied, NaN, ±inf, ±0, negative and cancelling slices, the bench's 20 and draws;
     contagion_transfer (B) matched and not; the serde codecs and Debug of EmotionalState and Susceptibility, the reader
     clamping (A, ADR 002 row 11)."""
-    m = g.Module("contagion")
+    m = g.Module(T.dir + "contagion")
     rng = Rng(0x636F6E74)  # "cont"
-    cm = ContagionModel(T32)
-    tok, R, L = T32.tok, cm.R, cm.L
+    cm = ContagionModel(T)
+    tok, R, L = T.tok, cm.R, cm.L
     states = enum_variants("contagion", "EmotionalState")
     if states != CONTAGION_STATES:
         raise SystemExit(f"gen: EmotionalState's variants changed: {states}")
@@ -2859,7 +2868,7 @@ def contagion_rows():
         return g.e("EmotionalState", states[k])
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     unit = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0, 1.5, INF)]
     grid = [(b, r, a) for i, b in enumerate(unit) for j, r in enumerate(unit) for a in unit[(i + j) % 4::4]]
@@ -2883,7 +2892,7 @@ def contagion_rows():
             for i, rk in pairs:
                 influence_row(i, rk, d, mx)
     for mx in (R(1.0), R(7.3), R(100.0)):
-        for d in nb(mx) + nb(R(mx * 0.5)) + [T32.next_up(0.0)]:
+        for d in nb(mx) + nb(R(mx * 0.5)) + [T.next_up(0.0)]:
             for i, rk in ((R(0.8), R(0.7)), (R(1.0), R(1.0)), (R(0.5), R(0.0))):
                 influence_row(i, rk, d, mx)
     for _ in range(300):
@@ -2946,13 +2955,13 @@ def contagion_rows():
               [g.err("Deserialize") if k is None else es(k)])
 
     def s_doc(st):
-        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(SUSC_FIELDS, st)) + "}"
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, T.width)}' for f, x in zip(SUSC_FIELDS, st)) + "}"
 
     seen = grid[::23] + draws[:12] + [cm.susc_new(L("0.7"), L("0.3"), L("0.5"))]
     docs = []
     for st in seen:
         m.row("contagion::Susceptibility::to_json", "A", [tok(x) for x in st], [g.s(s_doc(st))])
-        v = ("struct", "Susceptibility", [(f, ("f32", x)) for f, x in zip(SUSC_FIELDS, st)])
+        v = ("struct", "Susceptibility", [(f, (T.ty, x)) for f, x in zip(SUSC_FIELDS, st)])
         m.row("contagion::Susceptibility::debug", "A", [tok(x) for x in st],
               [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
         if all(x == x and not math.isinf(x) for x in st):
@@ -2968,7 +2977,7 @@ def contagion_rows():
             nodes = serde_struct(json_value(doc), SUSC_FIELDS)
         except JsonRefused:
             nodes = None
-        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        xs = None if nodes is None else [json_node_float(n, T.width) for n in nodes]
         m.row("contagion::Susceptibility::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize")] if xs is None or None in xs else [tok(rclamp(x, 0.0, 1.0)) for x in xs])
 
@@ -3028,21 +3037,21 @@ class KinModel:
         return self.hamilton(r, total, cost)
 
 
-def kin_rows():
+def kin_rows(T=T32):
     """kin.rs (M3 part 3), the f32 tier: hamiltons_rule (B) over relatedness, benefit and cost at their edges (NaN,
     ±inf, ±0, −1, the smallest subnormal, the eight coefficients) and near ties where the product rounds onto, below or
     above the cost; inclusive_fitness (B) over its three inputs' edges and draws; should_alarm_call (B) over group sizes
     0 to u32's maximum and past it (saturated), the clamped inputs' edges, draws and near ties; Relatedness's serde codec
     and Debug, a unit struct's `null` (A)."""
-    m = g.Module("kin")
+    m = g.Module(T.dir + "kin")
     rng = Rng(0x6B696E21)  # "kin!"
-    km = KinModel(T32)
-    tok, R, L = T32.tok, km.R, km.L
+    km = KinModel(T)
+    tok, R, L = T.tok, km.R, km.L
     if "pub struct Relatedness;" not in rs.module_src("kin"):
         raise SystemExit("gen: Relatedness is no longer a unit struct")
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     coef = [L(t) for t in ("1.0", "0.5", "0.25", "0.125", "0.0", "0.75")]
     rels = [R(x) for x in (NAN, -INF, -1.0, -0.0, F32_SUB, 2.0, INF)] + coef
@@ -3162,15 +3171,15 @@ class PackModel:
         return R(R(rank + L("0.1")) / total_weight)
 
 
-def pack_rows():
+def pack_rows(T=T32):
     """pack.rs (M3 part 4), the f32 tier: hunt_success_probability (C, exp) over pack sizes 0 to u32's maximum and past
     it (saturated) and difficulties at their edges (NaN, ±inf, negative, ±0, the smallest subnormal), and draws;
     food_share (B) over ranks at their edges and the same sizes, every size 1 to 500 at the test's three ranks, and
     draws; HuntPhase's serde codec and Debug (A)."""
-    m = g.Module("pack")
+    m = g.Module(T.dir + "pack")
     rng = Rng(0x7061636B)  # "pack"
-    pm = PackModel(T32)
-    tok, R, L = T32.tok, pm.R, pm.L
+    pm = PackModel(T)
+    tok, R, L = T.tok, pm.R, pm.L
     phases = enum_variants("pack", "HuntPhase")
     if phases != HUNT_PHASES:
         raise SystemExit(f"gen: HuntPhase's variants changed: {phases}")
@@ -3258,17 +3267,17 @@ class SwarmModel:
         return 1 if self.R(self.R(float(v)) / self.R(float(t))) >= th else 0
 
 
-def swarm_rows():
+def swarm_rows(T=T32):
     """swarm.rs (M3 part 5), the f32 tier: Pheromone's evaporate (B) over strengths and rates at their edges, and in
     sessions of repeated evaporation (T, frames of 20 steps, down to the subnormals and 0); is_detectable (A) at 0.01
     and its neighbours; path_selection_probability (B) over empty, single, tied, cancelling, absorbing, NaN and ±inf
     slices and draws; quorum_reached (B) over vote and voter counts to u32's maximum and past it (saturated) and
     thresholds at their edges, with near ties at the rounded share; the serde codecs and Debug of SwarmBehavior,
     PheromoneType and Pheromone (A)."""
-    m = g.Module("swarm")
+    m = g.Module(T.dir + "swarm")
     rng = Rng(0x7377726D)  # "swrm"
-    sm = SwarmModel(T32)
-    tok, R, L = T32.tok, sm.R, sm.L
+    sm = SwarmModel(T)
+    tok, R, L = T.tok, sm.R, sm.L
     behaviors = enum_variants("swarm", "SwarmBehavior")
     ptypes = enum_variants("swarm", "PheromoneType")
     if behaviors != SWARM_BEHAVIORS or ptypes != PHEROMONE_TYPES:
@@ -3277,7 +3286,7 @@ def swarm_rows():
         raise SystemExit("gen: Pheromone's fields changed")
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     def ph_toks(ph):
         x, y, z, st, k = ph
@@ -3370,13 +3379,13 @@ def swarm_rows():
 
     def ph_doc(ph):
         x, y, z, st, k = ph
-        pos = ",".join(rs.json_float(a, 32) for a in (x, y, z))
-        return f'{{"position":[{pos}],"strength":{rs.json_float(st, 32)},"pheromone_type":"{ptypes[k]}"}}'
+        pos = ",".join(rs.json_float(a, T.width) for a in (x, y, z))
+        return f'{{"position":[{pos}],"strength":{rs.json_float(st, T.width)},"pheromone_type":"{ptypes[k]}"}}'
 
     def ph_value(ph):
         x, y, z, st, k = ph
-        return ("struct", "Pheromone", [("position", ("list", [("f32", a) for a in (x, y, z)])),
-                                        ("strength", ("f32", st)), ("pheromone_type", ("unit", ptypes[k]))])
+        return ("struct", "Pheromone", [("position", ("list", [(T.ty, a) for a in (x, y, z)])),
+                                        ("strength", (T.ty, st)), ("pheromone_type", ("unit", ptypes[k]))])
 
     seen = [(1.0, 2.0, 3.0, 0.75, 0), (0.0, 0.0, 0.0, 1.0, 2), (-0.0, NAN, INF, -1.0, 1), (0.1, 1e-7, 3e38, F32_SUB, 3)]
     seen += [(rng.uniform(-100.0, 100.0), rng.uniform(-100.0, 100.0), rng.uniform(-100.0, 100.0), rng.unit(),
@@ -3410,8 +3419,8 @@ def swarm_rows():
         out = None
         if nodes is not None:
             pos = nodes[0]
-            xs = [json_node_float(a, 32) for a in pos] if isinstance(pos, list) and len(pos) == 3 else None
-            st = json_node_float(nodes[1], 32)
+            xs = [json_node_float(a, T.width) for a in pos] if isinstance(pos, list) and len(pos) == 3 else None
+            st = json_node_float(nodes[1], T.width)
             k = serde_unit(nodes[2], ptypes)
             if xs is not None and None not in xs and st is not None and k is not None:
                 out = ph_toks((xs[0], xs[1], xs[2], st, k))
@@ -3482,20 +3491,20 @@ def u64_word(n):
     return n - (1 << 64) if n >= 1 << 63 else n
 
 
-def territory_rows():
+def territory_rows(T=T32):
     """territory.rs (M3 part 6), the f32 tier: TerritoryMark's decay (B) over strengths and rates at their edges and in
     sessions of repeated decay (T); is_active (A) at 0.05 and its neighbours; territorial_response (B) over the three
     inputs' edges (NaN, ±inf, negative, ±0, the smallest subnormal) and draws; TerritoryMark's serde codec and Debug,
     its owner id over u64's whole range (A)."""
-    m = g.Module("territory")
+    m = g.Module(T.dir + "territory")
     rng = Rng(0x74657272)  # "terr"
-    tm = TerritoryModel(T32)
-    tok, R, L = T32.tok, tm.R, tm.L
+    tm = TerritoryModel(T)
+    tok, R, L = T.tok, tm.R, tm.L
     if rs.struct_names(rs.module_src("territory"), "TerritoryMark") != TM_FIELDS:
         raise SystemExit("gen: TerritoryMark's fields changed")
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     def mk_toks(mk):
         x, y, z, st, owner = mk
@@ -3554,13 +3563,13 @@ def territory_rows():
     # serde and Debug.
     def mk_doc(mk):
         x, y, z, st, owner = mk
-        pos = ",".join(rs.json_float(a, 32) for a in (x, y, z))
-        return f'{{"position":[{pos}],"strength":{rs.json_float(st, 32)},"owner_id":{owner % (1 << 64)}}}'
+        pos = ",".join(rs.json_float(a, T.width) for a in (x, y, z))
+        return f'{{"position":[{pos}],"strength":{rs.json_float(st, T.width)},"owner_id":{owner % (1 << 64)}}}'
 
     def mk_value(mk):
         x, y, z, st, owner = mk
-        return ("struct", "TerritoryMark", [("position", ("list", [("f32", a) for a in (x, y, z)])),
-                                            ("strength", ("f32", st)), ("owner_id", ("int", owner % (1 << 64)))])
+        return ("struct", "TerritoryMark", [("position", ("list", [(T.ty, a) for a in (x, y, z)])),
+                                            ("strength", (T.ty, st)), ("owner_id", ("int", owner % (1 << 64)))])
 
     seen = [(1.0, 2.0, 3.0, 0.8, 42), (10.0, 0.0, 10.0, 1.0, 1), (-0.0, NAN, INF, -1.0, 0), (0.1, 1e-7, 3e38, F32_SUB, 7)]
     seen += [(x, 0.5, -0.5, 0.25, w) for x, w in zip((1.0, 2.0, 3.0, 4.0), owners[2:])]
@@ -3595,8 +3604,8 @@ def territory_rows():
         out = None
         if nodes is not None:
             pos = nodes[0]
-            xs = [json_node_float(a, 32) for a in pos] if isinstance(pos, list) and len(pos) == 3 else None
-            st = json_node_float(nodes[1], 32)
+            xs = [json_node_float(a, T.width) for a in pos] if isinstance(pos, list) and len(pos) == 3 else None
+            st = json_node_float(nodes[1], T.width)
             owner = json_node_uint(nodes[2], 64)
             if xs is not None and None not in xs and st is not None and owner is not None:
                 out = mk_toks((xs[0], xs[1], xs[2], st, u64_word(owner)))
@@ -3669,16 +3678,16 @@ class SignalsModel:
         return rclamp(R(trust * m), 0.0, 1.0)
 
 
-def signals_rows():
+def signals_rows(T=T32):
     """signals.rs (M3 part 7), the f32 tier: Signal::new (A) over every modality and function at intensity edges;
     signal_range and signal_cost (B) over their inputs' edges (NaN, ±inf, ±0, past [0, 1]) and draws;
     detection_probability (C, exp) over distances and ranges at their edges, intensity and noise pairs, the sigmoid's
     middle (snr near 0.5) and draws; receiver_response (B); the serde codecs and Debug of SignalModality,
     SignalFunction and Signal, the reader clamping (A, ADR 002 row 11)."""
-    m = g.Module("signals")
+    m = g.Module(T.dir + "signals")
     rng = Rng(0x7369676E)  # "sign"
-    sm = SignalsModel(T32)
-    tok, R, L = T32.tok, sm.R, sm.L
+    sm = SignalsModel(T)
+    tok, R, L = T.tok, sm.R, sm.L
     mods = enum_variants("signals", "SignalModality")
     funs = enum_variants("signals", "SignalFunction")
     if mods != SIGNAL_MODALITIES or funs != SIGNAL_FUNCTIONS:
@@ -3697,7 +3706,7 @@ def signals_rows():
                 m.row("signals::Signal::new", "A", [g.e("SignalModality", mods[mo]), g.e("SignalFunction", funs[fu]),
                                                     tok(i)], sig_toks(sm.new(mo, fu, i)))
     for mo in range(len(mods)):
-        for i in unit + [T32.next_down(1.0), R(rng.unit()), R(rng.unit())]:
+        for i in unit + [T.next_down(1.0), R(rng.unit()), R(rng.unit())]:
             m.row("signals::signal_range", "B", [g.e("SignalModality", mods[mo]), tok(i)], [tok(sm.range(mo, i))])
     for i in unit:
         for h in unit:
@@ -3721,7 +3730,7 @@ def signals_rows():
             for si, noise in pairs:
                 det_row(si, d, mx, noise)
     for mx in (R(1.0), R(100.0)):
-        for d in nb32(mx) + nb32(R(mx * 0.5)):
+        for d in T.nb(mx) + T.nb(R(mx * 0.5)):
             det_row(R(0.8), d, mx, R(0.1))
     for _ in range(200):
         noise = R(rng.uniform(0.0, 0.5))
@@ -3764,13 +3773,13 @@ def signals_rows():
 
     def sig_doc(sg):
         mo, fu, i, h = sg
-        return (f'{{"modality":"{mods[mo]}","function":"{funs[fu]}","intensity":{rs.json_float(i, 32)},'
-                f'"honesty":{rs.json_float(h, 32)}}}')
+        return (f'{{"modality":"{mods[mo]}","function":"{funs[fu]}","intensity":{rs.json_float(i, T.width)},'
+                f'"honesty":{rs.json_float(h, T.width)}}}')
 
     def sig_value(sg):
         mo, fu, i, h = sg
         return ("struct", "Signal", [("modality", ("unit", mods[mo])), ("function", ("unit", funs[fu])),
-                                     ("intensity", ("f32", i)), ("honesty", ("f32", h))])
+                                     ("intensity", (T.ty, i)), ("honesty", (T.ty, h))])
 
     seen = [sm.new(0, 0, L("0.9")), sm.new(3, 4, L("0.7")), (1, 5, L("0.8"), L("0.1")), (2, 7, NAN, -1.0),
             (4, 6, INF, F32_SUB), (5, 3, -0.0, 2.0)]
@@ -3804,8 +3813,8 @@ def signals_rows():
         if nodes is not None:
             mo = serde_unit(nodes[0], mods)
             fu = serde_unit(nodes[1], funs)
-            i = json_node_float(nodes[2], 32)
-            h = json_node_float(nodes[3], 32)
+            i = json_node_float(nodes[2], T.width)
+            h = json_node_float(nodes[3], T.width)
             if None not in (mo, fu, i, h):
                 out = sig_toks((mo, fu, rclamp(i, 0.0, 1.0), rclamp(h, 0.0, 1.0)))
         m.row("signals::Signal::from_json", "A", [g.sb(doc)], out or [g.err("Deserialize")])
@@ -3865,21 +3874,21 @@ class ForagingModel:
         return rclamp(R(R(base * suppression) * dilution), 0.0, 1.0)
 
 
-def foraging_rows():
+def foraging_rows(T=T32):
     """foraging.rs (M4 part 1), the f32 tier: PreyItem's profitability (B) over energies and handling times at their
     edges (NaN, ±inf, ±0, the smallest subnormal); should_pursue (B) with near ties at the profitability;
     should_leave_patch (A); giving_up_density (B) over its inputs' edges; vigilance_fraction (B, the correctly rounded
     sqrt) over group sizes 0 to u32's maximum and past it (saturated, floored at 1); PreyItem's serde codec and Debug
     (A)."""
-    m = g.Module("foraging")
+    m = g.Module(T.dir + "foraging")
     rng = Rng(0x666F7261)  # "fora"
-    fm = ForagingModel(T32)
-    tok, R, L = T32.tok, fm.R, fm.L
+    fm = ForagingModel(T)
+    tok, R, L = T.tok, fm.R, fm.L
     if rs.struct_names(rs.module_src("foraging"), "PreyItem") != PREY_FIELDS:
         raise SystemExit("gen: PreyItem's fields changed")
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     vals = [R(x) for x in (NAN, -INF, -1.0, -0.0, 0.0, F32_SUB, 0.5, 1.0, 2.0, 4.0, 5.0, 10.0, 120.0, 1e30, INF)]
     for e in vals:
@@ -3939,12 +3948,12 @@ def foraging_rows():
     seen = [(R(e), R(h)) for e, h in seen]
 
     def prey_doc(pi):
-        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(PREY_FIELDS, pi)) + "}"
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, T.width)}' for f, x in zip(PREY_FIELDS, pi)) + "}"
 
     docs = []
     for pi in seen:
         m.row("foraging::PreyItem::to_json", "A", [tok(x) for x in pi], [g.s(prey_doc(pi))])
-        v = ("struct", "PreyItem", [(f, ("f32", x)) for f, x in zip(PREY_FIELDS, pi)])
+        v = ("struct", "PreyItem", [(f, (T.ty, x)) for f, x in zip(PREY_FIELDS, pi)])
         m.row("foraging::PreyItem::debug", "A", [tok(x) for x in pi],
               [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
         if all(x == x and not math.isinf(x) for x in pi):
@@ -3958,7 +3967,7 @@ def foraging_rows():
             nodes = serde_struct(json_value(doc), PREY_FIELDS)
         except JsonRefused:
             nodes = None
-        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        xs = None if nodes is None else [json_node_float(n, T.width) for n in nodes]
         m.row("foraging::PreyItem::from_json", "A", [g.sb(doc)],
               [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs])
 
@@ -4035,15 +4044,15 @@ class LandscapeModel:
         return R(rclamp(q, 0.0, 1.0) - R(rclamp(risk, 0.0, 1.0) * L("0.8")))
 
 
-def landscape_rows():
+def landscape_rows(T=T32):
     """landscape.rs (M4 part 2), the f32 tier: perceived_risk (C, ln_1p) over densities, covers and refuge distances at
     their edges (NaN, ±inf, negative, ±0, the smallest subnormal) and draws; fear_foraging_efficiency,
     net_habitat_value (B) over their inputs' edges; group_dilution (B, the correctly rounded square root) over group
     sizes 0 to u32's maximum and past it (saturated, floored at 1); HabitatType's serde codec and Debug (A)."""
-    m = g.Module("landscape")
+    m = g.Module(T.dir + "landscape")
     rng = Rng(0x6C616E64)  # "land"
-    lm = LandscapeModel(T32)
-    tok, R, L = T32.tok, lm.R, lm.L
+    lm = LandscapeModel(T)
+    tok, R, L = T.tok, lm.R, lm.L
     kinds = enum_variants("landscape", "HabitatType")
     if kinds != HABITAT_TYPES:
         raise SystemExit(f"gen: HabitatType's variants changed: {kinds}")
@@ -4095,7 +4104,7 @@ def landscape_rows():
     # The M4 exit's scenario: giving-up densities on the landscape of fear (C, perceived_risk's ln_1p; inputs the
     # predator density, the cover, the distance to refuge and the hunger; outputs the risk, the giving-up density and
     # the foraging efficiency).
-    fm4 = ForagingModel(T32)
+    fm4 = ForagingModel(T)
     for pd in (0.2, 1.0, 3.0):
         for cv in ("0.0", "0.25", "0.5", "0.75", "1.0"):
             for dist in (0.0, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0):
@@ -4158,16 +4167,16 @@ class GameTheoryModel:
         return rclamp(R(L("1.0") - tax), 0.0, 1.0)
 
 
-def gametheory_rows():
+def gametheory_rows(T=T32):
     """gametheory.rs (M4 part 3), the f32 tier: hawk_dove_ess (B) over values and costs at their edges (NaN, ±inf, ±0,
     negative, the smallest subnormal) with the value at, below and above the cost; hawk_dove_payoff (B) for the four
     strategy pairs; bourgeois_payoff (A, D11's two parameters); war_of_attrition_duration and producer_payoff (B), the
     latter over group sizes 0 to u32's maximum and past it (saturated, floored at 1); ContestStrategy's serde codec and
     Debug (A)."""
-    m = g.Module("gametheory")
+    m = g.Module(T.dir + "gametheory")
     rng = Rng(0x67616D65)  # "game"
-    gm = GameTheoryModel(T32)
-    tok, R, L = T32.tok, gm.R, gm.L
+    gm = GameTheoryModel(T)
+    tok, R, L = T.tok, gm.R, gm.L
     kinds = enum_variants("gametheory", "ContestStrategy")
     if kinds != CONTEST_STRATEGIES:
         raise SystemExit(f"gen: ContestStrategy's variants changed: {kinds}")
@@ -4175,7 +4184,7 @@ def gametheory_rows():
         raise SystemExit("gen: bourgeois_payoff's unused parameter changed (ADR 002 row 9)")
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     vals = [R(x) for x in (NAN, -INF, -10.0, -1.0, -0.0, 0.0, F32_SUB, 0.5, 2.0, 5.0, 10.0, 20.0, 1e30, INF)]
     for v in vals:
@@ -4314,15 +4323,15 @@ class CoevolutionModel:
         return R(R(a * n) / R(L("1.0") + R(R(a * h) * n)))
 
 
-def coevolution_rows():
+def coevolution_rows(T=T32):
     """coevolution.rs (M4 part 4), the f32 tier: TraitMatchup's new (A) and its two advantages (B) over traits at their
     edges (NaN, ±inf, ±0, past [0, 1]); trait_pressure, red_queen_balance, encounter_rate and
     functional_response_type2 (B) over their inputs' edges and draws, Holling's curve up to saturation; the serde
     codecs and Debug of EcologicalRole, ArmsRaceTrait and TraitMatchup, the reader clamping (A, ADR 002 row 11)."""
-    m = g.Module("coevolution")
+    m = g.Module(T.dir + "coevolution")
     rng = Rng(0x636F6576)  # "coev"
-    cm = CoevolutionModel(T32)
-    tok, R, L = T32.tok, cm.R, cm.L
+    cm = CoevolutionModel(T)
+    tok, R, L = T.tok, cm.R, cm.L
     roles = enum_variants("coevolution", "EcologicalRole")
     traits = enum_variants("coevolution", "ArmsRaceTrait")
     if roles != ECOLOGICAL_ROLES or traits != ARMS_RACE_TRAITS:
@@ -4397,12 +4406,12 @@ def coevolution_rows():
 
     def mt_doc(mt):
         pred, prey, k = mt
-        return (f'{{"predator_trait":{rs.json_float(pred, 32)},"prey_trait":{rs.json_float(prey, 32)},'
+        return (f'{{"predator_trait":{rs.json_float(pred, T.width)},"prey_trait":{rs.json_float(prey, T.width)},'
                 f'"trait_type":"{traits[k]}"}}')
 
     def mt_value(mt):
         pred, prey, k = mt
-        return ("struct", "TraitMatchup", [("predator_trait", ("f32", pred)), ("prey_trait", ("f32", prey)),
+        return ("struct", "TraitMatchup", [("predator_trait", (T.ty, pred)), ("prey_trait", (T.ty, prey)),
                                            ("trait_type", ("unit", traits[k]))])
 
     seen = [cm.new(L("0.8"), L("0.5")) + (0,), cm.new(L("0.7"), L("0.6")) + (0,), (NAN, -1.0, 2), (INF, F32_SUB, 5),
@@ -4433,8 +4442,8 @@ def coevolution_rows():
             nodes = None
         out = None
         if nodes is not None:
-            pred = json_node_float(nodes[0], 32)
-            prey = json_node_float(nodes[1], 32)
+            pred = json_node_float(nodes[0], T.width)
+            prey = json_node_float(nodes[1], T.width)
             k = serde_unit(nodes[2], traits)
             if None not in (pred, prey, k):
                 out = mt_toks((rclamp(pred, 0.0, 1.0), rclamp(prey, 0.0, 1.0), k))
@@ -4515,16 +4524,16 @@ class MatingModel:
         return R(L("1.0") + R(self.t.log1p(ratio) * L("0.5")))
 
 
-def mating_rows():
+def mating_rows(T=T32):
     """mating.rs (M4 part 5), the f32 tier: FitnessTraits::attractiveness (B) with each field at its edges (NaN, ±inf,
     ±0, past [0, 1]) and draws; mate_acceptance (C, ln_1p) over traits, thresholds and competitions 0 to u32's maximum
     and past it, with the threshold at, beside and above the attractiveness; display_cost (B); selection_pressure (C,
     ln_1p) over ratios at their edges and a sweep through both of the log1p's paths; the serde codecs and Debug of
     MatingSystem, CourtshipPhase and FitnessTraits (A)."""
-    m = g.Module("mating")
+    m = g.Module(T.dir + "mating")
     rng = Rng(0x6D617469)  # "mati"
-    mm = MatingModel(T32)
-    tok, R, L = T32.tok, mm.R, mm.L
+    mm = MatingModel(T)
+    tok, R, L = T.tok, mm.R, mm.L
     systems = enum_variants("mating", "MatingSystem")
     phases = enum_variants("mating", "CourtshipPhase")
     if systems != MATING_SYSTEMS or phases != COURTSHIP_PHASES:
@@ -4536,7 +4545,7 @@ def mating_rows():
         return tuple(L(x) if isinstance(x, str) else R(x) for x in xs)
 
     def nb(x):
-        return [T32.next_down(x), x, T32.next_up(x)]
+        return [T.next_down(x), x, T.next_up(x)]
 
     good = ft_of("0.9", "0.85", "0.8", "0.7", "0.8")
     poor = ft_of("0.2", "0.1", "0.1", "0.3", "0.2")
@@ -4626,14 +4635,14 @@ def mating_rows():
                   [g.err("Deserialize") if k is None else g.e(name, values[k])])
 
     def ft_doc(ft):
-        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(FITNESS_FIELDS, ft)) + "}"
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, T.width)}' for f, x in zip(FITNESS_FIELDS, ft)) + "}"
 
     seen = [good, poor, bench, doc_ex, ones, zeros, ft_of(-0.0, NAN, INF, -INF, F32_SUB), ft_of(0.1, 1e-7, 3e38, -2.5, 1e30)]
     seen += [tuple(R(rng.unit()) for _ in range(5)) for _ in range(11)]
     docs = []
     for ft in seen:
         m.row("mating::FitnessTraits::to_json", "A", [tok(x) for x in ft], [g.s(ft_doc(ft))])
-        v = ("struct", "FitnessTraits", [(f, ("f32", x)) for f, x in zip(FITNESS_FIELDS, ft)])
+        v = ("struct", "FitnessTraits", [(f, (T.ty, x)) for f, x in zip(FITNESS_FIELDS, ft)])
         m.row("mating::FitnessTraits::debug", "A", [tok(x) for x in ft],
               [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
         if all(x == x and not math.isinf(x) for x in ft):
@@ -4651,7 +4660,7 @@ def mating_rows():
             nodes = serde_struct(json_value(d), FITNESS_FIELDS)
         except JsonRefused:
             nodes = None
-        xs = None if nodes is None else [json_node_float(n, 32) for n in nodes]
+        xs = None if nodes is None else [json_node_float(n, T.width) for n in nodes]
         m.row("mating::FitnessTraits::from_json", "A", [g.sb(d)],
               [g.err("Deserialize")] if xs is None or None in xs else [tok(x) for x in xs])
 
@@ -4727,16 +4736,16 @@ class GeneticsModel:
         return rclamp(R(acc / total), 0.0, 1.0)
 
 
-def genetics_rows():
+def genetics_rows(T=T32):
     """genetics.rs (M4 part 6), the f32 tier: HeritableTrait's new (A) and phenotype (B, on raw states) over their
     inputs' edges (NaN, ±inf, ±0, past [0, 1]) and draws; inherit_trait (B); BehavioralGenome's default_genome and
     Default (A); crossover (B) over default, drawn and edge parents with mutation sets; genome_fitness (B) over genomes,
     weights (the −0.0 sum seed, totals ≤ 0, NaN and inf among them) and environments; the serde codecs and Debug of
     HeritableTrait and BehavioralGenome, the readers clamping (A, ADR 002 row 11)."""
-    m = g.Module("genetics")
+    m = g.Module(T.dir + "genetics")
     rng = Rng(0x67656E65)  # "gene"
-    gm = GeneticsModel(T32)
-    tok, R, L = T32.tok, gm.R, gm.L
+    gm = GeneticsModel(T)
+    tok, R, L = T.tok, gm.R, gm.L
     src = rs.module_src("genetics")
     if rs.struct_names(src, "HeritableTrait") != HERITABLE_FIELDS:
         raise SystemExit("gen: HeritableTrait's fields changed")
@@ -4822,10 +4831,10 @@ def genetics_rows():
 
     # serde and Debug.
     def ht_doc(t):
-        return "{" + ",".join(f'"{f}":{rs.json_float(x, 32)}' for f, x in zip(HERITABLE_FIELDS, t)) + "}"
+        return "{" + ",".join(f'"{f}":{rs.json_float(x, T.width)}' for f, x in zip(HERITABLE_FIELDS, t)) + "}"
 
     def ht_value(t):
-        return ("struct", "HeritableTrait", [(f, ("f32", x)) for f, x in zip(HERITABLE_FIELDS, t)])
+        return ("struct", "HeritableTrait", [(f, (T.ty, x)) for f, x in zip(HERITABLE_FIELDS, t)])
 
     def genome_doc(genome):
         return "{" + ",".join(f'"{f}":{ht_doc(t)}' for f, t in zip(GENOME_FIELDS, genome)) + "}"
@@ -4857,7 +4866,7 @@ def genetics_rows():
         nodes = serde_struct(node, HERITABLE_FIELDS)
         if nodes is None:
             raise JsonRefused("no HeritableTrait")
-        xs = [json_node_float(n, 32) for n in nodes]
+        xs = [json_node_float(n, T.width) for n in nodes]
         if None in xs:
             raise JsonRefused("a field is no number")
         return gm.new(xs[0], xs[1])
@@ -4936,15 +4945,15 @@ class LifecycleModel:
         return self.allometric(mass, constant, self.L(dict(KLEIBER)[name]))
 
 
-def lifecycle_rows():
+def lifecycle_rows(T=T32):
     """lifecycle.rs (M4 part 7), the f32 tier: allometric_scale (C, powf) over masses, constants and exponents at their
     edges (NaN, ±inf, ±0, the smallest subnormal, negative) and draws; the three Kleiber laws (C) over masses at their
     edges, a sweep of masses through 2^−20 to 2^30 at the tests' constants, and draws; LifeStage's serde codec and Debug
     (A)."""
-    m = g.Module("lifecycle")
+    m = g.Module(T.dir + "lifecycle")
     rng = Rng(0x6C696665)  # "life"
-    lm = LifecycleModel(T32)
-    tok, R, L = T32.tok, lm.R, lm.L
+    lm = LifecycleModel(T)
+    tok, R, L = T.tok, lm.R, lm.L
     stages = enum_variants("lifecycle", "LifeStage")
     if stages != LIFE_STAGES:
         raise SystemExit(f"gen: LifeStage's variants changed: {stages}")
@@ -5091,16 +5100,16 @@ class CircadianModel:
         return R(diff * rate)
 
 
-def circadian_rows():
+def circadian_rows(T=T32):
     """circadian.rs (M5 part 1), the f32 tier: CircadianClock::new (A); activity_level and drive_modifier (C, cos) over
     the patterns, raw clocks (periods, offsets and amplitudes at their edges: NaN, ±inf, ±0, negative, past 1) and hours
     through the day and past it; zeitgeber_correction (B) over phases within a cycle, at and around ±half a period, a
     period and more apart, cumulative hours, and the period's and rate's edges; the serde codecs and Debug of
     ActivityPattern and CircadianClock (A)."""
-    m = g.Module("circadian")
+    m = g.Module(T.dir + "circadian")
     rng = Rng(0x63697263)  # "circ"
-    cm = CircadianModel(T32)
-    tok, R, L = T32.tok, cm.R, cm.L
+    cm = CircadianModel(T)
+    tok, R, L = T.tok, cm.R, cm.L
     pats = enum_variants("circadian", "ActivityPattern")
     if pats != ACTIVITY_PATTERNS:
         raise SystemExit(f"gen: ActivityPattern's variants changed: {pats}")
@@ -5165,7 +5174,7 @@ def circadian_rows():
                 z_row(cur, light, period, zrates[(i + j) % len(zrates)])
     for period in (R(24.0), R(30.0), R(1.0), R(7.0)):
         half = R(period * 0.5)
-        for d in [half, -half, T32.next_down(half), T32.next_up(half), T32.next_down(-half), T32.next_up(-half),
+        for d in [half, -half, T.next_down(half), T.next_up(half), T.next_down(-half), T.next_up(-half),
                   period, -period, R(period * 1.5), R(-period * 1.5), R(period * 2.5), R(period * 100.0)]:
             for cur in (R(0.0), R(3.0), R(1000.0)):
                 z_row(cur, R(cur + d), period, R(1.0))
@@ -5198,16 +5207,16 @@ def circadian_rows():
 
     def ck_doc(ck):
         k, period, offset, amp = ck
-        return (f'{{"pattern":"{pats[k]}","period_hours":{rs.json_float(period, 32)},'
-                f'"phase_offset":{rs.json_float(offset, 32)},"amplitude":{rs.json_float(amp, 32)}}}')
+        return (f'{{"pattern":"{pats[k]}","period_hours":{rs.json_float(period, T.width)},'
+                f'"phase_offset":{rs.json_float(offset, T.width)},"amplitude":{rs.json_float(amp, T.width)}}}')
 
     seen = [cm.new(k) for k in range(4)] + [(0, NAN, INF, -0.0), (2, R(12.42), R(-3.5), F32_SUB), (1, R(1e30), 0.0, 2.0)]
     seen += [(rng.int(0, 3), R(rng.uniform(1.0, 48.0)), R(rng.uniform(-12.0, 12.0)), R(rng.unit())) for _ in range(12)]
     cdocs = []
     for ck in seen:
         m.row("circadian::CircadianClock::to_json", "A", ck_toks(ck), [g.s(ck_doc(ck))])
-        v = ("struct", "CircadianClock", [("pattern", ("unit", pats[ck[0]])), ("period_hours", ("f32", ck[1])),
-                                          ("phase_offset", ("f32", ck[2])), ("amplitude", ("f32", ck[3]))])
+        v = ("struct", "CircadianClock", [("pattern", ("unit", pats[ck[0]])), ("period_hours", (T.ty, ck[1])),
+                                          ("phase_offset", (T.ty, ck[2])), ("amplitude", (T.ty, ck[3]))])
         m.row("circadian::CircadianClock::debug", "A", ck_toks(ck),
               [g.s(rs.debug_render(v, False)), g.s(rs.debug_render(v, True))])
         if all(x == x and not math.isinf(x) for x in ck[1:]):
@@ -5227,7 +5236,7 @@ def circadian_rows():
             nodes = None
         if nodes is not None:
             k = serde_unit(nodes[0], pats)
-            xs = [json_node_float(n, 32) for n in nodes[1:]]
+            xs = [json_node_float(n, T.width) for n in nodes[1:]]
             if k is not None and None not in xs:
                 out = ck_toks((k, xs[0], xs[1], xs[2]))
         m.row("circadian::CircadianClock::from_json", "A", [g.sb(d)], out or [g.err("Deserialize")])
@@ -5346,16 +5355,16 @@ class MigrationModel:
         return 3
 
 
-def migration_rows():
+def migration_rows(T=T32):
     """migration.rs (M5 part 2), the f32 tier: migratory_urge (C, sin) for every strategy over the whole year, days past
     it and outside u16's range (saturated), food and temperature at their edges (NaN, ±inf, ±0, past [0, 1]) and draws;
     migration_energy_cost (C, powf) over masses, flight and headwinds at their edges; season_from_day (A) over every day
     and past the year; the serde codecs and Debug of MigrationStrategy, Season, MigrationPhase and NavigationMethod
     (A)."""
-    m = g.Module("migration")
+    m = g.Module(T.dir + "migration")
     rng = Rng(0x6D696772)  # "migr"
-    mm = MigrationModel(T32)
-    tok, R, L = T32.tok, mm.R, mm.L
+    mm = MigrationModel(T)
+    tok, R, L = T.tok, mm.R, mm.L
     enums = {"MigrationStrategy": MIGRATION_STRATEGIES, "Season": SEASONS, "MigrationPhase": MIGRATION_PHASES,
              "NavigationMethod": NAVIGATION_METHODS}
     for name, want in enums.items():
@@ -5497,17 +5506,17 @@ class BridgeModel:
         return self.R(t * t)
 
 
-def bridge_rows():
+def bridge_rows(T=T32):
     """bridge.rs (M5 part 3), the f32 tier: every conversion over its inputs' edges (NaN, ±inf, ±0, the smallest
     subnormal, the largest finite value, each cut-off and the binary32 values beside it), a sweep through its working
     range and draws; target_to_direction's three components each over the edge pairs; the arrival radius's group size
     an `i:` token, saturated into u32's range; temperature_to_activity_scale (C, exp) through −12 to 52 °C by eighths;
     the footstep pair as two outputs."""
-    m = g.Module("bridge")
+    m = g.Module(T.dir + "bridge")
     rng = Rng(0x62726467)  # "brdg"
-    bm = BridgeModel(T32)
-    tok, R, L = T32.tok, bm.R, bm.L
-    up, down = T32.next_up, T32.next_down
+    bm = BridgeModel(T)
+    tok, R, L = T.tok, bm.R, bm.L
+    up, down = T.next_up, T.next_down
 
     edges = [NAN, -INF, -F32_MAX, R(-1.0), -0.0, 0.0, F32_SUB, R(0.5), R(1.0), R(3.0), F32_MAX, INF]
     for a in edges:
@@ -5634,7 +5643,7 @@ class SooratModel:
         return nx, nz, cell, maxd, occupied
 
 
-def soorat_rows():
+def soorat_rows(T=T32):
     """integration::soorat (M6 part 1), the f32 tier: SwarmField::from_agents (B) over cell sizes and bounds at their
     edges (NaN, ±inf, ±0, negative, the smallest subnormal, the largest finite, inverted, zero-extent), the MAX_CELLS
     cap and one past it on either axis and on the product, agents inside, on and past every edge and with non-finite
@@ -5643,10 +5652,11 @@ def soorat_rows():
     velocities; its outputs are the dimensions, the cell size, max_density, the occupied cells' count, a flag that every
     other cell is +0 in density and velocity (the port checks it; always 1 here), then each occupied cell's index,
     density and mean velocity."""
-    m = g.Module("soorat")
+    m = g.Module(T.dir + "soorat")
+    SO_T[0] = T
     rng = Rng(0x736F6F72)  # "soor"
-    sm = SooratModel(T32)
-    tok, R = T32.tok, sm.R
+    sm = SooratModel(T)
+    tok, R = T.tok, sm.R
 
     def row(pos, vel, gmin, gmax, cell):
         pos = [(R(a), R(b)) for a, b in pos]
@@ -5690,8 +5700,8 @@ def soorat_rows():
 
     # Agents at every edge of a 5 × 5 grid of 2 m cells: the minimum (and −0, and a negative subnormal, whose offset
     # rounds to −0), each cell boundary, just inside the maximum, on it and past it, and non-finite.
-    below = T32.next_down(R(10.0))
-    edge = [(0.0, 0.0), (-0.0, -0.0), (-F32_SUB, 1.0), (1.0, -F32_SUB), (2.0, 2.0), (T32.next_down(R(2.0)), 2.0),
+    below = T.next_down(R(10.0))
+    edge = [(0.0, 0.0), (-0.0, -0.0), (-F32_SUB, 1.0), (1.0, -F32_SUB), (2.0, 2.0), (T.next_down(R(2.0)), 2.0),
             (below, below), (10.0, 5.0), (5.0, 10.0), (10.0, 10.0), (-1.0, 5.0), (5.0, -1.0), (NAN, 5.0),
             (5.0, NAN), (INF, 5.0), (-INF, 5.0), (5.0, INF), (F32_MAX, 5.0), (-F32_MAX, 5.0), (4.0, 4.0)]
     evel = [(1.0, -1.0), (2.0, 0.5), (NAN, 0.0), (0.0, INF), (-3.0, 3.0)]
@@ -5719,7 +5729,7 @@ def soorat_rows():
     row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (4194305.0, 0.0), 1.0)
     row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (0.0, 4194305.0), 1.0)
     row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (4096.0, 4096.0), 1.0)
-    row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (2048.0, 2048.0), T32.next_down(R(1.0)))
+    row([(0.0, 0.0)], [(1.0, 1.0)], (0.0, 0.0), (2048.0, 2048.0), T.next_down(R(1.0)))
 
     # Draws: grids of up to 60 m a side in cells of 0.25 to 8 m, up to 30 agents within 10 m of the grid.
     for _ in range(150):
@@ -5737,6 +5747,7 @@ def soorat_rows():
     soorat_codec_rows(m)
     soorat_clone_rows(m)
     soorat_lossy_eq_rows(m)
+    SO_T[0] = T32
     return m
 
 
@@ -5761,27 +5772,31 @@ def so_fields_checked():
             raise SystemExit(f"gen: soorat's {ty} fields changed")
 
 
+# The tier the soorat helpers below build their values, tokens, JSON and Debug at: soorat_rows sets it for its run.
+SO_T = [T32]
+
+
 def so_viz(px, py, pz, hx, hy, hz, state, speed, alert):
-    R = T32.rnd
+    R = SO_T[0].rnd
     return (tuple(R(x) for x in (px, py, pz)), tuple(R(x) for x in (hx, hy, hz)), state, R(speed), R(alert))
 
 
 def so_region(cx, cz, r, owner, st):
-    R = T32.rnd
+    R = SO_T[0].rnd
     return (R(cx), R(cz), R(r), owner, R(st))
 
 
 def so_node(i, px, pz, rank, role):
-    R = T32.rnd
+    R = SO_T[0].rnd
     return (i, R(px), R(pz), R(rank), role)
 
 
 def so_edge(f, t, rel, st):
-    return (f, t, rel, T32.rnd(st))
+    return (f, t, rel, SO_T[0].rnd(st))
 
 
 def so_path(wps, ts, label):
-    R = T32.rnd
+    R = SO_T[0].rnd
     return ([tuple(R(x) for x in w) for w in wps], [R(t) for t in ts], label)
 
 
@@ -5790,26 +5805,26 @@ def so_list_toks(xs, item_toks):
 
 
 def so_viz_toks(v):
-    tok = T32.tok
+    tok = SO_T[0].tok
     return [tok(x) for x in v[0] + v[1]] + [g.sb(v[2]), tok(v[3]), tok(v[4])]
 
 
 def so_region_toks(r):
-    tok = T32.tok
+    tok = SO_T[0].tok
     return [tok(r[0]), tok(r[1]), tok(r[2]), g.i(r[3]), tok(r[4])]
 
 
 def so_node_toks(n):
-    tok = T32.tok
+    tok = SO_T[0].tok
     return [g.i(n[0]), tok(n[1]), tok(n[2]), tok(n[3]), g.sb(n[4])]
 
 
 def so_edge_toks(e):
-    return [g.i(e[0]), g.i(e[1]), g.sb(e[2]), T32.tok(e[3])]
+    return [g.i(e[0]), g.i(e[1]), g.sb(e[2]), SO_T[0].tok(e[3])]
 
 
 def so_path_toks(pth):
-    tok = T32.tok
+    tok = SO_T[0].tok
     wps, ts, label = pth
     return [g.i(len(wps))] + [tok(x) for w in wps for x in w] + [g.i(len(ts))] + [tok(x) for x in ts] + [g.sb(label)]
 
@@ -5819,7 +5834,7 @@ def so_graph_toks(gr):
 
 
 def so_swarm_toks(sf):
-    tok = T32.tok
+    tok = SO_T[0].tok
     d, vel, dims, cs, md = sf
     return ([g.i(dims[0]), g.i(dims[1]), tok(cs), tok(md), g.i(len(d))] + [tok(x) for x in d] + [g.i(len(vel))]
             + [tok(x) for p in vel for x in p])
@@ -5864,7 +5879,7 @@ def so_graph_eq(a, b):
 
 def so_values():
     """The values the equality and codec rows share, by type."""
-    R, up = T32.rnd, T32.next_up
+    R, up = SO_T[0].rnd, SO_T[0].next_up
     v0 = so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
     v4 = so_viz(1.0, 0.0, 2.0, 1.0, 0.0, 0.0, b"Fleeing", 1.5, 0.3)
     v3 = so_viz(NAN, 0.0, 2.0, 1.0, 0.0, 0.0, b"Foraging", 1.5, 0.3)
@@ -5932,7 +5947,7 @@ def soorat_eq_rows(m):
 
 
 def so_jf(x):
-    return rs.json_float(x, 32)
+    return rs.json_float(x, SO_T[0].width)
 
 
 def so_jarr(xs):
@@ -5974,7 +5989,7 @@ def so_json(name, v):
 
 
 def so_dbg_floats(xs):
-    return ("list", [("f32", x) for x in xs])
+    return ("list", [(SO_T[0].ty, x) for x in xs])
 
 
 def so_debug_value(name, v):
@@ -5983,12 +5998,12 @@ def so_debug_value(name, v):
         return ("str", rs.from_utf8_lossy(raw))
     if name == "AgentViz":
         return ("struct", name, [("position", so_dbg_floats(v[0])), ("heading", so_dbg_floats(v[1])),
-                                 ("state", text(v[2])), ("speed", ("f32", v[3])), ("alertness", ("f32", v[4]))])
+                                 ("state", text(v[2])), ("speed", (SO_T[0].ty, v[3])), ("alertness", (SO_T[0].ty, v[4]))])
     if name == "AgentField":
         return ("struct", name, [("agents", ("list", [so_debug_value("AgentViz", x) for x in v]))])
     if name == "TerritoryRegion":
-        return ("struct", name, [("center", so_dbg_floats(v[:2])), ("radius", ("f32", v[2])),
-                                 ("owner_id", ("int", v[3] & U64_MASK)), ("strength", ("f32", v[4]))])
+        return ("struct", name, [("center", so_dbg_floats(v[:2])), ("radius", (SO_T[0].ty, v[2])),
+                                 ("owner_id", ("int", v[3] & U64_MASK)), ("strength", (SO_T[0].ty, v[4]))])
     if name == "TerritoryMap":
         return ("struct", name, [("territories", ("list", [so_debug_value("TerritoryRegion", x) for x in v]))])
     if name == "MigrationPath":
@@ -5996,17 +6011,17 @@ def so_debug_value(name, v):
                                  ("timestamps", so_dbg_floats(v[1])), ("label", text(v[2]))])
     if name == "SocialNode":
         return ("struct", name, [("id", ("int", sat_u32(v[0]))), ("position", so_dbg_floats(v[1:3])),
-                                 ("rank", ("f32", v[3])), ("role", text(v[4]))])
+                                 ("rank", (SO_T[0].ty, v[3])), ("role", text(v[4]))])
     if name == "SocialEdge":
         return ("struct", name, [("from", ("int", sat_u32(v[0]))), ("to", ("int", sat_u32(v[1]))),
-                                 ("relation", text(v[2])), ("strength", ("f32", v[3]))])
+                                 ("relation", text(v[2])), ("strength", (SO_T[0].ty, v[3]))])
     if name == "SocialGraph":
         return ("struct", name, [("nodes", ("list", [so_debug_value("SocialNode", x) for x in v[0]])),
                                  ("edges", ("list", [so_debug_value("SocialEdge", x) for x in v[1]]))])
     d, vel, dims, cs, md = v
     return ("struct", name, [("density", so_dbg_floats(d)), ("velocity", ("list", [so_dbg_floats(p) for p in vel])),
                              ("dimensions", ("list", [("int", dims[0] & U64_MASK), ("int", dims[1] & U64_MASK)])),
-                             ("cell_size", ("f32", cs)), ("max_density", ("f32", md))])
+                             ("cell_size", (SO_T[0].ty, cs)), ("max_density", (SO_T[0].ty, md))])
 
 
 def so_read(name, node):
@@ -6015,7 +6030,7 @@ def so_read(name, node):
     def floats(x, n=None):
         if not isinstance(x, list) or (n is not None and len(x) != n):
             return None
-        xs = [json_node_float(e, 32) for e in x]
+        xs = [json_node_float(e, SO_T[0].width) for e in x]
         return None if None in xs else xs
 
     def text(x):
@@ -6032,15 +6047,15 @@ def so_read(name, node):
         return None
     if name == "AgentViz":
         pos, head, st = floats(nodes[0], 3), floats(nodes[1], 3), text(nodes[2])
-        sp, al = json_node_float(nodes[3], 32), json_node_float(nodes[4], 32)
+        sp, al = json_node_float(nodes[3], SO_T[0].width), json_node_float(nodes[4], SO_T[0].width)
         if None in (pos, head, st, sp, al):
             return None
         return (tuple(pos), tuple(head), st, sp, al)
     if name in ("AgentField", "TerritoryMap"):
         return items(nodes[0], lambda e: so_read("AgentViz" if name == "AgentField" else "TerritoryRegion", e))
     if name == "TerritoryRegion":
-        c, r, o, st = floats(nodes[0], 2), json_node_float(nodes[1], 32), json_node_uint(nodes[2], 64), \
-            json_node_float(nodes[3], 32)
+        c, r, o, st = floats(nodes[0], 2), json_node_float(nodes[1], SO_T[0].width), json_node_uint(nodes[2], 64), \
+            json_node_float(nodes[3], SO_T[0].width)
         if None in (c, r, o, st):
             return None
         return (c[0], c[1], r, u64_word(o), st)
@@ -6050,14 +6065,14 @@ def so_read(name, node):
             return None
         return ([tuple(w) for w in wps], ts, lab)
     if name == "SocialNode":
-        i, pos, rank, role = json_node_uint(nodes[0], 32), floats(nodes[1], 2), json_node_float(nodes[2], 32), \
+        i, pos, rank, role = json_node_uint(nodes[0], 32), floats(nodes[1], 2), json_node_float(nodes[2], SO_T[0].width), \
             text(nodes[3])
         if None in (i, pos, rank, role):
             return None
         return (i, pos[0], pos[1], rank, role)
     if name == "SocialEdge":
         f, t, rel, st = json_node_uint(nodes[0], 32), json_node_uint(nodes[1], 32), text(nodes[2]), \
-            json_node_float(nodes[3], 32)
+            json_node_float(nodes[3], SO_T[0].width)
         if None in (f, t, rel, st):
             return None
         return (f, t, rel, st)
@@ -6069,7 +6084,7 @@ def so_read(name, node):
     d, vel = floats(nodes[0]), items(nodes[1], lambda e: floats(e, 2))
     dims = nodes[2] if isinstance(nodes[2], list) and len(nodes[2]) == 2 else None
     dims = None if dims is None else [json_node_uint(e, 64) for e in dims]
-    cs, md = json_node_float(nodes[3], 32), json_node_float(nodes[4], 32)
+    cs, md = json_node_float(nodes[3], SO_T[0].width), json_node_float(nodes[4], SO_T[0].width)
     if d is None or vel is None or dims is None or None in dims or cs is None or md is None:
         return None
     return (d, [tuple(p) for p in vel], (u64_word(dims[0]), u64_word(dims[1])), cs, md)
@@ -6098,7 +6113,7 @@ def so_canon(name, v):
 def so_codec_values():
     """The codec rows' values (the equality rows', texts over every escaping branch, non-finite floats, and
     SwarmFields built raw), shared with the clone rows (2.0.1)."""
-    R = T32.rnd
+    R = SO_T[0].rnd
     values = so_values()
     texts = [b'say "hi" \\ there', b"tab\there\nnewline\r\x01\x1f\x7f", "café ́ \U0001f600 ‍  ".encode(),
              b"Forag\xff\xc0\xe2\x82 bad", b"", b"\xf0\x9f\x98"]
@@ -6107,7 +6122,7 @@ def so_codec_values():
     values["SocialNode"] = values["SocialNode"] + [so_node(5, 0.25, -0.25, 0.5, t) for t in texts[:3]]
     values["SocialEdge"] = values["SocialEdge"] + [so_edge(3, 4, t, INF) for t in texts[:3]]
     values["TerritoryRegion"] = values["TerritoryRegion"] + [so_region(1e-7, 1e16, INF, u64_word(1 << 63), -0.0)]
-    sm = SooratModel(T32)
+    sm = SooratModel(SO_T[0])
 
     def built(pos, vel, gmin, gmax, cell):
         nx, nz, cs, maxd, occ = sm.from_agents([(R(a), R(b)) for a, b in pos], [(R(a), R(b)) for a, b in vel],
@@ -7220,6 +7235,14 @@ MODULES = [("constants", constants), ("math", math_rows), ("midpoints", midpoint
            ("bhava", bhava_rows)]
 
 
+# The f64 tier's module rows (M8, 2.1.0): each f32-tier module's builder run at binary64, into tests/golden/f64/
+# (modules.txt lists them as `f64/<module>`; tests/f64/parity.tcyr replays them, tests/parity.tcyr skips them). The
+# shared files' rows (math, json, debug, the constants) already hold both tiers. bhava's rows stay binary32: they model
+# bhava 2.1.0's bridge, whose types are 1.2.0's.
+F64_MODULES = [(name, build) for name, build in MODULES
+               if name not in ("constants", "math", "midpoints", "error", "logging", "json", "debug", "bhava")]
+
+
 def outputs():
     """{relative path: text} of every generated file."""
     bad = rs.double_rounding_literals()
@@ -7229,6 +7252,8 @@ def outputs():
     for name, build in MODULES:
         mod = build()
         out[f"tests/golden/{name}.tsv"] = mod.render(MPFR, REGENERATE)
+    for name, build in F64_MODULES:
+        out[f"tests/golden/f64/{name}.tsv"] = build(T64).render(MPFR, REGENERATE)
     out["src/constants.cyr"] = constants_data()
     out["src/ucd.cyr"] = ucd_data()
     for module in MODULE_DATA:
@@ -7237,7 +7262,7 @@ def outputs():
     out.update(examples_expected())
     out["tests/golden/modules.txt"] = (
         "# jantu golden corpus: one module per line; tests/parity.tcyr replays each\n"
-        + "".join(f"{name}\n" for name, _ in MODULES))
+        + "".join(f"{name}\n" for name, _ in MODULES) + "".join(f"f64/{name}\n" for name, _ in F64_MODULES))
     return out
 
 

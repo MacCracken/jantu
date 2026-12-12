@@ -18,7 +18,7 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 | M7 | the f32 tier: the same types as 1.2.0, correctly rounded at binary32 (done 2026-12-03: the four examples, the docs for Cyrius, class F (1), the benchmark record, the release) | **2.0.0** |
 | P(-1) | the hardening pass on 2.0.0: an audit of `src/`, the tooling and the docs, and its repairs ([`audit-2.0.1.md`](audit-2.0.1.md); done 2026-12-04) | **2.0.1** |
 | — | a patch for bhava's Cyrius port: kimiya 2.0.2 and pramana 2.0.2 re-vendored (kimiya's tables as `const` literals: no static data), bhava 2.1.0's call shapes, bhava recorded as a Cyrius consumer (done 2026-12-09) | **2.0.2** |
-| M8 | the f64 tier (`jnt64_*`), generated from the f32 source, after 2.0.2. bhava needs it for its 3.1.0 (its M12) f64 `instinct` bridge, which calls the `jnt64_*` twins of the names its f32 bridge calls | **2.1.0** |
+| M8 | the f64 tier (`jnt64_*`), generated from the f32 source, after 2.0.2: `[lib.f64]` (`dist/jantu-f64.cyr`, standalone) and `[lib.dual]` (`dist/jantu-dual.cyr`), the f64 golden corpus, suites, benches and fuzzing; for bhava 3.1.0's (its M12) f64 `instinct` bridge, which calls the `jnt64_*` twins of the names its f32 bridge calls (done 2026-12-11) | **2.1.0** |
 
 ## Completed
 
@@ -79,6 +79,8 @@ reads ships opt-in (a new function or parameter, the old behaviour kept) or is a
 - **2.0.2** (done 2026-12-09): kimiya 2.0.2 and pramana 2.0.2 re-vendored (kimiya's tables as `const` string
   literals, a signaling NaN quieted), bhava 2.1.0's call shapes, and bhava's Cyrius port recorded as a consumer.
   Every non-NaN result is 2.0.1's.
+- **2.1.0** (done 2026-12-11): the f64 tier (M8), generated from the f32 source; `dist/jantu-f64.cyr` and
+  `dist/jantu-dual.cyr`. The f32 tier's results are 2.0.2's.
 - **After 2.1.0**: replace the tooling's reads of `rust-old/` (gen.py through `rustsrc.py`, the ledgers,
   `bench_record.py`, `libm_model.py`, the probes) with a committed extract, then delete `rust-old/` (the maintainer).
   Move the zugot recipe to the Cyrius bundle; a deprecation notice for crates.io 1.2.x.

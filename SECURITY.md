@@ -2,11 +2,12 @@
 
 ## Scope
 
-Jantu 2.0.x is a Cyrius library of creature-behavior computation: instincts, drives, social and group dynamics,
-ecology, life history, rhythms and movement, and visualization data for soorat. Its one bundle (`[lib]`,
-`dist/jantu.cyr`) does no network I/O. It reads one environment variable (`JANTU_LOG`, once, in `jnt_log_init`)
+Jantu 2.x is a Cyrius library of creature-behavior computation: instincts, drives, social and group dynamics,
+ecology, life history, rhythms and movement, and visualization data for soorat. Its bundles (`[lib]`,
+`dist/jantu.cyr`, the f32 tier; from 2.1.0 `[lib.f64]`, `dist/jantu-f64.cyr`, and `[lib.dual]`,
+`dist/jantu-dual.cyr`, the same code generated at binary64) do no network I/O. It reads one environment variable (`JANTU_LOG`, once, in `jnt_log_init`)
 through the stdlib's `getenv`, which on Linux reads `/proc/self/environ`; that is the only file it reads. It also
-reads JSON documents a caller hands it. The Rust crate 1.2.0 is frozen in `rust-old/` as the
+reads JSON documents a caller hands it (each tier has its readers; both are fuzzed). The Rust crate 1.2.0 is frozen in `rust-old/` as the
 port's functional spec, and gets no further releases.
 
 ## Attack Surface
@@ -25,7 +26,8 @@ port's functional spec, and gets no further releases.
 
 | Version | Supported |
 |---------|-----------|
-| 2.0.x (Cyrius) | Yes — the current release; fixes land here |
+| 2.1.x (Cyrius) | Yes — the current release; fixes land here |
+| 2.0.x (Cyrius) | No — 2.1.0 is additive and its f32 tier gives 2.0.2's results: upgrade |
 | 1.2.x (Rust) | Final release, frozen as the port's functional spec; no further Rust releases |
 | < 1.2 | No |
 

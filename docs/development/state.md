@@ -5,11 +5,10 @@
 
 ## Version
 
-**2.0.2** in `VERSION` (2026-12-09): a patch on 2.0.1 for bhava's Cyrius port, the first Cyrius consumer: kimiya
-2.0.2 and pramana 2.0.2 re-vendored (kimiya's tables as `const` string literals, which count as no static data; a
-signaling NaN quieted), bhava 2.1.0's call shapes, and bhava recorded as a consumer. Every non-NaN result is 2.0.1's.
-The tag is the maintainer's. 2.1.0 (M8) adds the
-f64 tier. The Rust crate 1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release, and the functional spec for the
+**2.1.0** in `VERSION` (2026-12-11): M8, the f64 tier (`jnt64_*`, `Jnt64*`, `JNT64_*`), generated from the f32
+source and shipped as `dist/jantu-f64.cyr` (`[lib.f64]`, standalone) and `dist/jantu-dual.cyr` (`[lib.dual]`, both
+tiers). The f32 tier's results are 2.0.2's. The tag is the maintainer's. 2.0.2 (2026-12-09) was the patch for bhava's
+Cyrius port. The Rust crate 1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release, and the functional spec for the
 port.
 
 ## Port progress
@@ -69,7 +68,32 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | 2.0.1 part 4: math and modules (audit X1–X5, M1–M6, S7): one rounding past 2^53, one NaN, three speedups | done 2026-12-04 |
 | 2.0.1 part 5: tooling (CI, the gates) and the 2.0.1 release | done 2026-12-04: **2.0.1** |
 | 2.0.2: kimiya 2.0.2 and pramana 2.0.2 re-vendored, bhava 2.1.0's call shapes, bhava as a Cyrius consumer | done 2026-12-09: **2.0.2** |
-| M8: release 2.1.0, the f64 tier | next |
+| M8: release 2.1.0, the f64 tier: the bundles, the f64 corpus and harness, bench twins, fuzzing, class F (2) | done 2026-12-11: **2.1.0** |
+
+**M8, 2026-12-11: release 2.1.0, the f64 tier.** M8 complete (ADR 005, as built at M8).
+- **Bundles:** `gen_f64.py` writes `[lib.f64]` (`[lib]` with each f32-tier module replaced by its twin) and `[lib.dual]`
+  (`[lib]`, then the twins) into `cyrius.cyml`; `cyrius distlib` writes `dist/jantu-f64.cyr` (12,477 lines) and
+  `dist/jantu-dual.cyr` (17,545). `--build` compiles both warning-free; `dce_check.py` builds a consumer of
+  `dist/jantu-f64.cyr` alone (no f32-tier function in it) on the twins of bhava's bridge calls, and one of
+  `dist/jantu-dual.cyr` calling both tiers.
+- **f64 corpus:** `gen.py`'s 23 module builders take the tier (the f32 files byte for byte as before) and write
+  `tests/golden/f64/` at binary64: 92,768 rows (A 13,367, B 50,581, C 25,498, T 3,322); 270,379 rows in all.
+- **Harness:** `tests/parity.tcyr` split into `tests/parity_shared.cyr` (the shared dispatchers, both harnesses) and
+  `tests/parity_tier.cyr` (the module dispatchers, under the f32 conventions), which `gen_f64.py` transforms into
+  `tests/f64/parity_tier.cyr` beside the generated driver `tests/f64/parity.tcyr`. Every f64 row at 0 ulp; a one-ulp
+  change to a golden row fails it.
+- **Benches:** `tests/f64/jantu.bcyr` generated (names ending " (f64)"); the binary32 primitives' benches moved to
+  `tests/crf32.bcyr` (their exact paths have no f64 twin, and `gen_f64.py` now refuses the call);
+  `bench_record.py` checks 56 of 56 twins in both tiers and prints the f64 column.
+- **Fuzz:** every f64-tier reader, with a write-back and re-read (`fuzz_f64`), under `--poison=ab --bounds`.
+- **Class F (2):** `tests/precision.tcyr` runs six of P6's stall points in both tiers: the f32 tier stalls as 1.2.0
+  does, the f64 tier moves. `docs/guides/precision.md` says which tier to choose. Surface parity checks 322 of 322
+  f32-tier names have their twins.
+- **Gates:** `scripts/gates.sh` ran every step in 755 s: both parity summaries clean and identical on x86_64 ELF,
+  `--bounds`, PE and aarch64, 57 test files with 0 warning lines on each, coverage 615 of 615 functions, fuzz,
+  cleanliness, probes, surface parity and the ledger clean. `cyrius audit` failed its docs step (the fuzz harness's
+  `main` had lost its comment to `fuzz_f64`, and two new files' `main` had none); with the three comments it passes,
+  and the steps a comment can reach were re-run clean.
 
 **2.0.2, 2026-12-08–09: a patch for bhava's Cyrius port** (port-parity.md §43). 2.0.2 complete.
 - **kimiya 2.0.2 and pramana 2.0.2 re-vendored** (tags `a4e70e2`, `1b34d37`), the two tags together:
@@ -999,13 +1023,16 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
     `src/debug.cyr` and `src/logging.cyr`;
   - the f32 tier: all 23 modules, `src/<module>.cyr` by hand, each with its `_shared.cyr` (bridge has none) and, where
     it has constructor literals, a generated `_data.cyr`;
-  - the generated f64 tier, `src/f64/` (23 modules, 4,813 lines), shipping at 2.1.0;
+  - the generated f64 tier, `src/f64/` (23 modules), shipped from 2.1.0;
   - the smoke stub, `src/main.cyr`.
-- **Bundle:** `dist/jantu.cyr` (`[lib]`), with `dist/jantu.deps` for consumers' `cyrius deps`.
+- **Bundles:** `dist/jantu.cyr` (`[lib]`), `dist/jantu-f64.cyr` (`[lib.f64]`) and `dist/jantu-dual.cyr`
+  (`[lib.dual]`), each with its `.deps` for consumers' `cyrius deps`.
 
 ## Tests
 
-The parity corpus: **177,611 rows** in 31 modules, all ok at 0 ulp on x86_64 ELF, `--bounds`, PE and aarch64:
+The parity corpus: **270,379 rows**, all ok on x86_64 ELF, `--bounds`, PE and aarch64, in two harnesses: the f64
+tier's **92,768** (`tests/golden/f64/`, 23 modules, every row at 0 ulp; `tests/f64/parity.tcyr`, generated) and
+**177,611** in 31 modules (`tests/parity.tcyr`), the f32 tier's and the shared files':
 constants 17, math 13,600, midpoints 32, error 1,101, logging 140, json 42,177, debug 25,342, stress 5,791, instinct
 1,319, survival 4,781, habituation 9,585, memory 8,881, social 6,207, contagion 5,064, kin 3,845, pack 2,600, swarm
 2,957, territory 1,582, signals 4,270, foraging 3,734, landscape 2,241, gametheory 3,573, coevolution 4,003, mating
@@ -1014,16 +1041,18 @@ constants 17, math 13,600, midpoints 32, error 1,101, logging 140, json 42,177, 
   own call shapes), coevolution 101, social 82, gametheory 82, instinct 81, swarm 80, signals 79, mating 77, logging
   75, contagion 73, memory 71, foraging 64, stress 61, kin 58, habituation 57, genetics 50, lifecycle 46, landscape
   46, bridge 45, pack 44, survival 41, territory 34, debug 34, integration 23, math 17 and the smoke suite 2. With the
-  23 module suites' f64 twins in `tests/f64/` and the parity corpus, `cyrius test` passes 55 files.
+  23 module suites' f64 twins in `tests/f64/`, both parity harnesses and `tests/precision.tcyr` (12: the two tiers at
+  P6's stall points), `cyrius test` passes 57 files.
 - **Rust test ledger** (`rust-test-ledger.md`): **363 of 363** ported (258 unit and integration, 105 doc), and the 4
   examples. **Surface parity:** every public Rust item has its Cyrius name.
 - **Examples:** `scripts/examples.sh`, 4 of 4 outputs identical to gen.py's `.expected`. **Doc snippets:**
   `scripts/doc_snippets.py` builds and runs every Cyrius block in the README and the guides.
 - **Fuzz:** 50,000 inputs over 81 seeds (`tests/jantu.fcyr`): every reader, every text writer, `JANTU_LOG`, and each
-  module's functions bounded on the input's bits.
+  module's functions bounded on the input's bits; from 2.1.0 every f64-tier reader too (9,730 values read).
 - **Cross-checks:** `logging_xcheck.py` (59 forms against Rust's filter), `json_xcheck.py` (31,972 rows serde_json
   recorded) and `debug_xcheck.py` (rustc's Debug of 9,436 floats and 49 structs; 12,030 Display values).
-- **Probes** P0–P11, the DCE check and coverage (596 of 599 functions) are gated in `scripts/gates.sh`.
+- **Probes** P0–P11, the DCE check (and the f64 and dual bundles' consumers) and coverage (615 of 615 functions) are
+  gated in `scripts/gates.sh`.
 
 ## Dependencies
 
@@ -1044,18 +1073,14 @@ constants 17, math 13,600, midpoints 32, error 1,101, logging 140, json 42,177, 
   constructors, `jnt_behavioral_genome_default_genome`, `jnt_circadian_clock_activity_level`,
   `jnt_territorial_response` and `jnt_hierarchy_position_from_json`. `tests/bhava_compat.cyr` and
   `tests/golden/bhava.tsv` hold its call shapes (bhava 2.1.0's `src/compat.rs`). Its 3.1.0 (its M12) f64 `instinct`
-  bridge needs this library's 2.1.0 (`jnt64_*`). A rename, a renumbered member or a model change reaching these is
+  bridge takes this library's 2.1.0: `dist/jantu-f64.cyr`, through a dependency entry of its own (a feature brings in
+  every module its dependency lists), or `dist/jantu-dual.cyr` for both tiers in one program. Every name its f32
+  bridge calls has its twin there (`dce_check.py` builds the four calls). A rename, a renumbered member or a model change reaching these is
   versioned and announced to bhava (roadmap, 2.2).
 - **Rust crate 1.x** (crates.io): kiran, and bhava's Rust releases (2.1.0 resolves jantu 1.2.0, optional `instinct`
   feature).
 
 ## Next
 
-Tag 2.0.2 (the maintainer's); bhava re-pins it. Then M8: release 2.1.0, the f64 tier (port plan §7's M8 row), which
-bhava's 3.1.0 waits on. Every module's twin is already generated, compiled and tested in both tiers; M8 adds:
-- the f64 golden rows (`gen.py`'s 64-bit models, gated at 0 ulp);
-- the `_jnt64_cr_*` primitives exposed, and `[lib.f64]` and `[lib.dual]`;
-- the class F (2) report, with P6's stall table in both tiers;
-- `docs/guides/precision.md` and `VERSION` 2.1.0.
-
-In parts. After 2.1.0, the tooling's reads of `rust-old/` move to a committed extract (roadmap).
+Tag 2.1.0 (the maintainer's); bhava re-pins it for its 3.1.0's f64 `instinct` bridge. After 2.1.0, the tooling's reads
+of `rust-old/` move to a committed extract (roadmap), then 2.2's model changes.

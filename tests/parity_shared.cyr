@@ -1,0 +1,543 @@
+# parity_shared.cyr — the parity harnesses' shared dispatchers and helpers: the rows of the files both tiers share
+# (error, json, math, logging, debug) and the helpers every dispatcher uses. Hand-written, never transformed: both
+# tests/parity.tcyr (the f32 tier) and tests/f64/parity.tcyr (the f64 tier, generated) include it, after
+# tests/parity_core.cyr. It names no f32-tier function or type, so each harness links it with its own tier (M8).
+
+#must_use
+fn _par_error_name(code): i64 {
+    return jnt_error_name(code);
+}
+
+# ── inputs ──────────────────────────────────────────────────────────────────────────
+
+# Input token k, an `s:` token, decoded into a fresh buffer (a NUL byte allowed); its length goes to *lenp. 0 if the
+# token is no `s:` token or an escape is malformed. (mastishk's, from rasayan's tests/parity.tcyr.)
+fn _par_in_bytes(k, lenp): i64 {
+    var at = k * 8;
+    if (k >= _par_in_n || load64(_par_in_k + at) != 115) { return 0; }
+    var p = load64(_par_in_v + at);
+    var len = load64(_par_in_l + at);
+    var out = alloc(len + 1);
+    if (out == 0) { return 0; }
+    var n = 0;
+    var j = 0;
+    while (j < len) {
+        var c = load8(p + j);
+        if (c == 37) {
+            if (j + 2 >= len) { return 0; }
+            var hi = _par_hex_upper(load8(p + j + 1));
+            var lo = _par_hex_upper(load8(p + j + 2));
+            if (hi < 0 || lo < 0) { return 0; }
+            c = hi * 16 + lo;
+            j = j + 3;
+        } else {
+            j = j + 1;
+        }
+        store8(out + n, c);
+        n = n + 1;
+    }
+    store64(lenp, n);
+    return out;
+}
+
+# Appends a NUL-terminated string result.
+fn _par_got_cstr(p) {
+    _par_got_text(p, strlen(p));
+    return 0;
+}
+
+# ── error rows ──────────────────────────────────────────────────────────────────────
+
+# The bytes every error row's text is written into: the longest golden text is under 200 bytes.
+const _PAR_TEXT_CAP = 1024;
+
+# Appends the text in builder sb as the row's result, after checking the writer's returned length `want` against what
+# it wrote (every golden text fits _PAR_TEXT_CAP, so a cut or a miscount is a failure: -1). Returns 1.
+fn _par_text(sb, want): i64 {
+    if (want != load64(sb + 8)) { return 0 - 1; }
+    _par_got_text(load64(sb), load64(sb + 8));
+    return 1;
+}
+
+# The code whose Rust variant name is the bytes [p, p + n), or -1.
+#must_use
+fn _par_error_code(p, n): i64 {
+    var c = 0;
+    while (c < JNT_ERR_COUNT) {
+        if (_par_eq(p, n, jnt_error_name(c)) == 1) { return c; }
+        c = c + 1;
+    }
+    return 0 - 1;
+}
+
+# The `e:` token text `JantuError.<Variant>` of an error code, in fresh memory.
+fn _par_variant_tok(code): i64 {
+    var name = jnt_error_name(code);
+    var n = strlen(name);
+    var out = alloc(n + 12);
+    memcpy(out, "JantuError.", 11);
+    memcpy(out + 11, name, n);
+    store8(out + 11 + n, 0);
+    return out;
+}
+
+# One `error::JantuError::from_json` row: the document [p, p + n) read back, its variant and text, or the error.
+fn _par_error_from_json(p, n): i64 {
+    var tb = alloc(n + 1);
+    var out: JntError;
+    var t, v = jnt_error_from_json(p, n, &out, tb, n);
+    if (is_err_result(t) == 1) {
+        _par_got_err(v);
+        return 1;
+    }
+    if (v != out.len || out.text != tb) { return 0 - 1; }
+    _par_got_e(_par_variant_tok(out.code));
+    _par_got_text(out.text, out.len);
+    return 1;
+}
+
+# One `error` row (src/error.cyr; its JSON codec in src/json.cyr).
+fn _par_error(fp, fl): i64 {
+    var lw[8];
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    var np = _par_in_bytes(0, &lw);
+    if (np == 0) { return 0 - 1; }
+    if (_par_eq(fp, fl, "error::str::debug") == 1) {
+        return _par_text(sb, _jnt_debug_str(sb, np, load64(&lw)));
+    }
+    if (_par_eq(fp, fl, "error::JantuError::from_json") == 1) { return _par_error_from_json(np, load64(&lw)); }
+    var code = _par_error_code(np, load64(&lw));
+    if (code < 0) { return 0 - 1; }
+    if (_par_eq(fp, fl, "error::JantuError::message") == 1) {
+        _par_got_cstr(jnt_error_message(code));
+        return 1;
+    }
+    var tl[8];
+    var tp = _par_in_bytes(1, &tl);
+    if (tp == 0) { return 0 - 1; }
+    var e: JntError;
+    jnt_error_new(&e, code, tp, load64(&tl));
+    if (_par_eq(fp, fl, "error::JantuError::display") == 1) { return _par_text(sb, jnt_error_display(sb, &e)); }
+    if (_par_eq(fp, fl, "error::JantuError::debug") == 1) { return _par_text(sb, jnt_error_debug(sb, &e, 0)); }
+    if (_par_eq(fp, fl, "error::JantuError::debug_alt") == 1) { return _par_text(sb, jnt_error_debug(sb, &e, 1)); }
+    if (_par_eq(fp, fl, "error::JantuError::to_json") == 1) { return _par_text(sb, jnt_error_to_json(sb, &e)); }
+    return 0;
+}
+
+# ── json rows ───────────────────────────────────────────────────────────────────────
+
+# One reader row: opens the document in input 0 and reads its root with the reader the row names, appending the value
+# or the error. 0 when the row names no reader.
+fn _par_json_read(fp, fl): i64 {
+    var lw[8];
+    var dp = _par_in_bytes(0, &lw);
+    if (dp == 0) { return 0 - 1; }
+    var doc[_JNT_JSON_DOC];
+    var e = _jnt_json_open(&doc, dp, load64(&lw));
+    var root = _jnt_json_root(&doc);
+    var ok = 0;
+    var known = 1;
+    if (_par_eq(fp, fl, "json::f32::from_json") == 1) {
+        var x: f32 = f32_from(0.0);
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_num(&doc, root, &x); }
+        if (ok == 1) { _par_got_g(load32(&x)); }
+    } elif (_par_eq(fp, fl, "json::f64::from_json") == 1) {
+        var y: f64 = 0.0;
+        if (e == JNT_ERR_NONE) { ok = _jnt64_jr_num(&doc, root, &y); }
+        if (ok == 1) { _par_got_f(y); }
+    } elif (_par_eq(fp, fl, "json::u32::from_json") == 1 || _par_eq(fp, fl, "json::u64::from_json") == 1) {
+        var max = 0 - 1;
+        if (_par_eq(fp, fl, "json::u32::from_json") == 1) { max = 4294967295; }
+        var w[8];
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_uint(root, max, &w); }
+        if (ok == 1) { _par_got_i(load64(&w)); }
+    } elif (_par_eq(fp, fl, "json::bool::from_json") == 1) {
+        var bw[8];
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_bool(root, &bw); }
+        if (ok == 1) { _par_got_i(load64(&bw)); }
+    } elif (_par_eq(fp, fl, "json::String::from_json") == 1) {
+        var sp[8];
+        var sn[8];
+        if (e == JNT_ERR_NONE) { ok = _jnt_jr_str(root, &sp, &sn); }
+        if (ok == 1) { _par_got_text(load64(&sp), load64(&sn)); }
+    } else {
+        known = 0;
+    }
+    _jnt_json_close(&doc);
+    if (known == 0) { return 0; }
+    if (ok == 0) {
+        if (e == JNT_ERR_NONE) { e = JNT_ERR_DESERIALIZE; }
+        _par_got_err(e);
+    }
+    return 1;
+}
+
+# One `json` row (src/json.cyr): a writer's text, or a reader's value.
+fn _par_json(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "json::f32::to_json") == 1) {
+        var x: f32 = _par_in(0);
+        return _par_text(sb, _jnt_jw_num(sb, x));
+    }
+    if (_par_eq(fp, fl, "json::f64::to_json") == 1) {
+        var y: f64 = _par_in(0);
+        return _par_text(sb, _jnt64_jw_num(sb, y));
+    }
+    if (_par_eq(fp, fl, "json::u64::to_json") == 1) { return _par_text(sb, _jnt_jw_u64(sb, _par_in(0))); }
+    if (_par_eq(fp, fl, "json::bool::to_json") == 1) { return _par_text(sb, _jnt_jw_bool(sb, _par_in(0))); }
+    if (_par_eq(fp, fl, "json::String::to_json") == 1) {
+        var lw[8];
+        var p = _par_in_bytes(0, &lw);
+        if (p == 0) { return 0 - 1; }
+        return _par_text(sb, _jnt_jw_str(sb, p, load64(&lw)));
+    }
+    return _par_json_read(fp, fl);
+}
+
+# ── math rows ───────────────────────────────────────────────────────────────────────
+
+# One f32-tier `math` row: the Rust f32 method the row names, through the port's binary32 helpers. 0 when the row is
+# not an f32 method this dispatcher knows.
+fn _par_math32(fp, fl): i64 {
+    if (_par_eq(fp, fl, "f32::from_int") == 1) { _par_got_g(_jnt_of_int(_par_in(0))); return 1; }
+    var x: f32 = _par_in(0);
+    if (_par_eq(fp, fl, "f32::abs") == 1) { _par_got_g(_jnt_abs(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::neg") == 1) { var r: f32 = -x; _par_got_g(load32(&r)); return 1; }
+    if (_par_eq(fp, fl, "f32::ceil") == 1) { _par_got_g(_jnt_ceil(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::is_finite") == 1) { _par_got_i(_jnt_is_finite(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::is_nan") == 1) { _par_got_i(_jnt_is_nan(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::as_usize") == 1) { _par_got_i(_jnt_to_usize(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::clamp01") == 1) { _par_got_g(_jnt_clamp01(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::sqrt") == 1) { _par_got_g(_jnt_sqrt(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::exp") == 1) { _par_got_g(_jnt_cr_expf(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::ln_1p") == 1) { _par_got_g(_jnt_cr_log1pf(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::sin") == 1) { _par_got_g(_jnt_cr_sinf(x)); return 1; }
+    if (_par_eq(fp, fl, "f32::cos") == 1) { _par_got_g(_jnt_cr_cosf(x)); return 1; }
+    if (_par_in_n < 2) { return 0; }
+    var y: f32 = _par_in(1);
+    if (_par_eq(fp, fl, "f32::max") == 1) { _par_got_g(_jnt_max(x, y)); return 1; }
+    if (_par_eq(fp, fl, "f32::min") == 1) { _par_got_g(_jnt_min(x, y)); return 1; }
+    if (_par_eq(fp, fl, "f32::powf") == 1) { _par_got_g(_jnt_cr_powf(x, y)); return 1; }
+    if (_par_eq(fp, fl, "f32::rem") == 1) { _par_got_g(_jnt_fmod(x, y)); return 1; }
+    if (_par_eq(fp, fl, "f32::clamp") == 1 && _par_in_n == 3) {
+        var hi: f32 = _par_in(2);
+        _par_got_g(_jnt_clamp(x, y, hi));
+        return 1;
+    }
+    return 0;
+}
+
+# One f64-tier `math` row: the Rust f64 method the row names, through the port's binary64 helpers.
+fn _par_math64(fp, fl): i64 {
+    if (_par_eq(fp, fl, "f64::from_int") == 1) { var n: f64 = _jnt64_of_int(_par_in(0)); _par_got_f(n); return 1; }
+    var x: f64 = _par_in(0);
+    if (_par_eq(fp, fl, "f64::abs") == 1) { var r: f64 = _jnt64_abs(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::neg") == 1) { var r: f64 = -x; _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::ceil") == 1) { var r: f64 = _jnt64_ceil(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::is_finite") == 1) { _par_got_i(_jnt64_is_finite(x)); return 1; }
+    if (_par_eq(fp, fl, "f64::is_nan") == 1) { _par_got_i(_jnt64_is_nan(x)); return 1; }
+    if (_par_eq(fp, fl, "f64::as_usize") == 1) { _par_got_i(_jnt64_to_usize(x)); return 1; }
+    if (_par_eq(fp, fl, "f64::clamp01") == 1) { var r: f64 = _jnt64_clamp01(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::sqrt") == 1) { var r: f64 = _jnt64_sqrt(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::exp") == 1) { var r: f64 = _jnt64_cr_exp(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::ln_1p") == 1) { var r: f64 = _jnt64_cr_log1p(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::sin") == 1) { var r: f64 = _jnt64_cr_sin(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::cos") == 1) { var r: f64 = _jnt64_cr_cos(x); _par_got_f(r); return 1; }
+    if (_par_in_n < 2) { return 0; }
+    var y: f64 = _par_in(1);
+    if (_par_eq(fp, fl, "f64::max") == 1) { var r: f64 = _jnt64_max(x, y); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::min") == 1) { var r: f64 = _jnt64_min(x, y); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::powf") == 1) { var r: f64 = _jnt64_cr_pow(x, y); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::rem") == 1) { var r: f64 = _jnt64_fmod(x, y); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::clamp") == 1 && _par_in_n == 3) {
+        var hi: f64 = _par_in(2);
+        var r: f64 = _jnt64_clamp(x, y, hi);
+        _par_got_f(r);
+        return 1;
+    }
+    return 0;
+}
+
+# ── logging rows ────────────────────────────────────────────────────────────────────
+
+# The golden name of a level (`LevelFilter.<NAME>`).
+#must_use
+fn _par_level_name(level): i64 {
+    if (level == LOG_TRACE) { return "LevelFilter.TRACE"; }
+    if (level == LOG_DEBUG) { return "LevelFilter.DEBUG"; }
+    if (level == LOG_INFO) { return "LevelFilter.INFO"; }
+    if (level == LOG_WARN) { return "LevelFilter.WARN"; }
+    if (level == LOG_ERROR) { return "LevelFilter.ERROR"; }
+    return "LevelFilter.OFF";
+}
+
+# One `logging::init` row: the variable `n:` (unset) or `s:` (its bytes), and the level src/logging.cyr applies.
+fn _par_logging(fp, fl): i64 {
+    if (_par_eq(fp, fl, "logging::init") != 1 || _par_in_n != 1) { return 0; }
+    var env = 0;
+    var lw[8];
+    store64(&lw, 0);
+    if (load64(_par_in_k) == 115) {
+        env = _par_in_bytes(0, &lw);
+        if (env == 0) { return 0 - 1; }
+    } elif (load64(_par_in_k) != 110) {
+        return 0 - 1;
+    }
+    _par_got_e(_par_level_name(_jnt_log_level_of(env, load64(&lw))));
+    return 1;
+}
+
+# ── debug rows ──────────────────────────────────────────────────────────────────────
+
+# Writes an Instinct from inputs k (`s:` its InstinctType), k + 1 (`g:` / `f:` its drive) and k + 2 (its priority) at
+# depth, as its derived Debug does, in the f32 tier (wide 0) or the f64 tier (wide 1). Returns its length.
+fn _par_dbg_instinct(sb, alt, depth, k, wide): i64 {
+    var w = _jnt_dbg_text(sb, "Instinct");
+    w = w + _jnt_dbg_field(sb, alt, depth, "instinct_type", 1);
+    w = w + _jnt_dbg_text(sb, _par_in_cstr(k));
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "drive", 0);
+    if (wide == 1) {
+        var d64: f64 = _par_in(k + 1);
+        w = w + _jnt64_dbg_newtype(sb, alt, depth + 1, "DriveLevel", d64);
+    } else {
+        var d: f32 = _par_in(k + 1);
+        w = w + _jnt_dbg_newtype(sb, alt, depth + 1, "DriveLevel", d);
+    }
+    w = w + _jnt_dbg_next(sb, alt);
+    w = w + _jnt_dbg_field(sb, alt, depth, "priority", 0);
+    if (wide == 1) {
+        var p64: f64 = _par_in(k + 2);
+        w = w + _jnt64_dbg_num(sb, p64);
+    } else {
+        var pr: f32 = _par_in(k + 2);
+        w = w + _jnt_dbg_num(sb, pr);
+    }
+    w = w + _jnt_dbg_next(sb, alt);
+    return w + _jnt_dbg_struct_end(sb, alt, depth, 3);
+}
+
+# The inputs from k on, n of them, as consecutive binary32 (wide 0) or binary64 (wide 1) values in fresh memory.
+fn _par_dbg_floats(k, n, wide): i64 {
+    var size = 4;
+    if (wide == 1) { size = 8; }
+    var p = alloc(size * n + 8);
+    var i = 0;
+    while (i < n) {
+        if (wide == 1) { store64(p + 8 * i, _par_in(k + i)); } else { store32(p + 4 * i, _par_in(k + i)); }
+        i = i + 1;
+    }
+    return p;
+}
+
+# Writes the layout row `fp` names, in the form alt, at depth 0. Returns its length, or -1 for no such row.
+fn _par_dbg_shape(fp, fl, sb, alt): i64 {
+    if (_par_eq(fp, fl, "Debug<Instinct>") == 1) { return _par_dbg_instinct(sb, alt, 0, 0, 0); }
+    if (_par_eq(fp, fl, "Debug<Instinct (f64)>") == 1) { return _par_dbg_instinct(sb, alt, 0, 0, 1); }
+    if (_par_eq(fp, fl, "Debug<DriveLevel>") == 1) {
+        var x: f32 = _par_in(0);
+        return _jnt_dbg_newtype(sb, alt, 0, "DriveLevel", x);
+    }
+    if (_par_eq(fp, fl, "Debug<[f32; 3]>") == 1 || _par_eq(fp, fl, "Debug<Vec<f32>>") == 1) {
+        return _jnt_dbg_nums(sb, alt, 0, _par_dbg_floats(0, _par_in_n, 0), _par_in_n);
+    }
+    if (_par_eq(fp, fl, "Debug<Vec<f64>>") == 1) {
+        return _jnt64_dbg_nums(sb, alt, 0, _par_dbg_floats(0, _par_in_n, 1), _par_in_n);
+    }
+    var n = 0;
+    var w = 0;
+    var i = 0;
+    if (_par_eq(fp, fl, "Debug<Vec<[f32; 3]>>") == 1) {
+        n = _par_in_n / 3;
+        var p = _par_dbg_floats(0, _par_in_n, 0);
+        w = _jnt_sb_byte(sb, 91);
+        while (i < n) {
+            var first = 0;
+            if (i == 0) { first = 1; }
+            w = w + _jnt_dbg_item(sb, alt, 0, first);
+            w = w + _jnt_dbg_nums(sb, alt, 1, p + 12 * i, 3);
+            w = w + _jnt_dbg_next(sb, alt);
+            i = i + 1;
+        }
+        return w + _jnt_dbg_list_end(sb, alt, 0, n);
+    }
+    if (_par_eq(fp, fl, "Debug<Vec<Instinct>>") == 1) {
+        n = _par_in_n / 3;
+        w = _jnt_sb_byte(sb, 91);
+        while (i < n) {
+            var f1 = 0;
+            if (i == 0) { f1 = 1; }
+            w = w + _jnt_dbg_item(sb, alt, 0, f1);
+            w = w + _par_dbg_instinct(sb, alt, 1, 3 * i, 0);
+            w = w + _jnt_dbg_next(sb, alt);
+            i = i + 1;
+        }
+        return w + _jnt_dbg_list_end(sb, alt, 0, n);
+    }
+    if (_par_eq(fp, fl, "Debug<Scalars>") == 1) {
+        var lw[8];
+        var lp = _par_in_bytes(3, &lw);
+        w = _jnt_dbg_text(sb, "Scalars");
+        w = w + _jnt_dbg_field(sb, alt, 0, "count", 1);
+        w = w + _jnt_dbg_u64(sb, _par_in(0));
+        w = w + _jnt_dbg_next(sb, alt);
+        w = w + _jnt_dbg_field(sb, alt, 0, "owner_id", 0);
+        w = w + _jnt_dbg_u64(sb, _par_in(1));
+        w = w + _jnt_dbg_next(sb, alt);
+        w = w + _jnt_dbg_field(sb, alt, 0, "alive", 0);
+        w = w + _jnt_dbg_bool(sb, _par_in(2));
+        w = w + _jnt_dbg_next(sb, alt);
+        w = w + _jnt_dbg_field(sb, alt, 0, "label", 0);
+        w = w + _jnt_debug_str(sb, lp, load64(&lw));
+        w = w + _jnt_dbg_next(sb, alt);
+        return w + _jnt_dbg_struct_end(sb, alt, 0, 4);
+    }
+    return 0 - 1;
+}
+
+# One `debug` row (src/debug.cyr): a float's `{:?}`, or a shape's `{:?}` and `{:#?}`.
+fn _par_debug(fp, fl): i64 {
+    var hdr[24];
+    var buf[_PAR_TEXT_CAP];
+    var sb = jnt_sb_on(&hdr, &buf, _PAR_TEXT_CAP);
+    if (_par_eq(fp, fl, "f32::debug") == 1) {
+        var x: f32 = _par_in(0);
+        return _par_text(sb, _jnt_dbg_num(sb, x));
+    }
+    if (_par_eq(fp, fl, "f64::debug") == 1) {
+        var y: f64 = _par_in(0);
+        return _par_text(sb, _jnt64_dbg_num(sb, y));
+    }
+    var w = _par_dbg_shape(fp, fl, sb, 0);
+    if (w < 0) { return 0; }
+    if (_par_text(sb, w) != 1) { return 0 - 1; }
+    var hdr2[24];
+    var buf2[_PAR_TEXT_CAP];
+    var sb2 = jnt_sb_on(&hdr2, &buf2, _PAR_TEXT_CAP);
+    return _par_text(sb2, _par_dbg_shape(fp, fl, sb2, 1));
+}
+
+# Shadow comparisons, never gated: the f64 tier's rows through the stdlib candidates the port's functions replace (the
+# builtins, f64_max / f64_min / f64_clamp and f64_to), to show where they differ from the accurate value or from Rust's
+# semantics.
+fn _par_shadows(mp, ml, fp, fl, cls) {
+    if (_par_eq(mp, ml, "math") != 1) { return 0; }
+    if (_par_in_n < 1 || load64(_par_in_k) != 102) { return 0; }
+    var x: f64 = _par_in(0);
+    if (_par_eq(fp, fl, "f64::exp") == 1) {
+        _par_got_n = 0;
+        var rb: f64 = f64_exp(x);
+        _par_got_f(rb);
+        _par_shadow_record("f64::exp ~ f64_exp builtin", cls);
+        return 0;
+    }
+    if (_par_eq(fp, fl, "f64::sin") == 1) {
+        _par_got_n = 0;
+        var rs: f64 = f64_sin(x);
+        _par_got_f(rs);
+        _par_shadow_record("f64::sin ~ f64_sin builtin", cls);
+        return 0;
+    }
+    if (_par_eq(fp, fl, "f64::cos") == 1) {
+        _par_got_n = 0;
+        var rc: f64 = f64_cos(x);
+        _par_got_f(rc);
+        _par_shadow_record("f64::cos ~ f64_cos builtin", cls);
+        return 0;
+    }
+    if (_par_eq(fp, fl, "f64::as_usize") == 1) {
+        _par_got_n = 0;
+        _par_got_i(f64_to(x));
+        _par_shadow_record("f64::as_usize ~ f64_to", cls);
+        return 0;
+    }
+    if (_par_in_n < 2 || load64(_par_in_k + 8) != 102) { return 0; }
+    var y: f64 = _par_in(1);
+    if (_par_eq(fp, fl, "f64::max") == 1) {
+        _par_got_n = 0;
+        var r: f64 = f64_max(x, y);
+        _par_got_f(r);
+        _par_shadow_record("f64::max ~ f64_max", cls);
+        return 0;
+    }
+    if (_par_eq(fp, fl, "f64::min") == 1) {
+        _par_got_n = 0;
+        var r: f64 = f64_min(x, y);
+        _par_got_f(r);
+        _par_shadow_record("f64::min ~ f64_min", cls);
+        return 0;
+    }
+    if (_par_eq(fp, fl, "f64::clamp") == 1 && _par_in_n == 3) {
+        _par_got_n = 0;
+        var hi: f64 = _par_in(2);
+        var r: f64 = f64_clamp(x, y, hi);
+        _par_got_f(r);
+        _par_shadow_record("f64::clamp ~ f64_clamp", cls);
+        return 0;
+    }
+    return 0;
+}
+
+# The class-C bound for a function, in ulps of its tier; -1 when none is set. Every class-C function runs on a
+# correctly rounded primitive and is compared at 0 ulp against the accurate value (ADR 003). A shadow line is no
+# function here, so it stays measured.
+#must_use
+fn _par_c_bound(fp, fl): i64 {
+    if (_par_eq(fp, fl, "f32::exp") == 1 || _par_eq(fp, fl, "f64::exp") == 1) { return 0; }
+    if (_par_eq(fp, fl, "f32::ln_1p") == 1 || _par_eq(fp, fl, "f64::ln_1p") == 1) { return 0; }
+    if (_par_eq(fp, fl, "f32::sin") == 1 || _par_eq(fp, fl, "f64::sin") == 1) { return 0; }
+    if (_par_eq(fp, fl, "f32::cos") == 1 || _par_eq(fp, fl, "f64::cos") == 1) { return 0; }
+    if (_par_eq(fp, fl, "f32::powf") == 1 || _par_eq(fp, fl, "f64::powf") == 1) { return 0; }
+    if (_par_eq(fp, fl, "stress::StressState::recover") == 1) { return 0; }
+    if (_par_eq(fp, fl, "habituation::StimulusResponse::decay") == 1) { return 0; }
+    if (_par_eq(fp, fl, "memory::MemoryTrace::forget") == 1) { return 0; }
+    if (_par_eq(fp, fl, "memory::social_recognition") == 1) { return 0; }
+    if (_par_eq(fp, fl, "pack::hunt_success_probability") == 1) { return 0; }
+    if (_par_eq(fp, fl, "signals::detection_probability") == 1) { return 0; }
+    if (_par_eq(fp, fl, "landscape::perceived_risk") == 1) { return 0; }
+    if (_par_eq(fp, fl, "landscape::scenario::fear") == 1) { return 0; }
+    if (_par_eq(fp, fl, "mating::mate_acceptance") == 1) { return 0; }
+    if (_par_eq(fp, fl, "mating::selection_pressure") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::allometric_scale") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::basal_metabolic_rate") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::estimated_lifespan_years") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::heart_rate_bpm") == 1) { return 0; }
+    if (_par_eq(fp, fl, "lifecycle::scenario::kleiber") == 1) { return 0; }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::activity_level") == 1) { return 0; }
+    if (_par_eq(fp, fl, "circadian::CircadianClock::drive_modifier") == 1) { return 0; }
+    if (_par_eq(fp, fl, "bhava::flow::circadian_alertness") == 1) { return 0; }
+    if (_par_eq(fp, fl, "migration::migratory_urge") == 1) { return 0; }
+    if (_par_eq(fp, fl, "migration::migration_energy_cost") == 1) { return 0; }
+    if (_par_eq(fp, fl, "bridge::temperature_to_activity_scale") == 1) { return 0; }
+    if (_par_eq(fp, fl, "circadian::scenario::waveform") == 1) { return 0; }
+    if (_par_eq(fp, fl, "migration::scenario::two_peak") == 1) { return 0; }
+    return 0 - 1;
+}
+
+# The ADR accepting a divergent row, or 0. ADR 002 row 7 (the `as usize` ceiling) needs no acceptance: the golden row
+# already carries the port's value, as the row's note says.
+#must_use
+fn _par_accepted(fp, fl, ip, il): i64 {
+    return 0;
+}
+
+# No accepted rows are summed quietly yet.
+#must_use
+fn _par_accepted_quiet(adr): i64 {
+    return 0;
+}
+
+# Every printed accepted row gets its bit pair.
+#must_use
+fn _par_accepted_bits(adr): i64 {
+    return 1;
+}
+
+# No module-specific summary lines yet.
+fn _par_module_done(mp, ml) {
+    return 0;
+}

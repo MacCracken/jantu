@@ -16,7 +16,7 @@ Declare jantu in your `cyrius.cyml`; `cyrius deps` reads the stdlib modules the 
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.0.2"
+tag = "2.1.0"
 modules = ["dist/jantu.cyr"]
 ```
 

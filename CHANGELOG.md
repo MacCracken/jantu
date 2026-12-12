@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-11
+
+The f64 tier (M8; ADR 005, port plan D1 and D5): every module of 2.0.2 in binary64, generated from the f32 source by
+`scripts/gen_f64.py`, with the same formulas in the same order and every operation and transcendental correctly
+rounded at binary64. The f32 tier is unchanged: its results are 2.0.2's, bit for bit.
+- **What a consumer gets:** two new bundles. `dist/jantu-f64.cyr` (`[lib.f64]`) is the f64 tier alone, the shared
+  files once; it stands alone, so a program that wants only the f64 tier takes it instead of `dist/jantu.cyr`.
+  `dist/jantu-dual.cyr` (`[lib.dual]`) holds both tiers in one program. Never take two bundles together: each holds
+  the shared files. Names are `jnt64_*`, `Jnt64*` and `JNT64_*`; enum members, error codes and integer constants
+  (`JNT_*`) are shared by both tiers. An f64-tier function returns a typed `f64`.
+- **For bhava's f64 `instinct` bridge** (its 3.1.0): every jantu name its f32 bridge calls has its twin
+  (`jnt64_dominant_instinct`, `jnt64_hierarchy_position_value`, `jnt64_stimulus_response_response_multiplier`,
+  `jnt64_territorial_response`, and the structs `Jnt64Instinct`, `Jnt64StressState`, `Jnt64HierarchyPosition`,
+  `Jnt64StimulusResponse`, `Jnt64MemoryTrace`, `Jnt64BehavioralGenome`, `Jnt64HeritableTrait`, `Jnt64Signal`).
+
+### Added
+- **The f64 tier's bundles:** `gen_f64.py` writes `cyrius.cyml`'s `[lib.f64]` and `[lib.dual]` lists from `[lib]`, and
+  `--check` keeps them current; `--build` compiles both warning-free. `scripts/dce_check.py` builds a consumer of
+  `dist/jantu-f64.cyr` alone (which holds no f32-tier function) on the twins of bhava's bridge calls, and one of
+  `dist/jantu-dual.cyr` calling both tiers.
+- **The f64 golden corpus:** `scripts/oracle/gen.py`'s 23 module builders take the tier and write
+  `tests/golden/f64/<module>.tsv` at binary64 (MPFR at 53 bits): 92,768 rows (A 13,367, B 50,581, C 25,498,
+  T 3,322), listed in `tests/golden/modules.txt` as `f64/<module>`. bhava's rows stay binary32 (they model bhava
+  2.1.0's bridge). The corpus is 270,379 rows; the f32 files are byte for byte 2.0.2's.
+- **The f64 tier's harness:** `tests/f64/parity.tcyr` and `tests/f64/parity_tier.cyr`, generated, replay the f64 rows
+  against `src/f64/`. All 92,768 are at 0 ulp on x86_64 ELF, `--bounds`, PE and aarch64.
+- **The f64 tier's benchmarks:** `tests/f64/jantu.bcyr`, generated from `tests/jantu.bcyr`, every bench's name ending
+  in " (f64)"; `scripts/bench_record.py` checks that each of the 56 twins has its f64 twin, and prints the f64 tier
+  as the record's third column.
+- **Fuzzing the f64 readers:** `tests/jantu.fcyr`'s `fuzz_f64` runs every `jnt64_*_from_json` on each input, writes
+  what it takes back (JSON and `{:#?}`) and reads it again, under `--poison=ab --bounds`.
+- **Class F (2) on the port:** `tests/precision.tcyr` runs six of probe P6's stall points in both tiers (memory
+  `forget` at count 30,000, chronic decay at safety 0.0003, `apply_stressor(4e-7)`, `DriveLevel::increase(2e-8)`,
+  `Pheromone::evaporate(2e-8)`, `expose(1e-5)` at sensitization 100): the f32 tier stalls as 1.2.0 does, the f64 tier
+  moves (ADR 005, as built at M8).
+- **`docs/guides/precision.md`:** which tier to choose, and the f32 tier's stalls.
+- **Surface parity** checks that every f32-tier function, struct and float constant has its f64 twin (322 of 322).
+
+### Changed
+- **The parity harness is split** so the f64 tier's can be generated: `tests/parity_shared.cyr` holds the shared
+  files' dispatchers and helpers (both harnesses include it), and `tests/parity_tier.cyr` the modules' dispatchers,
+  written under the f32 conventions (a result through `_par_got_g`, float slices as typed arrays and pointers, a cell's
+  +0 by arithmetic). `tests/parity.tcyr` skips the `f64/` modules. Its rows and results are unchanged.
+- **The binary32 primitives' benchmarks** (`math/expf` … `math/cosf`, their exact paths alone) move from
+  `tests/jantu.bcyr` to `tests/crf32.bcyr`, unchanged: the exact paths have no f64 twin, so that file is never
+  transformed, and `gen_f64.py` now refuses a `_jnt_cr_*_exact` call in a transformed file. `debug/f64 (0.1)` leaves
+  `tests/jantu.bcyr`: its twin `debug/f64 (0.1) (f64)` measures the same call.
+- **The gates** expect two parity summaries in every test run, both clean, and the same two on every target;
+  `scripts/cleanliness.sh` covers the generated benches and dispatchers.
+- README, getting-started and migration guides: the two new bundles, and the dependency examples name 2.1.0.
+
 ## [2.0.2] - 2026-12-09
 
 A patch for bhava's Cyrius port, which calls jantu under its `instinct` feature and is the first consumer of the

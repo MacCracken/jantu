@@ -6,7 +6,9 @@
 mastishk's scripts/surface_parity.py (rasayan 2.0.1's, ushma's before it), with jantu's names (D4), modules and
 D13's comparison derives. For each Rust module whose milestone has come (PORTED), it lists rust-old/src/<module>.rs's
 public items before `#[cfg(test)]` and checks that src/*.cyr defines the name D4's rules give (the f32 tier, which
-2.0.0 ships; the f64 tier's `jnt64_` twins are generated, and gen_f64.py --check covers them):
+2.0.0 ships). From 2.1.0 (M8) it also checks the f64 tier: every function, struct and float constant an f32-tier
+module defines (`jnt_` / `_jnt_` / `Jnt` / a float `JNT_`) has its twin (`jnt64_` / `_jnt64_` / `Jnt64` / `JNT64_`)
+in src/f64/, which gen_f64.py writes:
 
 - `pub fn f`                                -> `fn jnt_f(` (`fn jnt_log_f(` in logging)
 - `impl T { pub fn m }`                     -> `fn jnt_<t>_m(`, with <t> from TYPES
@@ -346,5 +348,33 @@ for path in sorted((root / "rust-old/src").rglob("*.rs")):
         print(f"UNKNOWN  rust-old/src/{mod}.rs is not ported, scheduled or wiring")
 for mod, why in WIRING.items():
     print(f"{mod:<20} wiring: {why}")
+
+# The f64 tier (2.1.0, M8): every name an f32-tier module defines has its twin in src/f64/ (scripts/gen_f64.py's
+# rename). A name gen_f64.py keeps (a shared file's) is defined there, not in a tier module, so it is not listed.
+SHARED_FILES = {"main", "constants", "crmath", "crmath_data", "crf32", "mathx", "ucd", "error", "logging", "json",
+                "debug", "fmtf"}
+
+
+def twin_name(name):
+    for a, b in (("_jnt_", "_jnt64_"), ("jnt_", "jnt64_"), ("Jnt", "Jnt64"), ("JNT_", "JNT64_")):
+        if name.startswith(a):
+            return b + name[len(a):]
+    return None
+
+
+tier_names, twin_names = [], set()
+for path in sorted((root / "src").glob("*.cyr")):
+    if path.stem in SHARED_FILES or path.stem.endswith(("_shared", "_data")):
+        continue
+    text = path.read_text()
+    tier_names += re.findall(r"^(?:fn|struct)\s+((?:_?jnt|Jnt)\w+)", text, re.M)
+    tier_names += re.findall(r"^var\s+(JNT_\w+):\s*f32\b", text, re.M)
+for path in sorted((root / "src" / "f64").glob("*.cyr")):
+    twin_names |= set(re.findall(r"^(?:fn|struct|var)\s+(\w+)", path.read_text(), re.M))
+untwinned = [n for n in tier_names if twin_name(n) not in twin_names]
+for n in untwinned:
+    print(f"MISSING  f64 tier: {n} has no twin {twin_name(n)} in src/f64/ (regenerate: scripts/gen_f64.py)")
+print(f"{'f64 tier':<20} {len(tier_names) - len(untwinned)} of {len(tier_names)} f32-tier names have their f64 twins")
+missing += len(untwinned)
 print(f"surface parity: {missing} missing")
 sys.exit(1 if missing else 0)

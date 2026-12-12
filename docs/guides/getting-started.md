@@ -7,9 +7,12 @@ Declare jantu in your `cyrius.cyml` and include its bundle, `dist/jantu.cyr`:
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.0.2"
+tag = "2.1.0"
 modules = ["dist/jantu.cyr"]
 ```
+
+For the f64 tier, take `dist/jantu-f64.cyr` instead (its names are `jnt64_*`, `Jnt64*` and `JNT64_*`, its floats
+f64), or `dist/jantu-dual.cyr` for both tiers in one program; [`precision.md`](precision.md) says which to choose.
 
 [`../examples/`](../examples/) holds four complete programs, the Rust crate's examples in Cyrius, each beside the
 output it prints:

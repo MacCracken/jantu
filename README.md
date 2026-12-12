@@ -2,9 +2,10 @@
 
 **Jantu** (Sanskrit: जन्तु — creature, living being) — ethology and creature behavior engine for the AGNOS ecosystem.
 
-> **Cyrius 2.0.2.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
+> **Cyrius 2.1.0.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
 > [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/jantu) for Rust
-> consumers. Every Rust module, test, benchmark and example has a Cyrius counterpart. The
+> consumers. Every Rust module, test, benchmark and example has a Cyrius counterpart, in two precisions: the f32 tier
+> (1.2.0's types) and, from 2.1.0, the f64 tier generated from it. The
 > [migration guide](docs/guides/migration-2.0.md) maps the API; the [state](docs/development/state.md) and the
 > [port plan](docs/development/jantu-port-plan.md) record how it was verified.
 
@@ -50,9 +51,16 @@ fails is an error, never an abort. Logging is `jnt_log_init()`, reading `JANTU_L
 | Profile | Bundle | Holds | Rust 1.2.0 features |
 |---------|--------|-------|--------------------|
 | `[lib]` | `dist/jantu.cyr` | every module above, f32 throughout, with JSON, Debug and logging | default, `std`, `logging`, `soorat-compat` |
+| `[lib.f64]` | `dist/jantu-f64.cyr` | the f64 tier alone: every module's `jnt64_*` twin, with the shared files once (2.1.0) | — |
+| `[lib.dual]` | `dist/jantu-dual.cyr` | both tiers in one program, the shared files once (2.1.0) | — |
 
 The compiler drops what a program never calls, so a consumer that never builds a soorat structure carries none of
-that code (`scripts/dce_check.py`). 2.1.0 adds the f64 tier and two more bundles, `[lib.f64]` and `[lib.dual]`.
+that code (`scripts/dce_check.py`). The f64 tier (`jnt64_*`, `Jnt64*`, `JNT64_*`) has the same formulas in the same
+order, every operation correctly rounded at binary64, generated from the f32 source by `scripts/gen_f64.py`. Enum
+members, error codes and integer constants (`JNT_*`) are shared by both tiers. `dist/jantu-f64.cyr` stands alone: a
+program that wants only the f64 tier takes it instead of `dist/jantu.cyr`, and one that wants both takes
+`dist/jantu-dual.cyr` (never two bundles, which would define the shared files twice).
+[docs/guides/precision.md](docs/guides/precision.md) says which tier to choose.
 
 Names carry jantu's prefix: `kin::hamiltons_rule` is `jnt_hamiltons_rule`, `StressState` is `JntStressState`,
 `InstinctType::Hunger` is `JNT_INSTINCT_TYPE_HUNGER` (port plan D4).
@@ -65,7 +73,7 @@ Declare jantu in your `cyrius.cyml` (`cyrius deps` fetches the stdlib modules it
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.0.2"
+tag = "2.1.0"
 modules = ["dist/jantu.cyr"]
 ```
 
@@ -148,7 +156,7 @@ cyrius deps                                   # resolve dependencies (vendors li
 cyrius build src/main.cyr build/jantu         # compile
 cyrius test                                   # tests/*.tcyr, the golden parity corpus among them
 cyrius bench                                  # benchmarks (docs/benchmarks-rust-v-cyrius.md)
-cyrius distlib --all                          # dist/jantu.cyr
+cyrius distlib --all                          # dist/jantu.cyr, dist/jantu-f64.cyr, dist/jantu-dual.cyr
 bash scripts/gates.sh                         # every gate, on x86_64 ELF, PE and aarch64
 ```
 

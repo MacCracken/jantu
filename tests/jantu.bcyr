@@ -82,14 +82,14 @@ var _bh_doc[_JNT_JSON_DOC];
 var _bh_fields = "instinct_type\0drive\0priority\0";
 var _bh_kinds = "Fear\0Hunger\0Thirst\0Aggression\0";
 
-# One f32 read: open the document, read its root as an f32, close it. Returns the bits.
-fn bench_read_f32(doc, len): i64 {
+# One f32 read: open the document, read its root as an f32, close it. Returns the f32.
+fn bench_read_f32(doc, len): i64 {  # f32
     var x: f32 = f32_from(0.0);
     if (_jnt_json_open(&_bh_doc, doc, len) == JNT_ERR_NONE) {
         if (_jnt_jr_num(&_bh_doc, _jnt_json_root(&_bh_doc), &x) == 0) { x = f32_from(-1.0); }
     }
     _jnt_json_close(&_bh_doc);
-    return load32(&x);
+    return x;
 }
 
 # An Instinct-shaped document read as 1.x's derive reads it: a struct of a unit variant and two f32s. Returns 1.
@@ -181,233 +181,6 @@ fn bench_stress(): i64 {
     }
     bench_report(d);
     if (acc < f32_from(0.0)) { println("bench: stress_drive_modifier went negative"); }
-    return 0;
-}
-
-# The correctly rounded binary32 exp (src/crf32.cyr): its fast path at stress's decay argument, the exact path alone,
-# which it falls back to, and an argument where e^x rounds to +0 (2.0.1's early-out: the exact path before it). A
-# million calls each, in batches of 1,000. Returns 0.
-fn bench_expf(): i64 {
-    var x: f32 = f32_from(-0.075);
-    var acc = 0;
-    var b = bench_new("math/expf (-0.075)");
-    var k = 0;
-    while (k < 1000) {
-        bench_batch_start(b);
-        var i = 0;
-        while (i < 1000) {
-            acc = acc + _jnt_cr_expf(x);
-            i = i + 1;
-        }
-        bench_batch_stop(b, 1000);
-        k = k + 1;
-    }
-    bench_report(b);
-    var c = bench_new("math/expf, the exact path alone (-0.075)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(c);
-        var j = 0;
-        while (j < 1000) {
-            acc = acc + _jnt_cr_expf_exact(x);
-            j = j + 1;
-        }
-        bench_batch_stop(c, 1000);
-        k = k + 1;
-    }
-    bench_report(c);
-    var sat: f32 = f32_from(-120.0);
-    var d = bench_new("math/expf, saturating to +0 (-120; 2.0.1)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(d);
-        var m = 0;
-        while (m < 1000) {
-            acc = acc + _jnt_cr_expf(sat);
-            m = m + 1;
-        }
-        bench_batch_stop(d, 1000);
-        k = k + 1;
-    }
-    bench_report(d);
-    if (acc == 7) { println("bench: unreachable"); }
-    return 0;
-}
-
-# The binary32 log1p (src/crf32.cyr, M4): `_jnt_cr_log1pf` at 25 (landscape's bench distance, the fast path's table
-# reduction) and at 0.003 (its series), and the exact path alone at 25 (`_jnt_cr_log1pf_exact`, the function before the
-# fast path). A million calls each, in batches of 1,000. Returns 0.
-fn bench_log1pf(): i64 {
-    var x: f32 = f32_from(25.0);
-    var small: f32 = f32_from(0.003);
-    var acc = 0;
-    var b = bench_new("math/log1pf (25)");
-    var k = 0;
-    while (k < 1000) {
-        bench_batch_start(b);
-        var i = 0;
-        while (i < 1000) {
-            acc = acc + _jnt_cr_log1pf(x);
-            i = i + 1;
-        }
-        bench_batch_stop(b, 1000);
-        k = k + 1;
-    }
-    bench_report(b);
-    var s = bench_new("math/log1pf (0.003)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(s);
-        var m = 0;
-        while (m < 1000) {
-            acc = acc + _jnt_cr_log1pf(small);
-            m = m + 1;
-        }
-        bench_batch_stop(s, 1000);
-        k = k + 1;
-    }
-    bench_report(s);
-    var c = bench_new("math/log1pf, the exact path alone (25)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(c);
-        var j = 0;
-        while (j < 1000) {
-            acc = acc + _jnt_cr_log1pf_exact(x);
-            j = j + 1;
-        }
-        bench_batch_stop(c, 1000);
-        k = k + 1;
-    }
-    bench_report(c);
-    if (acc == 7) { println("bench: unreachable"); }
-    return 0;
-}
-
-# The binary32 pow (src/crf32.cyr, M4): `_jnt_cr_powf` at (70, 0.75) (lifecycle's bench, the fast path) and the exact
-# path alone there (`_jnt_cr_powf_exact`, the function before the fast path). A million calls each, in batches of
-# 1,000. Returns 0.
-fn bench_powf(): i64 {
-    var x: f32 = f32_from(70.0);
-    var y: f32 = f32_from(0.75);
-    var acc = 0;
-    var b = bench_new("math/powf (70, 0.75)");
-    var k = 0;
-    while (k < 1000) {
-        bench_batch_start(b);
-        var i = 0;
-        while (i < 1000) {
-            acc = acc + _jnt_cr_powf(x, y);
-            i = i + 1;
-        }
-        bench_batch_stop(b, 1000);
-        k = k + 1;
-    }
-    bench_report(b);
-    var c = bench_new("math/powf, the exact path alone (70, 0.75)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(c);
-        var j = 0;
-        while (j < 1000) {
-            acc = acc + _jnt_cr_powf_exact(x, y);
-            j = j + 1;
-        }
-        bench_batch_stop(c, 1000);
-        k = k + 1;
-    }
-    bench_report(c);
-    if (acc == 7) { println("bench: unreachable"); }
-    return 0;
-}
-
-# The binary32 sin and cos (src/crf32.cyr, M5): `_jnt_cr_sinf` and `_jnt_cr_cosf` at 0.75 (the reduction's k = 0) and
-# at 100 (k = 64), and each exact path alone at 100 (the functions before the fast path). A million calls each, in
-# batches of 1,000. Returns 0.
-fn bench_sincosf(): i64 {
-    var x: f32 = f32_from(0.75);
-    var big: f32 = f32_from(100.0);
-    var acc = 0;
-    var k = 0;
-    var b0 = bench_new("math/sinf (0.75)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(b0);
-        var i0 = 0;
-        while (i0 < 1000) {
-            acc = acc + _jnt_cr_sinf(x);
-            i0 = i0 + 1;
-        }
-        bench_batch_stop(b0, 1000);
-        k = k + 1;
-    }
-    bench_report(b0);
-    var b1 = bench_new("math/sinf (100)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(b1);
-        var i1 = 0;
-        while (i1 < 1000) {
-            acc = acc + _jnt_cr_sinf(big);
-            i1 = i1 + 1;
-        }
-        bench_batch_stop(b1, 1000);
-        k = k + 1;
-    }
-    bench_report(b1);
-    var b2 = bench_new("math/sinf, the exact path alone (100)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(b2);
-        var i2 = 0;
-        while (i2 < 1000) {
-            acc = acc + _jnt_cr_sinf_exact(big);
-            i2 = i2 + 1;
-        }
-        bench_batch_stop(b2, 1000);
-        k = k + 1;
-    }
-    bench_report(b2);
-    var b3 = bench_new("math/cosf (0.75)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(b3);
-        var i3 = 0;
-        while (i3 < 1000) {
-            acc = acc + _jnt_cr_cosf(x);
-            i3 = i3 + 1;
-        }
-        bench_batch_stop(b3, 1000);
-        k = k + 1;
-    }
-    bench_report(b3);
-    var b4 = bench_new("math/cosf (100)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(b4);
-        var i4 = 0;
-        while (i4 < 1000) {
-            acc = acc + _jnt_cr_cosf(big);
-            i4 = i4 + 1;
-        }
-        bench_batch_stop(b4, 1000);
-        k = k + 1;
-    }
-    bench_report(b4);
-    var b5 = bench_new("math/cosf, the exact path alone (100)");
-    k = 0;
-    while (k < 1000) {
-        bench_batch_start(b5);
-        var i5 = 0;
-        while (i5 < 1000) {
-            acc = acc + _jnt_cr_cosf_exact(big);
-            i5 = i5 + 1;
-        }
-        bench_batch_stop(b5, 1000);
-        k = k + 1;
-    }
-    bench_report(b5);
-    if (acc == 7) { println("bench: unreachable"); }
     return 0;
 }
 
@@ -1786,24 +1559,14 @@ fn main(): i64 {
     bench_batch_stop(b, n);
     bench_report(b);
 
-    # debug: Rust's `{:?}` of an f32 and an f64 (0.1), and an Instinct's `{:#?}`, into a caller's buffer.
+    # debug: Rust's `{:?}` of an f32 (0.1; tests/f64/jantu.bcyr's twin measures the f64's), and an Instinct's `{:#?}`,
+    # into a caller's buffer.
     b = bench_new("debug/f32 (0.1)");
     bench_batch_start(b);
     i = 0;
     while (i < n) {
         var sb7 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
         _jnt_dbg_num(sb7, x1);
-        i = i + 1;
-    }
-    bench_batch_stop(b, n);
-    bench_report(b);
-    var y1: f64 = 0.1;
-    b = bench_new("debug/f64 (0.1)");
-    bench_batch_start(b);
-    i = 0;
-    while (i < n) {
-        var sb8 = jnt_sb_on(&_bh_hdr, &_bh_buf, 256);
-        _jnt64_dbg_num(sb8, y1);
         i = i + 1;
     }
     bench_batch_stop(b, n);
@@ -1820,10 +1583,6 @@ fn main(): i64 {
     }
     bench_batch_stop(b, n);
     bench_report(b);
-    bench_expf();
-    bench_log1pf();
-    bench_powf();
-    bench_sincosf();
     bench_stress();
     bench_instinct();
     bench_survival();

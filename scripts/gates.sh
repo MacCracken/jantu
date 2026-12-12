@@ -106,7 +106,11 @@ for t in '' --bounds --win --aarch64; do
     warns=$(grep -i warning "$log" | grep -viE "$KNOWN" | wc -l)
     echo "jantu warning lines: $warns"
     [ "$rc" -eq 0 ] || FAILED+=("cyrius test $t (exit $rc)")
-    grep -qE 'parity summary: .* 0 failing' "$log" || FAILED+=("cyrius test $t (no clean parity summary)")
+    # Two harnesses from 2.1.0 (M8): tests/parity.tcyr (the f32 tier and the shared files' rows) and the generated
+    # tests/f64/parity.tcyr (the f64 tier's); each prints one summary, and both must be clean.
+    nsum=$(grep -cE 'parity summary' "$log")
+    nclean=$(grep -cE 'parity summary: .* 0 failing' "$log")
+    [ "$nsum" -eq 2 ] && [ "$nclean" -eq 2 ] || FAILED+=("cyrius test $t ($nclean of $nsum parity summaries clean, 2 wanted)")
     grep -qE '^[1-9][0-9]* passed, 0 failed$' "$log" || FAILED+=("cyrius test $t (no clean file summary)")
     [ "$warns" -eq 0 ] || FAILED+=("cyrius test $t ($warns jantu warning lines)")
 done
@@ -114,8 +118,8 @@ done
 # builtin shadow lines (x87 on x86_64, the polyfills on aarch64: port-parity.md §2a).
 echo "=== three targets: parity summaries and per-function lines"
 sums=$(for t in _elf --bounds --win --aarch64; do grep -E 'parity summary' "$OUT/test$t.log"; done | sort -u | wc -l)
-echo "distinct parity summary lines across ELF, --bounds, PE, aarch64: $sums"
-[ "$sums" -eq 1 ] || FAILED+=("parity summaries differ across targets ($sums distinct)")
+echo "distinct parity summary lines across ELF, --bounds, PE, aarch64: $sums (one per harness: 2)"
+[ "$sums" -eq 2 ] || FAILED+=("parity summaries differ across targets ($sums distinct, 2 wanted)")
 gated() { grep -vE '^note:|^ +note: CYRIUS_TARGET_WIN|^warning:lib/|~ f64_(exp|sin|cos) builtin' "$1"; }
 for t in --bounds --win --aarch64; do
     if ! diff <(gated "$OUT/test_elf.log") <(gated "$OUT/test$t.log") > "$OUT/diff$t.out"; then

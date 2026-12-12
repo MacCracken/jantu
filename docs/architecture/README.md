@@ -51,7 +51,10 @@ The f32 tier (`jnt_*`, 2.0.0) keeps 1.2.0's types. The f64 tier (`jnt64_*`, 2.1.
 proves them current. Its rules (port plan §0.3) keep the transform mechanical: literals as `f32_from(…)`, results
 marked `# f32`, transcendentals through `_jnt_cr_<fn>f`, widening only inside the math shims. The shared files
 (`*_shared.cyr`, `mathx.cyr`, `json.cyr`, `error.cyr`, …) are never transformed and keep their names, so a program can
-link both tiers. `src/f64/` is never edited by hand.
+link both tiers. `src/f64/` is never edited by hand. The script also writes `cyrius.cyml`'s `[lib.f64]` (the f64 tier
+with the shared files, `dist/jantu-f64.cyr`, standalone) and `[lib.dual]` (both tiers, the shared files once,
+`dist/jantu-dual.cyr`) from `[lib]`, the f64 tier's benches, and its parity dispatchers from `tests/parity_tier.cyr`;
+`tests/golden/f64/` holds the f64 tier's own rows.
 
 ## The reference
 
