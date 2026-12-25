@@ -81,14 +81,16 @@ record is [`docs/development/jantu-port-plan.md`](../development/jantu-port-plan
   - The Python model and the port are two readings of the same Rust text, so a shared misreading would pass. The
     ported Rust tests, the doc examples and the reference scenarios are the guard against it.
   - An f32 result comes back as bits in an `i64`, because Cyrius refuses `: f32` return types; a consumer must bind it
-    to a `var r: f32`.
+    to a `var r: f32`. (Cyrius accepts them since 6.7.23; the signatures stay until the next major version.)
   - The f32 tier keeps 1.2.0's stalls until a consumer moves to the f64 tier.
   - jantu owns a generator for its f64 tier, and a vendored correctly rounded math layer larger than itself, until
-    Cyrius ships `f32` generics and a shared correctly rounded tier.
+    Cyrius ships `f32` generics and a shared correctly rounded tier. (It has shipped both. Since 2.2.0 the math layer is
+    the stdlib's; the generator stays, ADR 005.)
   - Correctly rounded functions are slower than glibc's. This is measured, not gated.
 - **Neutral**
   - bhava stays on crates.io jantu 1.2.x until it ports.
-  - The roadmap's Future list moves behind the f64 tier (2.3 onward).
+  - The roadmap's Future list moves behind the f64 tier (2.3 onward). (Since 2.2.0: the model changes in 2.3, the list
+    from 2.4.)
   - ADRs 002–005 are written at M0 step 2.
 
 ## Alternatives considered

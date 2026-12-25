@@ -4,8 +4,8 @@
 # Regenerate: python3 -I -B scripts/oracle/gen.py --write .
 #
 # Every scalar const of the spec's library code. A float const has one value per precision tier (D1, D9): the
-# f32 tier's `JNT_<MODULE>_<SCOPE>_<NAME>` is the nearest binary32 of its decimal text (a typed f32 global,
-# since Cyrius refuses `const K: f32`), and the f64 tier's `JNT64_…` the nearest binary64 of the same text. An
+# f32 tier's `JNT_<MODULE>_<SCOPE>_<NAME>` is the nearest binary32 of its decimal text (a typed f32 global:
+# Cyrius refused `const K: f32` until 6.7.23), and the f64 tier's `JNT64_…` the nearest binary64 of the same text. An
 # integer const is precision-free: one `const JNT_…`. Each float is written as the shortest decimal that
 # initializes it exactly (Cyrius has no exponent literals). tests/golden/constants.tsv pins every bit, and
 # tests/parity_const.cyr replays it. Each comment is the first paragraph of the Rust doc comment.

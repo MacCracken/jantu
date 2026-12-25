@@ -3,8 +3,7 @@
 # scripts/probes/p11_stress.py's vectors (build/probes/p11/vectors.cyr), bit for bit (a NaN matches any NaN). Prints a
 # line per tier and check, and exits 1 on any difference. scripts/probes/run.sh builds and runs it on three targets.
 
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "scripts/probes/p11_stress.cyr"

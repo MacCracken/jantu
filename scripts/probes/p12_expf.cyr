@@ -1,21 +1,20 @@
-# Probe 12 (M2, the binary32 exp's fast path): src/crf32.cyr's `_jnt_cr_expf` against its exact path alone
-# (`_jnt_cr_expf_exact`, kimiya's correctly rounded binary64 exp narrowed, the midpoint settled by the accurate path),
-# over binary32 bit patterns. scripts/probes/p12_expf.py runs it over all 2^32 in chunks (`--scan`, minutes on 12
-# processes) and requires no difference; scripts/probes/run.sh runs a strided sample on x86_64 ELF, aarch64 and PE.
+# Probe 12 (M2, the binary32 exp's fast path): src/crf32.cyr's `_jnt_cr_expf` against the
+# stdlib's `ganita_f32_exp_cr`, the correctly rounded function it falls back to, over binary32 bit patterns.
+# scripts/probes/p12_expf.py runs it over all 2^32 in chunks (`--scan`, minutes on 12 processes) and requires no
+# difference; scripts/probes/run.sh runs a strided sample on x86_64 ELF, aarch64 and PE.
 #
 #   cyrius build scripts/probes/p12_expf.cyr build/probes/p12_expf
 #   P12_START=<bits> P12_END=<bits> [P12_STEP=<n>] ./build/probes/p12_expf
 #
 # For each pattern x in [P12_START, P12_END), every P12_STEP-th: both functions' bits (a NaN result compared as NaN),
-# a `diff <x> <fast> <exact>` line for each of the first 10 that differ; for x in the fast path's domain (−87, 88), the
-# fast value's distance from kimiya's correctly rounded binary64 e^x in binary64 ulps (their bit patterns' difference:
-# both positive and normal), and whether the rounding test took the fast value or fell back. It also checks that
-# `_JNT_EXPF_LN2N` is kimiya's L1 + L2 rounded once. At the end:
+# a `diff <x> <jantu's> <ganita's>` line for each of the first 10 that differ; for x in the fast path's domain (−87,
+# 88), the fast value's distance from ganita's correctly rounded binary64 e^x in binary64 ulps (their bit patterns'
+# difference: both positive and normal), and whether the rounding test took the fast value or fell back. It also checks
+# that `_JNT_CRF_EXP_LN2N` is the split constant L1 + L2 rounded once. At the end:
 # `p12 <start> <end>: <n> compared, <d> differ, <f> fast, <g> fell back, max <u> ulps`.
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 
 # A decimal environment variable, or dflt when it is unset.
@@ -41,12 +40,12 @@ fn p12_nan(b): i64 {
 # Runs the comparison over the requested patterns and prints the summary.
 fn main(): i64 {
     alloc_init();
-    var l1: f64 = _JNT_KM_CR_EXP_L1;
-    var l2: f64 = _JNT_KM_CR_EXP_L2;
+    var l1: f64 = _JNT_CRF_EXP_L1;
+    var l2: f64 = _JNT_CRF_EXP_L2;
     var sum: f64 = l1 + l2;
-    var cst: f64 = _JNT_EXPF_LN2N;
+    var cst: f64 = _JNT_CRF_EXP_LN2N;
     if (load64(&sum) != load64(&cst)) {
-        println("p12: _JNT_EXPF_LN2N is not L1 + L2 rounded");
+        println("p12: _JNT_CRF_EXP_LN2N is not L1 + L2 rounded");
         return 1;
     }
     var start = p12_env("P12_START", 0);
@@ -61,7 +60,7 @@ fn main(): i64 {
     while (x < end) {
         var xf: f32 = x;
         var a = _jnt_cr_expf(xf) & 0xFFFFFFFF;
-        var e = _jnt_cr_expf_exact(xf) & 0xFFFFFFFF;
+        var e = ganita_f32_exp_cr(xf) & 0xFFFFFFFF;
         n = n + 1;
         if (a != e && (p12_nan(a) == 0 || p12_nan(e) == 0)) {
             if (bad < 10) {
@@ -78,7 +77,7 @@ fn main(): i64 {
         if (x < 0x42B00000 || (x >= 0x80000000 && x < 0xC2AE0000)) {
             var xd: f64 = f32_to(xf);
             var yb = _jnt_expf_fast(xd);
-            var cr: f64 = _jnt_km_cr_exp(xd);
+            var cr: f64 = ganita_f64_exp_cr(xd);
             var u = yb - load64(&cr);
             if (u < 0) { u = 0 - u; }
             if (u > maxu) { maxu = u; }

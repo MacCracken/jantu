@@ -8,8 +8,7 @@
 #
 #   cyrius build scripts/probes/p9_cost.cyr build/probes/p9_cost && ./build/probes/p9_cost
 
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "lib/bench.cyr"

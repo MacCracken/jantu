@@ -11,8 +11,7 @@
 #
 #   cyrius build scripts/probes/p2_fmod.cyr build/probes/p2_fmod && ./build/probes/p2_fmod
 
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 

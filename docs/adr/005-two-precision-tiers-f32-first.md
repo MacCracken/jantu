@@ -61,7 +61,8 @@ The maintainer's direction (2026-12-02): "support both but lean into matching ru
   - jantu owns a source transform and a second bundle until Cyrius generics take `f32` (port plan L5).
   - The f32 tier keeps 1.2.0's stalls.
 - **Neutral**
-  - The model-change backlog (D11) moves to 2.2, after the f64 tier.
+  - The model-change backlog (D11) moves to 2.2, after the f64 tier. (To 2.3 since 2.2.0 went to the move to cyrius
+    6.7.24.)
   - Probe P6 (M0 part 3) measured every stateful update in both tiers. Its tables are appended below, with the
     processes it found that the context table missed.
 
@@ -191,6 +192,7 @@ The f64 tier ships as the decision has it, generated whole by `scripts/gen_f64.p
   `tests/f64/parity.tcyr`. Every f64 row is at 0 ulp.
 - **What the transform could not carry**: the binary32 primitives' exact paths (`_jnt_cr_*f_exact`) have no f64 twin.
   Their benches moved to `tests/crf32.bcyr`, which is never transformed, and `gen_f64.py` refuses the call elsewhere.
+  (Since 2.2.0 the exact paths are ganita's binary32 functions, and the same rule holds for them.)
 
 **Class F (2), on the port.** P6's stall thresholds (the appendix) are the model's. `tests/precision.tcyr` runs the
 port one step just past six of them, both tiers in one program: memory `forget` at count 30,000, chronic decay at
@@ -205,7 +207,8 @@ as 1.2.0 does, and the f64 tier moves it. `docs/guides/precision.md` names the s
 - **f32 only.** Rejected: it leaves the stalls with no way out.
 - **Two hand-written tiers.** Rejected: it doubles every review, and the copies would drift.
 - **Generic functions over the precision.** Not possible at 6.7.18 (`f32` is refused as a type argument); revisit if
-  L5 ships.
+  L5 ships. It shipped in cyrius 6.7.21, and 2.2.0 keeps the generated tier: both tiers' structs and functions are
+  public under their own names, so generic bodies would need a second set of names over them (`roadmap.md`).
 
 ## Appendix: probe P6 (M0 part 3, 2026-12-02)
 

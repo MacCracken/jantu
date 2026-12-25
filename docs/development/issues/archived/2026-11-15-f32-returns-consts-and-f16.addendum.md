@@ -1,5 +1,11 @@
 <!-- Draft for cyrius: appended to docs/development/issues/2026-11-15-f32-returns-consts-and-f16.md -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). cyrius 6.7.23 accepts `: f32` returns and `const K:
+f32`; the probe that pinned the refusals (`scripts/probes/p0_f32.cyr`) now pins that both work. jantu's public
+functions keep returning the bits in an `i64`, and its f32 constants stay typed globals. With a typed return, integer
+arithmetic on a result's bits (`f(x) + 1`) gives another answer with only a warning, and a `const` has no address to
+take, so both wait for the next major version (`roadmap.md`).
+
 ## Also needed: jantu (2026-12-02, cyrius 6.7.18): a public API of 56 f32-returning functions
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology) keeps 1.2.0's f32 types in its 2.0.0. **56 of 1.2.0's 118 public functions

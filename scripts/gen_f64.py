@@ -7,8 +7,9 @@
     python3 -I -B scripts/gen_f64.py . --file IN OUT  # one f32 file to its f64 twin (probe P11), rules checked
     python3 -I -B scripts/gen_f64.py . --build     # compile [lib.f64] and [lib.dual]: no warning allowed
 
-Cyrius generics refuse `f32` as a type argument (port plan §1.2), so the f64 tier cannot be a generic instance; two
-hand-written tiers would drift. Instead every f32-tier module follows CLAUDE.md's f32 conventions, and this script
+Cyrius generics refused `f32` as a type argument until 6.7.21, and one generic body cannot carry both tiers' public
+names, constants and `f32_from` literals, so the f64 tier is not a generic instance (ADR 005); two hand-written tiers
+would drift. Instead every f32-tier module follows CLAUDE.md's f32 conventions, and this script
 rewrites it mechanically:
 
 | f32 tier (hand-written)                        | f64 tier (generated)                     |
@@ -22,11 +23,11 @@ rewrites it mechanically:
 
 Enum members, error codes and integer constants are precision-free and stay `JNT_*`. So are the shared files' helpers
 that have no `_jnt64_` / `jnt64_` twin there (`jnt_sb_on`, `jnt_error_name`, src/json.cyr's `_jnt_jw_key` and
-`_jnt_jr_struct`): they serve both tiers under one name, so a tier module's call of one keeps it. A shared helper with
-a twin (`_jnt_clamp` / `_jnt64_clamp`, `_jnt_jw_num` / `_jnt64_jw_num`) is renamed to the twin. A module that steps outside the
-conventions (bit operations on floats, `f32_to`, `load32` / `store32`, the vendored `_jnt_km_` / `_jnt_pmn_`
-internals, an f64 literal next to an f32) is refused with the line, so the transform never guesses; a function the
-rules cannot express goes in EXCEPTIONS with a hand-written f64 twin. src/f64/ is never edited by hand.
+`_jnt_jr_struct`): they serve both tiers under one name, so a tier module's call of one keeps it. A shared helper with a
+twin (`_jnt_clamp` / `_jnt64_clamp`, `_jnt_jw_num` / `_jnt64_jw_num`) is renamed to the twin. A module that steps
+outside the conventions (bit operations on floats, `f32_to`, `load32` / `store32`, a binary32 call into ganita, an f64
+literal next to an f32) is refused with the line, so the transform never guesses; a function the rules cannot express
+goes in EXCEPTIONS with a hand-written f64 twin. src/f64/ is never edited by hand.
 
 Hand-written for both tiers, never transformed: the shared and math files in SHARED, and each module's precision-free
 part, `src/<module>_shared.cyr` (its unit enums, their codecs and Debug, its field-name lists: ADR 005, as built), which
@@ -51,8 +52,7 @@ SELF_TEST = "--self-test" in sys.argv
 BUILD = "--build" in sys.argv
 
 # Hand-written files that serve both tiers (or neither): never transformed.
-SHARED = {"main", "constants", "crmath", "crmath_data", "crf32", "mathx", "ucd", "error", "logging", "json", "debug",
-          "fmtf"}
+SHARED = {"main", "constants", "crf32_data", "crf32", "mathx", "ucd", "error", "logging", "json", "debug"}
 # Functions with a hand-written f64 twin, by f32 name (none yet).
 EXCEPTIONS = {}
 
@@ -100,9 +100,8 @@ FORBIDDEN = [
     (re.compile(r"\bf32_to\("), "f32_to (widening belongs in the math shims)"),
     (re.compile(r"\b(load|store)32\("), "a 32-bit load or store of a float"),
     (re.compile(r"0x[0-9A-Fa-f_]*\b"), "a hex literal (float bit patterns belong in src/constants.cyr)"),
-    (re.compile(r"\b_jnt_(km|pmn)_"), "a vendored internal (call the _jnt_cr_*f wrappers)"),
-    (re.compile(r"\b_jnt_cr_\w+_exact\("), "a binary32 primitive's exact path, which has no f64 twin (benchmark it in "
-                                          "tests/crf32.bcyr, never transformed)"),
+    (re.compile(r"\b_?ganita_"), "a direct call into ganita, whose names the transform does not rename (call the "
+                                  "_jnt_cr_*f wrappers; benchmark ganita's in tests/crf32.bcyr, never transformed)"),
     (re.compile(r"\bf64\b"), "an f64 in the f32 tier"),
 ]
 
@@ -362,13 +361,13 @@ def self_test():
     if not violations("fn f(x: f32): i64 { var b = load32(&x); return b & 0x7FFFFFFF; }"):
         print("gen_f64 --self-test: a bit operation on a float was not refused")
         return 1
-    if not violations("fn f(x: f32): i64 {  # f32\n    var y: f32 = _jnt_cr_expf_exact(x);\n    return y;\n}"):
-        print("gen_f64 --self-test: a binary32 primitive's exact path was not refused")
+    if not violations("fn f(x: f32): i64 {  # f32\n    var y: f32 = ganita_f32_exp_cr(x);\n    return y;\n}"):
+        print("gen_f64 --self-test: a direct call into ganita was not refused")
         return 1
     keep = shared_names(ROOT)
     if os.path.exists(os.path.join(ROOT, "src", "json.cyr")):
         wrong = [n for n in ("_jnt_jw_key", "_jnt_jr_struct", "jnt_sb_on", "jnt_error_name") if n not in keep]
-        wrong += [n for n in ("_jnt_jw_num", "_jnt_jr_num", "_jnt_clamp", "_jnt_of_u64") if n in keep]
+        wrong += [n for n in ("_jnt_jw_num", "_jnt_jr_num", "_jnt_clamp", "_jnt_of_int") if n in keep]
         for path in shared_files(ROOT):
             if path.endswith("_shared.cyr") and os.path.exists(path):
                 with open(path, encoding="utf-8") as f:

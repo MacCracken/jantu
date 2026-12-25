@@ -1,5 +1,10 @@
 <!-- Draft for cyrius: appended to docs/development/proposals/2026-12-02-exact-f64-fmod-and-rem-euclid.md -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). `lib/math.cyr` has the exact `f64_fmod` and `f32_fmod`
+since cyrius 6.7.21. `_jnt64_fmod` and `_jnt_fmod` call them, and the transcription (`_jnt_fmod_core`) is gone. Old
+and new agree on the special values and on 3,000,000 random triples, on x86_64 and aarch64. The zeitgeber keeps its
+one-step path beside the full wrap, for the reason given below.
+
 ## A second consumer: jantu (2026-12-02), at binary32 too
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0) has the same need in circadian's `zeitgeber_correction`

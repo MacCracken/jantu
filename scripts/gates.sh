@@ -58,8 +58,6 @@ PAT='FAILED|mpfr_ref --check|Traceback' run python3 -I -B scripts/oracle/mpfr_re
 # Class F (1) (M7 part 3): 1.2.0's std build modelled on the host glibc against the reference. Measured, not gated:
 # a difference never fails the run (ADR 005 reports them); a broken script does.
 PAT='class F|Traceback' run python3 -I -B scripts/oracle/libm_model.py .
-PAT='ok|stale|unverified' run python3 -I -B scripts/vendor_crmath.py . --check
-PAT='ok|stale|unverified' run python3 -I -B scripts/vendor_fmtf.py . --check
 PAT='logging_xcheck|NOT THE SAME|DIFFERS|Traceback' run python3 -I -B scripts/oracle/logging_xcheck.py .
 PAT='json_xcheck|DIFFERS|NO MODEL|Traceback' TAILN=8 run python3 -I -B scripts/oracle/json_xcheck.py .
 PAT='debug_xcheck|rustc|Traceback' run python3 -I -B scripts/oracle/debug_xcheck.py .

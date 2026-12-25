@@ -7,19 +7,19 @@ core's Display and Debug, at both precisions, on exact shortest digits. First it
 selah recorded for its own port (selah 1.0.1's tests/golden/fmtf.tsv: 24,060 rows of Display and serde_json text of
 f32 and f64 values, read as data); without ../selah that check is reported as unverified. Then it writes:
 - floats32.tsv `bits <TAB> json <TAB> display <TAB> debug` and floats64.tsv `bits <TAB> json <TAB> display`: the values
-  selah recorded, jantu's literals and ranges, seeded draws over every binade, special values. The vendored
-  src/fmtf.cyr must write every form byte for byte (D6, D13).
+  selah recorded, jantu's literals and ranges, seeded draws over every binade, special values.
+  lib/float_text.cyr must write every form byte for byte (D6, D13).
 - f32text.tsv `text <TAB> f32 bits`: the text a 1.x document holds for an f32 field (serde_json's shortest f32
   digits, in its own form and in the other layout), and the f32 that 1.x reads from it (serde_json parses to f64, then
-  narrows: the nearest f64 of the text, narrowed). The f32 tier reads the same way (bayan_f64_parse, then f32_from).
-  Each is asserted here to equal the nearest f32 of the text.
+  narrows: the nearest f64 of the text, narrowed). The f32 tier reads the nearest f32 of the text (f32_parse_n), and
+  each is asserted here to be the same value.
 - doc.json: those texts as one JSON array, through bayan's value tree.
 - forms.tsv `document (UTF-8, hex) <TAB> tree <TAB> note` and forms.expect: the documents' shapes a 1.x reader meets
   (FORMS: an Instinct as 1.x writes it, an out-of-range DriveLevel, an integer where an f32 goes, an unknown field,
   JantuError's tagged form with escapes, a bare unit enum, u64 owner_ids around 2^63) and the malformed ones
   serde_json refuses, each with the tree bayan gives, which p7_json.cyr must print. The tree is Python's parse of the
   document, except where bayan differs from it (the override column of FORMS); every note says what serde_json does,
-  so the M1 readers know where they must add a check (port-parity.md §4).
+  and where a reader must add a check (port-parity.md §4).
 """
 import json
 import os
@@ -68,22 +68,21 @@ FORMS = [
     ('[true,false,null]', None, "the literals"),
     ('[9223372036854775807,-9223372036854775808,4294967296,9007199254740993]', None,
      "i64::MAX, i64::MIN, u32::MAX + 1 and 2^53 + 1, exact as integers"),
-    ('[9223372036854775808]', "refused",
-     "a u64 owner_id at 2^63: bayan refuses the whole document; serde_json reads it (ADR 002 row 18)"),
-    ('[18446744073709551615]', "refused", "u64::MAX: likewise"),
-    ('{"drive":0.25,"drive":0.5}', "refused",
-     "a duplicate field: serde_json refuses it too, in a derived struct (jantu has no map type)"),
+    ('[9223372036854775808]', None, "a u64 owner_id at 2^63: an unsigned node; serde_json reads it"),
+    ('[18446744073709551615]', None, "u64::MAX: likewise"),
+    ('{"drive":0.25,"drive":0.5}', None,
+     "a repeated field: the tree keeps both (JSON_OPT_KEEP_DUPLICATES), so the struct reader refuses it, as serde does"),
     ('[1] x', "refused", "trailing characters: serde_json refuses them too"),
     ('["\\ud83d"]', "refused", "a lone surrogate: serde_json refuses it too"),
     ('["\\x"]', "refused", "an invalid escape: serde_json refuses it too"),
     ('[01]', "refused", "a leading zero: serde_json refuses it too"),
     ('[NaN]', "refused", "NaN: serde_json refuses it too"),
-    ('["a\nb"]', "arr 1 (str 610a62)",
-     "a raw control character in a string: bayan reads it, serde_json refuses (the readers need not)"),
+    ('["a\nb"]', None, "a raw control character in a string: serde_json refuses it too"),
     ('[1e400]', None,
-     "past binary64: bayan reads +inf, serde_json refuses (\"number out of range\"): the readers refuse a non-finite"
-     " number"),
-    ('[-0]', None, "the integer -0: bayan reads 0, serde_json -0.0; 1.x writes -0.0 for an f32, never -0"),
+     "past binary64: bayan reads +inf (JSON_OPT_KEEP_OUT_OF_RANGE), serde_json refuses (\"number out of range\") where it"
+     " reads the number: the readers refuse a non-finite one"),
+    ('[-0]', "arr 1 (float 0x8000000000000000)",
+     "the integer -0: serde_json reads -0.0; 1.x writes -0.0 for an f32, never -0"),
 ]
 
 
@@ -94,7 +93,7 @@ def render(v):
     if v is True or v is False:
         return f"bool {int(v)}"
     if isinstance(v, int):
-        return f"int {v}"
+        return f"int {v}" if v < 2**63 else f"uint 0x{v:x}"
     if isinstance(v, float):
         return f"float 0x{struct.unpack('<Q', struct.pack('<d', v))[0]:x}"
     if isinstance(v, str):

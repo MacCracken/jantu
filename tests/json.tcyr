@@ -4,18 +4,16 @@
 # tests/golden/json.tsv pins each scalar writer and reader against the model of serde_json (gen.py; json_xcheck.py
 # compares the model with serde_json's recorded text). This suite covers what the rows can't: the writers on a buffer
 # too small (each returns the whole length and writes nothing past the room), the struct and variant readers on the
-# document shapes a 1.x reader meets (port-parity.md §4.4's), the pre-pass's rewrites, a number found by its place in a
-# document full of strings, the document-size guard, a tree too big for the inline arena, and a soak that shows a read
-# keeps nothing: the global heap does not move.
+# document shapes a 1.x reader meets (port-parity.md §4.4's), the numbers a double or a signed word can't hold, a text
+# that is not UTF-8 (read twice, the second time from a marked copy), what a skipped member may hold, a tree too big
+# for the inline arena or for a vec, and soaks that show a read keeps nothing: the global heap does not move.
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 
 var _t_hdr[24];
@@ -158,42 +156,6 @@ fn writers_cut() {
     return 0;
 }
 
-# ── the pre-pass ──
-
-var _t_lift[256];
-
-# The pre-pass of the C string s, as a C string in _t_lift (or "<refused>" / "<room>").
-fn lift(s) {
-    var n = _jnt_json_lift(s, strlen(s), &_t_lift, 255);
-    if (n == 0 - 1) { return "<refused>"; }
-    if (n == 0 - 2) { return "<room>"; }
-    store8(&_t_lift + n, 0);
-    return &_t_lift;
-}
-
-# The pre-pass's rewrites (integers as bayan can't hold them, long exponents) and its refusals.
-fn prepass() {
-    test_group("json: the pre-pass");
-    assert_eq(streq(lift("[-0,-5,0,7]"), "[-0.0,-5.0,0,7]"), 1, "negative integers become floats");
-    assert_eq(streq(lift("[9223372036854775807,9223372036854775808]"), "[9223372036854775807,-9223372036854775808]"),
-      1, "2^63 becomes the negative word with its bits");
-    assert_eq(streq(lift("18446744073709551615"), "-1"), 1, "u64::MAX is -1");
-    assert_eq(streq(lift("18446744073709551616"), "18446744073709551616.0"), 1, "past u64 a float");
-    assert_eq(streq(lift("[1.5,-2e3,01,-]"), "[1.5,-2e3,01,-]"), 1, "floats and malformed numbers are copied");
-    assert_eq(streq(lift("{\"-1\":\"a\\\"-2\"}"), "{\"-1\":\"a\\\"-2\"}"), 1, "strings are copied, escapes too");
-    assert_eq(streq(lift("[\"a\x01\"]"), "<refused>"), 1, "a raw control byte in a string");
-    assert_eq(streq(lift("[\"\\\x0a\"]"), "<refused>"), 1, "a raw control byte after a backslash");
-    assert_eq(streq(lift("[1]\x0a"), "[1]\x0a"), 1, "a control byte outside a string is bayan's to judge");
-    assert_eq(streq(lift("1e1000000"), "1e400"), 1, "an exponent past six digits, too big: 1e400");
-    assert_eq(streq(lift("-1e-1000000"), "-0.0"), 1, "too small: a signed zero");
-    assert_eq(streq(lift("-0.000e9999999"), "-0.0"), 1, "an all-zero mantissa: a signed zero");
-    assert_eq(streq(lift("120.5e-0000100001"), "120.5e-0000100001"), 1,
-      "leading zeros don't count: six digits, copied");
-    var big[512];
-    assert_eq(_jnt_json_lift("[1]", 3, &big, 37), 0 - 2, "less room than 2n + 32 refuses the call");
-    return 0;
-}
-
 # ── readers ──
 
 var _t_doc[_JNT_JSON_DOC];
@@ -203,6 +165,93 @@ fn open(s) {
     _jnt_json_close(&_t_doc);
     if (_jnt_json_open(&_t_doc, s, strlen(s)) != JNT_ERR_NONE) { return 0; }
     return _jnt_json_root(&_t_doc);
+}
+
+# The binary32 bits the f32 reader gives the document s, or -1 when it refuses (the open or the value).
+fn f32_of(s) {
+    var v = open(s);
+    var x: f32 = f32_from(0.0);
+    if (v == 0 || _jnt_jr_num(&_t_doc, v, &x) == 0) { return 0 - 1; }
+    return b32(x);
+}
+
+# The binary64 bits the f64 reader gives the document s, or -1 (a NaN no reader gives) when it refuses.
+fn f64_of(s) {
+    var v = open(s);
+    var x: f64 = 0.0;
+    if (v == 0 || _jnt64_jr_num(&_t_doc, v, &x) == 0) { return 0 - 1; }
+    return load64(&x);
+}
+
+# The numbers a double or a signed word can't hold, long exponents, and the forms JSON has no such number for.
+fn numbers() {
+    test_group("json: numbers at the edges");
+    assert_eq(f32_of("-0"), 0x80000000, "-0 is a float to serde_json: -0.0");
+    assert_eq(f64_of("-0"), 0x8000000000000000, "and in binary64");
+    assert_eq(f32_of("-5"), 0xC0A00000, "a negative integer");
+    assert_eq(f64_of("-5"), 0xC014000000000000, "and in binary64");
+    assert_eq(f32_of("7"), 0x40E00000, "a positive one");
+    assert_eq(f64_of("9223372036854775807"), 0x43E0000000000000, "i64::MAX as an f64 is 2^63");
+    assert_eq(f64_of("9223372036854775808"), 0x43E0000000000000, "2^63, past a signed word, is positive");
+    assert_eq(f32_of("9223372036854775808"), 0x5F000000, "and in binary32");
+    assert_eq(f32_of("18446744073709551615"), 0x5F800000, "u64::MAX as an f32 is 2^64");
+    assert_eq(f32_of("18446744073709551616"), 0x5F800000, "2^64, past u64, is a float");
+    assert_eq(f64_of("18446744073709551616"), 0x43F0000000000000, "and in binary64");
+    assert_eq(f64_of("-9223372036854775808"), 0xC3E0000000000000, "i64::MIN");
+    assert_eq(f64_of("-9223372036854775809"), 0xC3E0000000000000, "and one below it");
+    assert_eq(f64_of("-1e-1000000"), 0x8000000000000000, "an exponent of seven digits, too small: a signed zero");
+    assert_eq(f32_of("-0.000e9999999"), 0x80000000, "an all-zero mantissa: a signed zero at any exponent");
+    assert_eq(f64_of("120.5e-0000100001"), 0, "an exponent with leading zeros");
+    assert_eq(f64_of("1.5e+00000000000000000000002"), 0x4062C00000000000, "twenty of them: 150");
+    assert_eq(f64_of("1e1000000"), 0 - 1, "an exponent too big: out of range, refused");
+    assert_eq(f32_of("1e400"), 0 - 1, "past binary64's range refuses in the f32 tier too");
+    assert_eq(f32_of("-1.7976931348623157e308"), 0xFF800000, "-f64::MAX is -inf in the f32 tier");
+    assert_eq(f64_of("-1.7976931348623157e308"), 0xFFEFFFFFFFFFFFFF, "and itself in the f64 tier");
+    var bad: i64[10];
+    bad[0] = "01";
+    bad[1] = "-";
+    bad[2] = "+1";
+    bad[3] = ".5";
+    bad[4] = "1.";
+    bad[5] = "1e";
+    bad[6] = "1e+";
+    bad[7] = "-01";
+    bad[8] = "NaN";
+    bad[9] = "0x10";
+    var refused = 0;
+    var i = 0;
+    while (i < 10) {
+        if (f64_of(bad[i]) == 0 - 1) { refused = refused + 1; }
+        i = i + 1;
+    }
+    assert_eq(refused, 10, "01, -, +1, .5, 1., 1e, 1e+, -01, NaN and 0x10 are no JSON numbers");
+    return 0;
+}
+
+# What a document may hold outside the numbers: control bytes, an open past its bounds.
+fn refusals() {
+    test_group("json: control bytes and lengths");
+    assert_eq(open("[\"a\x01\"]"), 0, "a raw control byte in a string");
+    assert_eq(open("[\"\\\x0a\"]"), 0, "a raw control byte after a backslash");
+    assert_eq(open("{\"a\x1f\":1}"), 0, "a raw control byte in a key");
+    assert(open("[1]\x0a") != 0, "a line feed outside a string is white space");
+    assert_eq(open("[1]\x01"), 0, "any other control byte outside one is not");
+    assert(open("[\"\x7f\"]") != 0, "DEL is no control byte to JSON");
+    assert_eq(open("[1] 2"), 0, "a second value");
+    assert_eq(open(""), 0, "no value");
+    assert_eq(open("  "), 0, "white space alone");
+    var doc[_JNT_JSON_DOC];
+    assert_eq(_jnt_json_open(&doc, 0, 0), JNT_ERR_DESERIALIZE, "a null text of no bytes");
+    _jnt_json_close(&doc);
+    assert_eq(_jnt_json_open(&doc, 0, 5), JNT_ERR_DESERIALIZE, "a null text of five");
+    _jnt_json_close(&doc);
+    assert_eq(_jnt_json_open(&doc, "1", 0 - 1), JNT_ERR_DESERIALIZE, "a negative length");
+    _jnt_json_close(&doc);
+    assert_eq(_jnt_json_open(&doc, "1", 0x80000000), JNT_ERR_OUT_OF_MEMORY, "2 GiB: refused before it is read");
+    _jnt_json_close(&doc);
+    _jnt_json_close(&doc);
+    assert_eq(_jnt_json_root(&doc), 0, "a close after a close");
+    return 0;
 }
 
 var _T_FIELDS = "instinct_type\0drive\0priority\0";
@@ -271,6 +320,87 @@ fn struct_reader() {
     return 0;
 }
 
+# What a skipped member may hold: serde_json reads past it without building it, so a repeated key and a number no float
+# holds are read there. The two texts jantu refuses there and serde_json does not (ADR 002) are pinned as they are.
+fn skipped() {
+    test_group("json: what a skipped member holds");
+    var k[8];
+    var d[8];
+    var p[8];
+    var head = "{\"instinct_type\":\"Fear\",\"drive\":0.5,\"priority\":0,\"x\":";
+    assert_eq(instinct(cat2(head, "{\"a\":1,\"a\":2}}"), &k, &d, &p), 1, "a repeated key");
+    assert_eq(load64(&d), 0x3F000000, "and the fields before it as they are");
+    assert_eq(instinct(cat2(head, "1,\"x\":2}"), &k, &d, &p), 1, "an unknown field twice");
+    assert_eq(instinct(cat2(head, "[{\"drive\":1,\"drive\":2}]}"), &k, &d, &p), 1, "a field's name twice, deeper");
+    assert_eq(instinct(cat2(head, "[1e400,-1e1000000]}"), &k, &d, &p), 1, "numbers past binary64's range");
+    assert_eq(instinct(cat2(head, "[01]}"), &k, &d, &p), 0, "a malformed number");
+    assert_eq(instinct(cat2(head, "\"\\ud800\"}"), &k, &d, &p), 0, "a lone surrogate escape (jantu alone refuses it)");
+    # The object and 127 arrays are the 128 levels a document may nest; one more refuses.
+    var deep = alloc(300);
+    var i = 0;
+    while (i < 128) {
+        store8(deep + i, 91);
+        store8(deep + 128 + i, 93);
+        i = i + 1;
+    }
+    store8(deep + 256, 125);
+    store8(deep + 257, 0);
+    assert_eq(instinct(cat2(head, deep), &k, &d, &p), 0, "128 arrays in a member (jantu alone refuses them)");
+    store8(deep + 255, 125);
+    store8(deep + 256, 0);
+    assert_eq(instinct(cat2(head, deep + 1), &k, &d, &p), 1, "127 arrays");
+    return 0;
+}
+
+# A text with bytes that are not UTF-8: serde_json refuses the string or key they stand in when it reads it, and
+# nothing else, so every other string, key and number of the document reads as it stands.
+fn not_utf8() {
+    test_group("json: a text that is not UTF-8");
+    var sp[8];
+    var sn[8];
+    var v = open(cat2("{\"a\":\"\x7f\\u007f\\u007F\\\\u007f\x7fx\",\"b\":\"\xff\",\"\xc3\xa9\":\"\xe2\x82\xac\",",
+        "\"c\\\"\x7f\":\"\xf0\x9f\x98\x80\",\"d\":[\"1\xed\xa0\x80\",1.0000000596046448],\"\xe2\x82\":0}"));
+    assert(v != 0, "the document opens");
+    assert_eq(_jnt_jr_str(bayan_json_v_obj_val(v, 0), &sp, &sn), 1, "a string with DELs of its own, raw and escaped");
+    assert_eq(load64(&sn), 11, "its 11 bytes");
+    assert_eq(memeq(load64(&sp), "\x7f\x7f\x7f\\u007f\x7fx", 11), 1, "each DEL once, an escaped backslash kept");
+    assert_eq(_jnt_jr_str(bayan_json_v_obj_val(v, 1), &sp, &sn), 0, "a lone 0xFF");
+    assert_eq(_jnt_jr_name_index(bayan_json_v_obj_key(v, 2), "a\0\xc3\xa9\0", 2), 1, "a key of two bytes, as it is");
+    assert_eq(_jnt_jr_str(bayan_json_v_obj_val(v, 2), &sp, &sn), 1, "a string of three bytes");
+    assert_eq(memeq(load64(&sp), "\xe2\x82\xac", 3) + load64(&sn), 4, "as it is");
+    assert_eq(_jnt_jr_name_index(bayan_json_v_obj_key(v, 3), "a\0c\"\x7f\0", 2), 1, "a key with a DEL after an escape");
+    assert_eq(_jnt_jr_str(bayan_json_v_obj_val(v, 3), &sp, &sn), 1, "a string of four bytes");
+    assert_eq(memeq(load64(&sp), "\xf0\x9f\x98\x80", 4) + load64(&sn), 5, "as it is");
+    var d = bayan_json_v_obj_val(v, 4);
+    assert_eq(_jnt_jr_str(bayan_json_v_arr_get(d, 0), &sp, &sn), 0, "a surrogate in UTF-8's form, in an array");
+    var x: f32 = f32_from(0.0);
+    assert_eq(_jnt_jr_num(&_t_doc, bayan_json_v_arr_get(d, 1), &x), 1, "a number after them");
+    assert_eq(b32(x), 0x3F800001, "is read at its own place");
+    assert_eq(str_len(bayan_json_v_obj_key(v, 5)), 0 - 1, "a key cut in the middle of a character matches no name");
+    assert_eq(_jnt_jr_name_index(bayan_json_v_obj_key(v, 5), "a\0b\0", 2), 0 - 1, "at all");
+    assert_eq(open("[1,\xff]"), 0, "a byte that is not UTF-8 outside a string");
+    assert_eq(open("[1]\xff"), 0, "after the value");
+    assert_eq(open("\xff"), 0, "or alone");
+    assert_eq(open("[\"\xff\",\xc3\xa9]"), 0, "a character outside a string, after one that is not UTF-8 in one");
+    assert_eq(open("[\xc3\xa9]"), 0, "and by itself");
+    assert_eq(open("[\"\xff\",\"\x01\"]"), 0, "a control byte after one");
+    assert_eq(open("[\"\xe2\x82"), 0, "a document cut inside a character");
+    assert_eq(open("[\"\\\xff\"]"), 0, "an escape of such a byte");
+    assert_eq(open("[\"\xff\",\"\\\x7f\"]"), 0, "an escape of a DEL");
+    assert_eq(open("[\"\xff\",\"\\\xc3\xa9\"]"), 0, "an escape of a character");
+    assert(open("[\"\x80\"]") != 0, "0x80, the least byte past ASCII, in a string");
+    _jnt_json_close(&_t_doc);
+    assert_eq(_jnt_json_open(&_t_doc, "[\"\xff\",\xc3\xa9]", 8), JNT_ERR_DESERIALIZE, "the refusals' code");
+    # The marked copy itself: nothing past the text's n bytes is looked at, and only DEL's own escape is doubled.
+    var m[32];
+    assert_eq(_jnt_json_mark(&m, "\\u007f", 6), 7, "DEL's escape is followed by a DEL");
+    assert_eq(_jnt_json_mark(&m, "\\u007f", 5), 5, "cut before its last digit it is not that escape");
+    assert_eq(_jnt_json_mark(&m, "\\u007e", 6), 6, "nor is the escape before it");
+    assert_eq(_jnt_json_mark(&m, "\\u", 1), 1, "a backslash at the end of the text");
+    assert_eq(_jnt_json_mark(&m, "\xe2\x82\xac", 2), 4, "a character cut by the end: two marks");
+    return 0;
+}
+
 # Unit variants in both forms, a newtype variant, and the shapes serde refuses.
 fn variants() {
     test_group("json: unit and newtype variants");
@@ -299,6 +429,7 @@ fn scalars() {
     var w[8];
     assert_eq(_jnt_jr_uint(open("4294967295"), 4294967295, &w), 1, "u32::MAX");
     assert_eq(_jnt_jr_uint(open("4294967296"), 4294967295, &w), 0, "past u32");
+    assert_eq(_jnt_jr_uint(open("18446744073709551615"), 4294967295, &w), 0, "far past it");
     assert_eq(_jnt_jr_uint(open("18446744073709551615"), 0 - 1, &w), 1, "u64::MAX");
     assert_eq(load64(&w), 0 - 1, "as its word");
     assert_eq(_jnt_jr_uint(open("-1"), 0 - 1, &w), 0, "a negative");
@@ -358,7 +489,7 @@ fn midpoint_place() {
     return 0;
 }
 
-# An exponent of seven digits on a mantissa of a million (UPSTREAM(L9)): exactly 1e299.
+# An exponent of seven digits on a mantissa of a million: exactly 1e299.
 fn long_exponent() {
     test_group("json: a mantissa of a million digits");
     var n = 999702 + 9;                  # "0.", 999,700 zeros, "1e1000000"
@@ -382,7 +513,7 @@ fn long_exponent() {
     return 0;
 }
 
-# The size guard (UPSTREAM(L11)), a tree past the inline arena, and a soak: reads keep nothing.
+# An array past the stdlib's bound on a vec, trees past the inline arena, and a soak: reads keep nothing.
 fn memory() {
     test_group("json: the document's memory");
     var saved = VEC_CAP_MAX;
@@ -392,22 +523,36 @@ fn memory() {
     memset(t200, 32, 200);
     store8(t200, 91);
     store8(t200 + 199, 93);
-    assert_eq(_jnt_json_open(&doc, t200, 200), JNT_ERR_OUT_OF_MEMORY, "a document a vec can't hold: refused");
+    assert_eq(_jnt_json_open(&doc, t200, 200), JNT_ERR_NONE, "a long document of few values opens");
     _jnt_json_close(&doc);
-    var a50 = alloc(101);
-    store8(a50, 91);
+    var ones = alloc(203);
+    store8(ones, 91);
     var k = 0;
-    while (k < 49) {
-        store8(a50 + 1 + 2 * k, 49);
-        store8(a50 + 2 + 2 * k, 44);
+    while (k < 101) {
+        store8(ones + 1 + 2 * k, 49);
+        store8(ones + 2 + 2 * k, 44);
         k = k + 1;
     }
-    store8(a50 + 99, 49);
-    store8(a50 + 100, 93);
-    assert_eq(_jnt_json_open(&doc, a50, 101), JNT_ERR_NONE, "50 elements fit a vec of 64");
-    assert_eq(_jnt_jr_len(_jnt_json_root(&doc)), 50, "all of them");
+    store8(ones + 202, 93);
+    assert_eq(_jnt_json_open(&doc, ones, 203), JNT_ERR_OUT_OF_MEMORY, "101 elements, where a vec holds 100");
+    _jnt_json_close(&doc);
+    store8(ones + 200, 93);
+    assert_eq(_jnt_json_open(&doc, ones, 201), JNT_ERR_NONE, "100 elements fit");
+    assert_eq(_jnt_jr_len(_jnt_json_root(&doc)), 100, "all of them");
     _jnt_json_close(&doc);
     VEC_CAP_MAX = saved;
+    # 5,000 arrays in arrays, the costliest text: 39 times its length, so the first freelist block is too small.
+    var nest = alloc(5000 * 5 + 1);
+    k = 0;
+    while (k < 5000) {
+        memcpy(nest + 5 * k, ",[[]]", 5);
+        k = k + 1;
+    }
+    store8(nest, 91);
+    store8(nest + 25000, 93);
+    assert_eq(_jnt_json_open(&doc, nest, 25001), JNT_ERR_NONE, "a tree larger than 24 times its text");
+    assert_eq(_jnt_jr_len(_jnt_json_root(&doc)), 5000, "all of it");
+    _jnt_json_close(&doc);
     # 2,000 numbers: past the inline arena, into a freelist block.
     var n = 2000 * 4 + 1;
     var big = alloc(n + 1);
@@ -440,12 +585,62 @@ fn memory() {
     return 0;
 }
 
-# 2.0.1 (audit J1): the number index. In a document of 500 numbers among strings full of digits, minus signs and
-# escaped quotes, nested in arrays and objects, the index finds every number's token where 2.0.0's scan does; the
-# midpoints round as their text says; with the index marked unbuildable the reader falls back to the scan with the
-# same values; the heapsort guard orders entries it is handed out of order; and 1,000 reads keep nothing.
-fn number_index() {
-    test_group("json: the number index (2.0.1, J1)");
+# Every block a read takes from the freelist goes back: after a read of a tree past the inline arena (two tries), of a
+# text that is not UTF-8 (a copy beside the tree) and of one refused at its end, and when the freelist refuses one.
+fn blocks() {
+    test_group("json: the freelist blocks a read takes");
+    var doc[_JNT_JSON_DOC];
+    var n = 5000 * 5 + 1;
+    var nest = alloc(n + 6);
+    var k = 0;
+    while (k < 5000) {
+        memcpy(nest + 5 * k, ",[[]]", 5);
+        k = k + 1;
+    }
+    store8(nest, 91);
+    store8(nest + n - 1, 93);
+    var mixed = alloc(n + 6);
+    memcpy(mixed, nest, n - 1);
+    memcpy(mixed + n - 1, ",\"\xff\"]", 5);
+    fl_poison_enable();
+    var live = fl_live_count();
+    assert_eq(_jnt_json_open(&doc, nest, n), JNT_ERR_NONE, "a big tree");
+    assert_eq(fl_live_count() - live, 1, "holds one block");
+    _jnt_json_close(&doc);
+    assert_eq(fl_live_count(), live, "and gives it back");
+    assert_eq(_jnt_json_open(&doc, mixed, n + 4), JNT_ERR_NONE, "a big tree of a text that is not UTF-8");
+    assert_eq(fl_live_count() - live, 2, "holds two");
+    _jnt_json_close(&doc);
+    assert_eq(fl_live_count(), live, "and gives them back");
+    store8(mixed + n + 3, 125);
+    assert_eq(_jnt_json_open(&doc, mixed, n + 4), JNT_ERR_DESERIALIZE, "refused at its last byte");
+    _jnt_json_close(&doc);
+    assert_eq(fl_live_count(), live, "it keeps nothing either");
+    store8(mixed + n + 3, 93);
+    fl_fail_after(0);
+    assert_eq(_jnt_json_open(&doc, nest, n), JNT_ERR_OUT_OF_MEMORY, "no block for the tree");
+    _jnt_json_close(&doc);
+    assert_eq(_jnt_json_open(&doc, "[\"\xff\"]", 5), JNT_ERR_OUT_OF_MEMORY, "none for the copy");
+    _jnt_json_close(&doc);
+    assert_eq(_jnt_json_open(&doc, "[1]", 3), JNT_ERR_NONE, "a small document needs none");
+    _jnt_json_close(&doc);
+    fl_fail_after(1);
+    assert_eq(_jnt_json_open(&doc, nest, n), JNT_ERR_OUT_OF_MEMORY, "none for the second, larger try");
+    _jnt_json_close(&doc);
+    fl_fail_after(3);
+    assert_eq(_jnt_json_open(&doc, mixed, n + 4), JNT_ERR_OUT_OF_MEMORY, "none for the tree of the copy");
+    _jnt_json_close(&doc);
+    fl_fail_after(0 - 1);
+    assert_eq(fl_live_count(), live, "and nothing is left of any of them");
+    fl_poison_disable();
+    return 0;
+}
+
+# A document of 500 numbers among strings full of digits, minus signs and escaped quotes, nested in arrays and objects:
+# the f32 reader takes each from its own place in the text (the midpoints round as their text says), 1,000 reads keep
+# nothing, and neither do 1,000 of a text that is not UTF-8, which takes a copy beside the tree.
+fn number_places() {
+    test_group("json: numbers read at their places");
     var text = alloc(300 * 48 + 2);
     store8(text, 91);
     var w = 1;
@@ -467,87 +662,58 @@ fn number_index() {
     w = w + 1;
     var doc[_JNT_JSON_DOC];
     assert_eq(_jnt_json_open(&doc, text, w), JNT_ERR_NONE, "the document opens");
-    var count = _jnt_jr_num_count(_jnt_json_root(&doc));
-    assert_eq(count, 500, "500 numbers in pre-order");
-    var nodes = alloc(16 * count);
-    _jnt_jr_num_fill(_jnt_json_root(&doc), nodes, 0);
-    var same = 1;
-    var i = 0;
-    while (i < count) {
-        var v = load64(nodes + 16 * i);
-        var p, pn = _jnt_jr_num_text(&doc, v);
-        if (p == 0 || p != _jnt_jr_num_scan(&doc, v)) { same = 0; }
-        i = i + 1;
-    }
-    assert_eq(same, 1, "the index and the scan find the same token for every number");
-    assert(load64(&doc + 112) == count && load64(&doc + 104) != 0, "the index was built once, with every number");
+    var root = _jnt_json_root(&doc);
+    assert_eq(_jnt_jr_len(root), 300, "300 objects");
+    var x: f32 = f32_from(0.0);
+    var y: f32 = f32_from(0.0);
     var up = 0;
     var even = 0;
-    i = 0;
-    while (i < count) {
-        var x: f32 = f32_from(0.0);
-        var rx = _jnt_jr_num(&doc, load64(nodes + 16 * i), &x);
-        if (rx == 1 && b32(x) == 0x3F800001) { up = up + 1; }
-        if (b32(x) == 0xCB800000) { even = even + 1; }
-        i = i + 1;
+    var rest = 0;
+    k = 0;
+    while (k < 300) {
+        var vs = bayan_json_v_obj_get_by_cstr(bayan_json_v_arr_get(root, k), "v");
+        var first = bayan_json_v_arr_get(vs, 0);
+        if (k % 3 == 0) {
+            if (_jnt_jr_num(&doc, first, &x) == 1 && b32(x) == 0x3F800001) { up = up + 1; }
+        } elif (k % 3 == 1) {
+            var r1 = _jnt_jr_num(&doc, first, &x);
+            var r2 = _jnt_jr_num(&doc, bayan_json_v_arr_get(vs, 1), &y);
+            if (r1 == 1 && r2 == 1 && b32(x) == 0xCB800000 && b32(y) == 0x3F000000) { even = even + 1; }
+        } else {
+            var r3 = _jnt_jr_num(&doc, bayan_json_v_arr_get(first, 0), &x);
+            var r4 = _jnt_jr_num(&doc, bayan_json_v_obj_get_by_cstr(bayan_json_v_arr_get(vs, 1), "x"), &y);
+            if (r3 == 1 && r4 == 1 && b32(x) == 0x3E800000 && b32(y) == 0x80000000) { rest = rest + 1; }
+        }
+        k = k + 1;
     }
-    assert(up == 100 && even == 100, "1.0000000596046448 rounds up and -16777217 to even, 100 of each");
-    var idx = load64(&doc + 104);
-    store64(&doc + 104, 0);
-    store64(&doc + 112, 0 - 2);
-    var fallback = 1;
-    i = 0;
-    while (i < count) {
-        var y: f32 = f32_from(0.0);
-        var z: f32 = f32_from(0.0);
-        var ry = _jnt_jr_num(&doc, load64(nodes + 16 * i), &y);
-        store64(&doc + 104, idx);
-        store64(&doc + 112, count);
-        var rz = _jnt_jr_num(&doc, load64(nodes + 16 * i), &z);
-        store64(&doc + 104, 0);
-        store64(&doc + 112, 0 - 2);
-        if (ry != 1 || rz != 1 || b32(y) != b32(z)) { fallback = 0; }
-        i = i + 1;
-    }
-    assert_eq(fallback, 1, "without the index the scan gives the same values");
-    store64(&doc + 104, idx);
-    store64(&doc + 112, count);
+    assert_eq(up, 100, "1.0000000596046448 rounds up, 100 times");
+    assert_eq(even, 100, "-16777217 rounds to even and 0.5 reads after it, 100 times");
+    assert_eq(rest, 100, "2.5e-1 and -0.0 read in their nests, 100 times");
     _jnt_json_close(&doc);
-    var entries = alloc(16 * 64);
-    i = 0;
-    while (i < 64) {
-        store64(entries + 16 * i, 1000 - 7 * ((i * 37) % 64));
-        store64(entries + 16 * i + 8, 0 - (1000 - 7 * ((i * 37) % 64)));
-        i = i + 1;
-    }
-    _jnt_jr_idx_sort(entries, 64);
-    var ordered = 1;
-    i = 0;
-    while (i < 64) {
-        if (i > 0 && load64(entries + 16 * (i - 1)) >= load64(entries + 16 * i)) { ordered = 0; }
-        if (load64(entries + 16 * i + 8) != 0 - load64(entries + 16 * i)) { ordered = 0; }
-        i = i + 1;
-    }
-    assert_eq(ordered, 1, "the heapsort orders shuffled entries and moves each value with its key");
     # 2.0.1 (audit J2): a negative count matches no value, though _jnt_jr_len answers -1 for a non-array.
     var nd = open("{\"a\":1}");
     var slots[16];
     assert_eq(_jnt_jr_len(nd), 0 - 1, "an object has no array length");
     assert_eq(_jnt_jr_nums(&_t_doc, nd, &slots, 0 - 1), 0, "n = -1 is refused, not read as nothing");
     assert_eq(_jnt64_jr_nums(&_t_doc, nd, &slots, 0 - 1), 0, "and in the f64 twin");
+    var bad = alloc(w);
+    memcpy(bad, text, w);
+    store8(bad + 7, 255);
     var before = alloc_used();
     var arena = 0;
     var round = 0;
     var ok = 1;
-    while (round < 1000) {
+    while (round < 2000) {
         if (round == 10) { arena = _fl_arena_pos; }
-        if (_jnt_json_open(&doc, text, w) != JNT_ERR_NONE) { ok = 0; }
-        var q: f32 = f32_from(0.0);
-        if (_jnt_jr_num(&doc, load64(nodes), &q) != 1) { ok = 0; }
+        var t = text;
+        if (round % 2 == 1) { t = bad; }
+        if (_jnt_json_open(&doc, t, w) != JNT_ERR_NONE) { ok = 0; }
+        if (_jnt_jr_len(_jnt_json_root(&doc)) != 300) { ok = 0; }
+        if ((load64(&doc + 24) != 0) != (round % 2 == 1)) { ok = 0; }
         _jnt_json_close(&doc);
         round = round + 1;
     }
-    assert_eq(ok, 1, "1,000 reads, each building its index");
+    assert_eq(ok, 1, "2,000 reads, every other one of a text that is not UTF-8");
     assert(alloc_used() == before && _fl_arena_pos == arena, "and neither the heap nor the arena moved");
     return 0;
 }
@@ -557,14 +723,18 @@ fn main() {
     alloc_init();
     writers();
     writers_cut();
-    prepass();
+    numbers();
+    refusals();
     struct_reader();
+    skipped();
+    not_utf8();
     variants();
     scalars();
     midpoint_place();
     long_exponent();
     memory();
-    number_index();
+    blocks();
+    number_places();
     _jnt_json_close(&_t_doc);
     return assert_summary();
 }

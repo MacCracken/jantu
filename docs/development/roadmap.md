@@ -19,6 +19,7 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
 | P(-1) | the hardening pass on 2.0.0: an audit of `src/`, the tooling and the docs, and its repairs ([`audit-2.0.1.md`](audit-2.0.1.md); done 2026-12-04) | **2.0.1** |
 | — | a patch for bhava's Cyrius port: kimiya 2.0.2 and pramana 2.0.2 re-vendored (kimiya's tables as `const` literals: no static data), bhava 2.1.0's call shapes, bhava recorded as a Cyrius consumer (done 2026-12-09) | **2.0.2** |
 | M8 | the f64 tier (`jnt64_*`), generated from the f32 source, after 2.0.2: `[lib.f64]` (`dist/jantu-f64.cyr`, standalone) and `[lib.dual]` (`dist/jantu-dual.cyr`), the f64 golden corpus, suites, benches and fuzzing; for bhava 3.1.0's (its M12) f64 `instinct` bridge, which calls the `jnt64_*` twins of the names its f32 bridge calls (done 2026-12-11) | **2.1.0** |
+| — | the move to cyrius 6.7.24: the vendored math and float printer, the JSON pre-pass and the other stand-ins give way to the stdlib, which has what they stood in for since cyrius 6.7.19 to 6.7.23 (port plan §10); one stays, for Grapheme_Extend (L8) (done 2026-12-24) | **2.2.0** |
 
 ## Completed
 
@@ -55,7 +56,8 @@ jantu is moving from Rust to Cyrius. Rust 1.2.0 is the last Rust release and the
   (ADR 003), checked on three targets
 - Benchmarking the `no_std` path: not applicable, since Cyrius has no `std` / `no_std` split
 
-**In 2.2** (model changes, after the f64 tier; no new physics in 2.0 or 2.1). bhava's Cyrius port is a consumer
+**In 2.3** (model changes, after the f64 tier; planned as 2.2 until 2.2.0 went to the move to cyrius 6.7.24; no new
+physics in 2.0 to 2.2). bhava's Cyrius port is a consumer
 (`state.md`), and its reference is bhava 2.1.0 over jantu 1.2.0's models. A model change that alters a value bhava
 reads ships opt-in (a new function or parameter, the old behaviour kept) or is announced to bhava before its tag:
 - [ ] **habituation**: sensitization accumulates linearly with no ceiling between `decay()` calls — a saturating form.
@@ -83,8 +85,19 @@ reads ships opt-in (a new function or parameter, the old behaviour kept) or is a
   `dist/jantu-dual.cyr`. The f32 tier's results are 2.0.2's.
 - **After 2.1.0**: replace the tooling's reads of `rust-old/` (gen.py through `rustsrc.py`, the ledgers,
   `bench_record.py`, `libm_model.py`, the probes) with a committed extract, then delete `rust-old/` (the maintainer).
-  Move the zugot recipe to the Cyrius bundle; a deprecation notice for crates.io 1.2.x.
-- **2.3 onward**, the feature list:
+  A deprecation notice for crates.io 1.2.x. (The zugot recipe installs the Cyrius bundles since its 2.1.0.)
+- **2.2.0** (done 2026-12-24): the move to cyrius 6.7.24. The stand-ins the port carried for the language and its
+  stdlib are gone but one: `src/ucd.cyr` waits for Grapheme_Extend in `lib/unicode` (L8). A WASM build still waits for
+  a compiler target (L4). Both requests are drafts in [`issues/`](issues/), for the maintainer to file.
+- **What cyrius 6.7.19 to 6.7.23 made possible, and jantu has not taken:**
+  - [ ] **Typed f32 returns and `const` f32 constants** (L6). A public f32-tier function would return `: f32`, not its
+    bits in an `i64`, and the f32 constants (the eight relatedness values) would be `const`s. Both change what a caller
+    may write today: integer arithmetic on a result's bits (`f(x) + 1`) would give another answer with only a warning,
+    and `&JNT_KIN_RELATEDNESS_CLONE` would be refused. They wait for the next major version.
+  - [ ] **One generic body for both tiers** (L5), in place of `scripts/gen_f64.py`. `f32` is a type argument now, but
+    the two tiers' structs and functions are public under their own names, so generic bodies would still need a second
+    set of names over them. A decision for the maintainer; nothing waits on it.
+- **2.4 onward**, the feature list:
   - [ ] Boids/flocking (Reynolds 1986) — vertebrate herding, schooling, flocking
   - [ ] Play behavior — locomotor/object/social play, context-dependent activation
   - [ ] Thermoregulation — ectotherm shuttling, endotherm energy costs, huddling

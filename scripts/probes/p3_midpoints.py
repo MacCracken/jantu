@@ -6,9 +6,9 @@
     python3 -I -B scripts/probes/p3_midpoints.py --scan powf,exp    # only those; the others' rows are kept
     python3 -I -B scripts/probes/p3_midpoints.py --check            # verify the committed list against MPFR
 
-src/crf32.cyr narrows each correctly rounded binary64 result y to binary32; that is the correctly rounded binary32
-unless y is itself a binary32 midpoint, where the function's accurate path decides the side (ADR 003). This finds every
-such argument, by running scripts/probes/p3_midpoints.cyr over the whole binary32 domain of exp, log1p, sin and cos,
+Narrowing a correctly rounded binary64 result y to binary32 gives the correctly rounded binary32 unless y is itself a
+binary32 midpoint, where the side needs more digits than y has (ADR 003): src/crf32.cyr hands every value that near a
+midpoint to the stdlib's ganita, which decides it. This finds every such argument, by running scripts/probes/p3_midpoints.cyr over the whole binary32 domain of exp, log1p, sin and cos,
 and over every positive binary32 base of powf at each exponent the library passes (POW_EXPONENTS: lifecycle's 0.75,
 0.25 and −0.25, migration's −0.3, and the 0.667 lifecycle documents), and checks each one against MPFR: its binary64
 result (53 bits) must be the listed midpoint, and the port's binary32 result must be MPFR's correctly rounded binary32
@@ -16,8 +16,8 @@ result (53 bits) must be the listed midpoint, and the port's binary32 result mus
 exponent is covered by the golden `math` rows and the side-function checks, not by enumeration (two arguments).
 
 The domain, by symmetry: exp, every pattern but NaN; log1p, x > −1 (every positive pattern and −0 … −1; below −1 the
-result is NaN); sin, x ≥ 0 (sin is odd: a negative x mirrors, its midpoint and result negated); cos, x ≥ 0 (cos is even);
-powf, x ≥ +0 (a negative base at a non-integer exponent is NaN, and −0 gives an exact ±0 or ±inf). The mirrored
+result is NaN); sin, x ≥ 0 (sin is odd: a negative x mirrors, its midpoint and result negated); cos, x ≥ 0 (cos is
+even); powf, x ≥ +0 (a negative base at a non-integer exponent is NaN, and −0 gives an exact ±0 or ±inf). The mirrored
 arguments are listed too. Builds and runs under build/probes/ (gitignored), never /tmp. No Rust (ADR 001).
 """
 import concurrent.futures as cf
@@ -76,7 +76,7 @@ def bits64(x):
 
 
 def _ord(b):
-    """A binary32 pattern as a signed integer in value order (±0 both 0), as src/crf32.cyr's _jnt_f32_ord."""
+    """A binary32 pattern as a signed integer in value order (±0 both 0)."""
     return -(b & 0x7FFFFFFF) if b & 0x80000000 else b
 
 
@@ -91,7 +91,7 @@ def _val(b):
 
 
 def is_mid(y):
-    """True when the binary64 y is exactly halfway between two adjacent binary32 values (as _jnt_f32_is_mid)."""
+    """True when the binary64 y is exactly halfway between two adjacent binary32 values (as p3_midpoints.cyr's p3_is_mid)."""
     if y != y or abs(y) >= 2.0 ** 128:
         return False
     c = bits32(M.f32(y))
@@ -180,7 +180,7 @@ def read_list():
 
 def write_list(rows, scanned):
     head = ["# Every binary32 argument at which an f32-tier function's correctly rounded binary64 result is an exact",
-            "# binary32 midpoint (port plan P3; ADR 003): the arguments src/crf32.cyr's tie-break decides. Found by",
+            "# binary32 midpoint (port plan P3; ADR 003): the arguments its narrowing's tie-break decides. Found by",
             "# scripts/probes/p3_midpoints.py --scan over all 2^32 inputs of exp, log1p, sin and cos (by symmetry for sin",
             "# and cos) and every positive base of powf at the library's exponents (" + ", ".join(POW_EXPONENTS) + "),",
             "# each checked against MPFR. GENERATED: do not edit; scripts/oracle/gen.py reads it for the golden",

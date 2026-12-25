@@ -8,7 +8,7 @@
 # §6.1, class T): the decays take exp correctly rounded at the tier's precision, and Rust's clamp passes NaN through.
 # Two port rules: the u32 exposure count is an i64 saturated into u32's range (ADR 002 row 7), and `expose` clamps by
 # habituation_max without Rust's assertion that the bound is at least 0 (ADR 002 row 18). The sensitization ceiling D11
-# defers to 2.2 is not here. The model is scripts/oracle/gen.py's, and tests/golden/habituation.tsv pins it.
+# defers to 2.3 is not here. The model is scripts/oracle/gen.py's, and tests/golden/habituation.tsv pins it.
 
 # One stimulus channel's habituation (0 none, rising toward habituation_max), sensitization (0 none, decaying over
 # time) and the number of times the stimulus has been met (a u32's range, ADR 002 row 7). Rust: `StimulusResponse`.

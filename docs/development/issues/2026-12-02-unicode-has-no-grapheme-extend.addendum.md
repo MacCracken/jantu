@@ -1,6 +1,11 @@
 <!-- Draft for cyrius: appended to docs/development/issues/2026-12-02-unicode-has-no-grapheme-extend.md (mastishk's
      draft: file that first) -->
 
+**Status:** OPEN. **Checked again 2026-12-24:** cyrius 6.7.24's `lib/unicode` has Unicode 18.0.0's categories (since
+6.7.23) and still no Grapheme_Extend. jantu 2.2.0 moved `src/ucd.cyr` to 18.0.0 with it (52 ranges outside Mn and Me,
+166 code points, from `scripts/oracle/ucd/GraphemeExtend-18.0.0.txt`), so that both tables are of one Unicode version.
+This waits for `unicode_is_grapheme_extend(cp)` in the stdlib; `src/ucd.cyr` can go then.
+
 ## A second user: jantu (2026-12-02, cyrius 6.7.18)
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology) writes Rust's `{:?}` of a str in two places: `JantuError`'s Debug

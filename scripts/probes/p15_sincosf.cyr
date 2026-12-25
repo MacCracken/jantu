@@ -1,6 +1,6 @@
 # Probe 15 (M5, the binary32 sin's and cos's fast path): src/crf32.cyr's `_jnt_cr_sinf` and `_jnt_cr_cosf` against
-# their exact paths alone (`_jnt_cr_sinf_exact` and `_jnt_cr_cosf_exact`: kimiya's correctly rounded binary64 sin and
-# cos narrowed, the midpoint settled by the accurate path), over binary32 bit patterns. scripts/probes/p15_sincosf.py
+# the stdlib's `ganita_f32_sin_cr` and `ganita_f32_cos_cr`, the correctly rounded functions they fall back to, over
+# binary32 bit patterns. scripts/probes/p15_sincosf.py
 # runs it over all 2^32 for each function in chunks (`--scan`, minutes on 12 processes) and requires no difference;
 # scripts/probes/run.sh runs a strided sample of each on x86_64 ELF, aarch64 and PE.
 #
@@ -8,15 +8,14 @@
 #   P15_FN=<0 sin | 1 cos> P15_START=<bits> P15_END=<bits> [P15_STEP=<n>] ./build/probes/p15_sincosf
 #
 # For each pattern x in [P15_START, P15_END), every P15_STEP-th: both functions' bits (a NaN result compared as NaN),
-# a `diff <x> <fast> <exact>` line for each of the first 10 that differ; for x in the fast path's domain (0 < |x| <
-# 2^20) whose fast value the exponent test keeps, that value's distance from kimiya's correctly rounded binary64 f(|x|)
-# in binary64 ulps (their magnitudes' bit patterns' difference: both of one sign and normal), and whether the rounding
-# test took it or fell back. At the end:
+# a `diff <x> <jantu's> <ganita's>` line for each of the first 10 that differ; for x in the fast path's domain (0 < |x|
+# < 2^20) whose fast value the exponent test keeps, that value's distance from ganita's correctly rounded binary64
+# f(|x|) in binary64 ulps (their magnitudes' bit patterns' difference: both of one sign and normal), and whether the
+# rounding test took it or fell back. At the end:
 # `p15 <fn> <start> <end>: <n> compared, <d> differ, <f> fast, <g> fell back, max <u> ulps`.
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 
 # A decimal environment variable, or dflt when it is unset.
@@ -58,10 +57,10 @@ fn main(): i64 {
         var e = 0;
         if (sel == 0) {
             a = _jnt_cr_sinf(xf) & 0xFFFFFFFF;
-            e = _jnt_cr_sinf_exact(xf) & 0xFFFFFFFF;
+            e = ganita_f32_sin_cr(xf) & 0xFFFFFFFF;
         } else {
             a = _jnt_cr_cosf(xf) & 0xFFFFFFFF;
-            e = _jnt_cr_cosf_exact(xf) & 0xFFFFFFFF;
+            e = ganita_f32_cos_cr(xf) & 0xFFFFFFFF;
         }
         n = n + 1;
         if (a != e && (p15_nan(a) == 0 || p15_nan(e) == 0)) {
@@ -83,8 +82,8 @@ fn main(): i64 {
             var yb = _jnt_sincosf_fast(ad, sel);
             var ex = (yb >> 52) & 0x7FF;
             if (ex > 897) {
-                var cr: f64 = _jnt_km_cr_sin(ad);
-                if (sel == 1) { cr = _jnt_km_cr_cos(ad); }
+                var cr: f64 = ganita_f64_sin_cr(ad);
+                if (sel == 1) { cr = ganita_f64_cos_cr(ad); }
                 var u = (yb & 0x7FFFFFFFFFFFFFFF) - (load64(&cr) & 0x7FFFFFFFFFFFFFFF);
                 if (u < 0) { u = 0 - u; }
                 if (u > maxu) { maxu = u; }

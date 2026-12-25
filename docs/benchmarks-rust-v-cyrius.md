@@ -839,3 +839,62 @@ vendored binary64 primitives (kimiya, pramana) directly, so `lifecycle` (`pow`),
 The binary32 primitives' own benches (`math/expf` … `math/cosf`, with their exact paths alone) moved to
 `tests/crf32.bcyr` at 2.1.0, unchanged: the exact paths have no f64 counterpart.
 
+## 2.2.0: cyrius 6.7.24 and the stdlib's own functions (2026-12-24)
+
+2.1.0 built by cyrius 6.7.18 against 2.2.0 built by 6.7.24: each side's bench programs built once and run alternately,
+pinned to core 5. Each cell is the median of the rounds' averages (nine rounds of `tests/crf32.bcyr`, seven of the other
+two). The host was busy, at a load average of about 30, so the times are not comparable with the tables above; the two
+columns are, since each round ran both. Both the compiler and the library changed. A good part of the gain is the
+compiler's: 6.7.23 keeps scalar float code in registers, and the binary32 fast paths, whose arithmetic did not change,
+gain as much as the rest.
+
+**The binary32 primitives** (`tests/crf32.bcyr`). "Alone" is the correctly rounded function the fast path falls back to:
+the vendored one in 2.1.0, ganita's in 2.2.0.
+
+| Row | 2.1.0 | 2.2.0 | ganita's, alone (2.2.0) | alone / fast path |
+|---|---:|---:|---:|---:|
+| `math/expf (-0.075)` | 55 ns | 29 ns | 72 ns | 2.5× |
+| `math/expf, saturating to +0 (-120)` | 17 ns | 9 ns | — | — |
+| `math/log1pf (25)` | 70 ns | 50 ns | 125 ns | 2.5× |
+| `math/log1pf (0.003)` | 56 ns | 33 ns | — | — |
+| `math/powf (70, 0.75)` | 170 ns | 101 ns | 177 ns | 1.8× |
+| `math/sinf (0.75)` | 92 ns | 48 ns | — | — |
+| `math/sinf (100)` | 89 ns | 48 ns | 120 ns | 2.5× |
+| `math/cosf (0.75)` | 89 ns | 50 ns | — | — |
+| `math/cosf (100)` | 85 ns | 50 ns | 129 ns | 2.6× |
+
+So the fast paths stay: without them these functions would take 1.8 to 2.6 times as long.
+
+**Text and JSON**, where the library's own code changed most (`lib/float_text.cyr` for the vendored printer, one parse
+for the pre-pass and its second look at the text, the stdlib's faster category lookup). The f64 tier's rows are named
+`f64` where these say `f32`:
+
+| Row | f32 tier, 2.1.0 | 2.2.0 | f64 tier, 2.1.0 | 2.2.0 |
+|---|---:|---:|---:|---:|
+| `error/str_debug (11 chars, 4 non-ASCII)` | 8.38 µs | 1.00 µs | 8.52 µs | 1.02 µs |
+| `json/f32 write (0.12345679)` | 3.42 µs | 1.38 µs | 4.28 µs | 1.51 µs |
+| `json/f32 read ("0.1")` | 1.09 µs | 518 ns | 1.00 µs | 389 ns |
+| `json/f32 read, a midpoint ("1.0000000596046448")` | 3.63 µs | 2.38 µs | 2.27 µs | 818 ns |
+| `json/struct read (an Instinct, 3 fields)` | 6.29 µs | 2.78 µs | 6.25 µs | 2.62 µs |
+| `json/JantuError from_json` | 3.11 µs | 1.11 µs | 3.21 µs | 1.09 µs |
+| `debug/f32 (0.1)` | 735 ns | 470 ns | 893 ns | 444 ns |
+| `soorat/agent_field_100_json_roundtrip` | 2.47 ms | 1.20 ms | 2.60 ms | 1.11 ms |
+
+**The modules**, some of the 56 twins:
+
+| Row | f32 tier, 2.1.0 | 2.2.0 | f64 tier, 2.1.0 | 2.2.0 |
+|---|---:|---:|---:|---:|
+| `instinct/drive_level_new` | 31 ns | 16 ns | 30 ns | 15 ns |
+| `stress/apply_stressor` | 60 ns | 32 ns | 64 ns | 33 ns |
+| `stress/recover` | 166 ns | 97 ns | 250 ns | 164 ns |
+| `habituation/expose` | 58 ns | 29 ns | 63 ns | 28 ns |
+| `social/group_cohesion_100` | 556 ns | 362 ns | 979 ns | 465 ns |
+| `lifecycle/basal_metabolic_rate` | 181 ns | 109 ns | 299 ns | 178 ns |
+| `circadian/activity_level` | 122 ns | 76 ns | 213 ns | 141 ns |
+| `migration/migration_energy_cost` | 188 ns | 114 ns | 311 ns | 171 ns |
+| `genetics/crossover` | 324 ns | 205 ns | 356 ns | 201 ns |
+| `landscape/perceived_risk` | 125 ns | 78 ns | 242 ns | 157 ns |
+| `soorat/swarm_field_1000_agents_64x64` | 226 µs | 103 µs | 332 µs | 153 µs |
+
+Over the 72 rows of the f32 tier's file and the 72 of the f64 tier's, 2.2.0 takes 0.57 and 0.56 of 2.1.0's time
+(geometric means). No row is slower.

@@ -10,13 +10,11 @@
 # bench; their benches measure the Cyrius forms on their own (docs/benchmarks-rust-v-cyrius.md, M1).
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"
@@ -1482,8 +1480,8 @@ fn main(): i64 {
     bench_report(b);
 
     # json: serde_json's text of an f32 (0.1, then one of 9 digits), into a caller's buffer; an f32 read from a
-    # one-number document (open, pre-pass, bayan's tree in the inline arena, read, close), off and on a binary32
-    # midpoint (the text compared exactly); an Instinct-shaped document; JantuError's codec both ways.
+    # one-number document (open, bayan's tree in the inline arena, read, close), off and on a binary32 midpoint; an
+    # Instinct-shaped document; JantuError's codec both ways.
     var x1: f32 = f32_from(0.1);
     b = bench_new("json/f32 write (0.1)");
     bench_batch_start(b);

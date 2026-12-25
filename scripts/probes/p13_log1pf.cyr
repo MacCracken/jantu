@@ -1,21 +1,20 @@
-# Probe 13 (M4, the binary32 log1p's fast path): src/crf32.cyr's `_jnt_cr_log1pf` against its exact path alone
-# (`_jnt_cr_log1pf_exact`, pramana's correctly rounded binary64 log1p narrowed, the midpoint settled by the accurate
-# path), over binary32 bit patterns. scripts/probes/p13_log1pf.py runs it over all 2^32 in chunks (`--scan`, minutes on
-# 12 processes) and requires no difference; scripts/probes/run.sh runs a strided sample on x86_64 ELF, aarch64 and PE.
+# Probe 13 (M4, the binary32 log1p's fast path): src/crf32.cyr's `_jnt_cr_log1pf` against the
+# stdlib's `ganita_f32_log1p_cr`, the correctly rounded function it falls back to, over binary32 bit patterns.
+# scripts/probes/p13_log1pf.py runs it over all 2^32 in chunks (`--scan`, minutes on 12 processes) and requires no
+# difference; scripts/probes/run.sh runs a strided sample on x86_64 ELF, aarch64 and PE.
 #
 #   cyrius build scripts/probes/p13_log1pf.cyr build/probes/p13_log1pf
 #   P13_START=<bits> P13_END=<bits> [P13_STEP=<n>] ./build/probes/p13_log1pf
 #
 # For each pattern x in [P13_START, P13_END), every P13_STEP-th: both functions' bits (a NaN result compared as NaN),
-# a `diff <x> <fast> <exact>` line for each of the first 10 that differ; for x in the fast path's domain (finite, above
-# −1, at least 2^-125 in size), the fast value's distance from pramana's correctly rounded binary64 ln(1 + x) in
+# a `diff <x> <jantu's> <ganita's>` line for each of the first 10 that differ; for x in the fast path's domain (finite,
+# above −1, at least 2^-125 in size), the fast value's distance from ganita's correctly rounded binary64 ln(1 + x) in
 # binary64 ulps (their magnitudes' bit patterns' difference: both of x's sign and normal), and whether the rounding test
 # took the fast value or fell back. At the end:
 # `p13 <start> <end>: <n> compared, <d> differ, <f> fast, <g> fell back, max <u> ulps`.
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 
 # A decimal environment variable, or dflt when it is unset.
@@ -53,7 +52,7 @@ fn main(): i64 {
     while (x < end) {
         var xf: f32 = x;
         var a = _jnt_cr_log1pf(xf) & 0xFFFFFFFF;
-        var e = _jnt_cr_log1pf_exact(xf) & 0xFFFFFFFF;
+        var e = ganita_f32_log1p_cr(xf) & 0xFFFFFFFF;
         n = n + 1;
         if (a != e && (p13_nan(a) == 0 || p13_nan(e) == 0)) {
             if (bad < 10) {
@@ -70,7 +69,7 @@ fn main(): i64 {
         if ((x >= 0x01000000 && x < 0x7F800000) || (x >= 0x81000000 && x < 0xBF800000)) {
             var xd: f64 = f32_to(xf);
             var yb = _jnt_log1pf_fast(xd);
-            var cr: f64 = _jnt_pmn_cr_log1p(xd);
+            var cr: f64 = ganita_f64_log1p_cr(xd);
             var u = (yb & 0x7FFFFFFFFFFFFFFF) - (load64(&cr) & 0x7FFFFFFFFFFFFFFF);
             if (u < 0) { u = 0 - u; }
             if (u > maxu) { maxu = u; }

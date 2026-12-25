@@ -1,4 +1,4 @@
-"""Verify src/crmath.cyr's correctly rounded exp, log1p, pow, sin and cos against MPFR (ADR 003), on every target.
+"""Verify the f64 tier's correctly rounded exp, log1p, pow, sin and cos against MPFR (ADR 003), on every target.
 
     python3 -I -B scripts/oracle/cr_verify.py --quick                # routine: a fixed 1/10 sample, ELF + aarch64
     python3 -I -B scripts/oracle/cr_verify.py                        # the full run, for the record: ELF, aarch64, PE
@@ -8,37 +8,30 @@
                                                                      # (default build/cr-verify, gitignored)
     python3 -I -B scripts/oracle/cr_verify.py --quick --tamper sin   # self-test: must report mismatches and exit 1
 
-Exit status 1 on any mismatch, fast/full disagreement or cross-target difference; 2 on a build or run failure.
+Exit status 1 on any mismatch or cross-target difference; 2 on a build or run failure.
 
-mastishk's scripts/oracle/cr_verify.py (rasayan 2.0.1's, ushma's and kimiya's before it), adapted to jantu's five
-binary64 primitives (port plan §8.1), which scripts/vendor_crmath.py vendors into src/crmath.cyr: kimiya 2.0.1's
-`_jnt_km_cr_exp`, `_jnt_km_cr_pow`, `_jnt_km_cr_sin`, `_jnt_km_cr_cos`, and pramana 2.0.1's `_jnt_pmn_cr_log1p`. The f32
-tier's binary32 functions (src/crf32.cyr) narrow these, so verifying them verifies the narrowing's input; the narrowing
-itself is checked by the golden `math` and `midpoints` rows and P3's enumeration. Changes from mastishk's:
-- ln is dropped (jantu's library calls none) and log1p and sin are added: sin with kimiya 2.0.1's argument families
-  for sin and cos (`args_sc`, seed 1008, shared with cos), log1p with families of its own (seed 1005): its specials,
-  the neighbourhood of −1, the 2^-60 and 2^-10 edges where pramana's algorithm changes path, tiny, negative and
-  binade-uniform arguments;
-- jantu's own families replace mastishk's: the decays' exp(−rate·dt), the signal sigmoid and thermal curve, the
-  competition counts' and distances' log1p, the seasonal sin(τ·day/365), the circadian cos(τ·(h − o)/p − π) and
-  Kleiber's mass^exponent;
-- the driver includes src/crmath_data.cyr and src/crmath.cyr, and names jantu's functions.
+jantu's five binary64 primitives, `_jnt64_cr_exp`, `_log1p`, `_pow`, `_sin` and `_cos` (src/crf32.cyr), are the stdlib's
+`ganita_f64_*_cr` since 2.2.0, so this holds the pinned toolchain's ganita to MPFR on the arguments jantu calls it with.
+Through 2.1.0 they were vendored, and this also forced their accurate paths and checked their fast paths' flags;
+those are ganita's own now, and its suites test them. The method is mastishk's scripts/oracle/cr_verify.py (rasayan
+2.0.1's, ushma's and kimiya's before it), with these arguments:
+- kimiya 2.0.1's families for exp, pow, sin and cos (`args_exp`, `args_pow`, `args_cos`), and jantu's own for log1p
+  (seed 1005): its specials, the neighbourhood of −1, the 2^-60 and 2^-10 edges where the algorithm changes path, tiny,
+  negative and binade-uniform arguments;
+- jantu's call sites: the decays' exp(−rate·dt), the signal sigmoid and thermal curve, the competition counts' and
+  distances' log1p, the seasonal sin(τ·day/365), the circadian cos(τ·(h − o)/p − π) and Kleiber's mass^exponent.
 
-Everything else is rasayan's method, unchanged. For each primitive it generates seeded arguments (deterministic:
-random.Random with fixed seeds), runs a Cyrius driver that calls the function on every argument on each target, and
-compares every result bit for bit with the correctly rounded MPFR value (scripts/oracle/mpfr_ref.py: MPFR at 53 bits
-with binary64's exponent range, subnormalized). Each primitive gets:
-- about 10^6 arguments: binade-uniform over the domain plus the dense regions where the code changes path or the
-  rounding is delicate, every special and exact case, and the known hard-to-round arguments;
-- the accurate path forced (the `_acc` entry point) on 100,000 of them plus the special/hard and
-  corpus sections;
-- the fast path (`_fast`) checked against the full result wherever its rounding test passes;
-- the same bits, and the same fast-path flags, on every target.
+For each primitive it generates seeded arguments (deterministic: random.Random with fixed seeds), runs a Cyrius driver
+that calls the function on every argument on each target, and compares every result bit for bit with the correctly
+rounded MPFR value (scripts/oracle/mpfr_ref.py: MPFR at 53 bits with binary64's exponent range, subnormalized): about
+10^6 arguments each, binade-uniform over the domain plus the dense regions where the code changes path or the rounding
+is delicate, every special and exact case, and the known hard-to-round arguments, which only an accurate path gets
+right.
 
 The driver is built into --work (build/cr-verify) with the project's cyrius.cyml, and any compiler warning fails the
 build. Job and result files are written there too, never to /tmp, and deleted after each run. Targets run one at a
 time, and a run counts only if its result file has exactly the expected size (one retry, reported). Every target
-must give the same bits and the same fast-path flags as the first. No Rust anywhere (ADR 001).
+must give the same bits as the first. No Rust anywhere (ADR 001).
 """
 import array
 import importlib.util
@@ -64,19 +57,17 @@ def _load(name):
 
 mpfr_ref = _load("mpfr_ref")
 
-FUNCS = [  # (id, name, full entry, accurate entry, MPFR reference, glibc name, golden fn); ids as kimiya's, log1p 4
-    (0, "exp", "_jnt_km_cr_exp", "_jnt_km_cr_exp_acc", mpfr_ref.exp, "exp", "f64::exp"),
-    (4, "log1p", "_jnt_pmn_cr_log1p", "_jnt_pmn_cr_log1p_acc", mpfr_ref.log1p, "log1p", "f64::ln_1p"),
-    (5, "pow", "_jnt_km_cr_pow", "_jnt_km_cr_pow_acc", mpfr_ref.pow, "pow", "f64::powf"),
-    (6, "sin", "_jnt_km_cr_sin", "_jnt_km_cr_sin_acc", mpfr_ref.sin, "sin", "f64::sin"),
-    (7, "cos", "_jnt_km_cr_cos", "_jnt_km_cr_cos_acc", mpfr_ref.cos, "cos", "f64::cos"),
+FUNCS = [  # (id, name, entry, MPFR reference, glibc name, golden fn)
+    (0, "exp", "_jnt64_cr_exp", mpfr_ref.exp, "exp", "f64::exp"),
+    (4, "log1p", "_jnt64_cr_log1p", mpfr_ref.log1p, "log1p", "f64::ln_1p"),
+    (5, "pow", "_jnt64_cr_pow", mpfr_ref.pow, "pow", "f64::powf"),
+    (6, "sin", "_jnt64_cr_sin", mpfr_ref.sin, "sin", "f64::sin"),
+    (7, "cos", "_jnt64_cr_cos", mpfr_ref.cos, "cos", "f64::cos"),
 ]
 ARITY = {5: 2}   # argument words; 1 elsewhere
 N_UNIFORM = 700_000
-N_ACC = 100_000
 QUICK_DIV = 10          # --quick keeps 1 argument in QUICK_DIV of every sampled section
-QUICK_ACC = 10_000
-FORCED = ("special+hard", "golden corpus (class C)")   # sections run whole in --quick, and all forced accurate
+WHOLE = ("special+hard", "golden corpus (class C)")   # sections run whole in --quick
 
 fb = mpfr_ref.from_bits
 bits = mpfr_ref.bits
@@ -466,15 +457,15 @@ JNT_SEEDS = {"exp": 5001, "log1p": 5005, "pow": 5006, "sin": 5007, "cos": 5008} 
 
 
 def gen_args(root, fid, name, gfn, lim, quick):
-    """(arguments, accurate-forced arguments, [(section, start, end)]) for one function."""
+    """(arguments, [(section, start, end)]) for one function."""
     rng = random.Random(SEEDS[name])
     sections = {"exp": args_exp, "log1p": args_log1p, "pow": args_pow, "sin": args_cos, "cos": args_cos}[name](rng, lim)
     sections += {"exp": jnt_exp, "log1p": jnt_log1p, "pow": jnt_pow, "sin": jnt_sin,
                  "cos": jnt_cos}[name](random.Random(JNT_SEEDS[name]))
     sections.append(("golden corpus (class C)", golden_args(root, gfn, ARITY.get(fid, 1))))
-    if quick:   # a fixed sample of each section, in order; the forced sections whole
+    if quick:   # a fixed sample of each section, in order; those named in WHOLE unsampled
         qr = random.Random(7)
-        sections = [(tag, sec if tag in FORCED else [sec[i] for i in sorted(qr.sample(range(len(sec)),
+        sections = [(tag, sec if tag in WHOLE else [sec[i] for i in sorted(qr.sample(range(len(sec)),
                                                                                       len(sec) // QUICK_DIV))])
                     for tag, sec in sections]
     xs = []
@@ -482,21 +473,16 @@ def gen_args(root, fid, name, gfn, lim, quick):
     for tag, sec in sections:
         spans.append((tag, len(xs), len(xs) + len(sec)))
         xs += sec
-    head = [a for tag, sec in sections if tag in FORCED for a in sec]
-    k = QUICK_ACC if quick else N_ACC
-    acc = head + [xs[i] for i in random.Random(77).sample(range(len(xs)), min(k, len(xs)))]
-    return xs, acc, spans
+    return xs, spans
 
 
 # The driver. Its own names carry `crv_`: the stdlib leaves share one namespace with it.
 PROBE = r'''# GENERATED by scripts/oracle/cr_verify.py; do not edit (the script rewrites it on every run).
 #
-# Reads job.bin (u64 words: function id, mode, n, then n arguments, two words each for pow) and writes res.bin.
-# Mode 0: for each argument the function's result, the fast path's result, and one byte, 1 if the fast path's
-# rounding test passed. Mode 1: the accurate path's result (twice) and a 0 byte. Exit status 0, or 2 to 5 on a bad
-# job, a failed allocation or a failed write.
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+# Reads job.bin (u64 words: function id, n, then n arguments, two words each for pow) and writes each result's bits to
+# res.bin. Exit status 0, or 2 to 5 on a bad job, a failed allocation or a failed write.
+include "src/crf32_data.cyr"
+include "src/crf32.cyr"
 
 # --tamper's self-test: the id of a function whose result the driver corrupts at one argument, or -1.
 var CRV_TAMPER = TAMPER_FID;
@@ -509,55 +495,42 @@ fn crv_arity(fid): i64 {
     return 0;
 }
 
-# (full result, fast result, fast flag) in mode 0, (accurate result, accurate result, 0) in mode 1.
+# Function fid at x (and y, for pow).
 #must_use
-fn crv_run(fid, mode, x: f64, y: f64): (f64, f64, i64) {
-    if (mode == 1) {
-        if (fid == 0) { var a: f64 = _jnt_km_cr_exp_acc(x); return (a, a, 0); }
-        if (fid == 4) { var d: f64 = _jnt_pmn_cr_log1p_acc(x); return (d, d, 0); }
-        if (fid == 6) { var s: f64 = _jnt_km_cr_sin_acc(x); return (s, s, 0); }
-        if (fid == 7) { var c: f64 = _jnt_km_cr_cos_acc(x); return (c, c, 0); }
-        var f: f64 = _jnt_km_cr_pow_acc(x, y);
-        return (f, f, 0);
-    }
-    if (fid == 0) { var g: f64 = _jnt_km_cr_exp(x); var gf, go = _jnt_km_cr_exp_fast(x); return (g, gf, go); }
-    if (fid == 4) { var j: f64 = _jnt_pmn_cr_log1p(x); var jf, jo = _jnt_pmn_cr_log1p_fast(x); return (j, jf, jo); }
-    if (fid == 6) { var k: f64 = _jnt_km_cr_sin(x); var kf, ko = _jnt_km_cr_sin_fast(x); return (k, kf, ko); }
-    if (fid == 7) { var h: f64 = _jnt_km_cr_cos(x); var hf, ho = _jnt_km_cr_cos_fast(x); return (h, hf, ho); }
-    var l: f64 = _jnt_km_cr_pow(x, y);
-    var lf, lo = _jnt_km_cr_pow_fast(x, y);
-    return (l, lf, lo);
+fn crv_run(fid, x: f64, y: f64): f64 {
+    if (fid == 0) { return _jnt64_cr_exp(x); }
+    if (fid == 4) { return _jnt64_cr_log1p(x); }
+    if (fid == 6) { return _jnt64_cr_sin(x); }
+    if (fid == 7) { return _jnt64_cr_cos(x); }
+    return _jnt64_cr_pow(x, y);
 }
 
 # Reads the job (its header first, for the size), runs every argument, writes the results.
 fn main(): i64 {
     alloc_init();
-    var hdr = alloc(24);
-    if (file_read_all("job.bin", hdr, 24) != 24) { return 2; }
+    var hdr = alloc(16);
+    if (file_read_all("job.bin", hdr, 16) != 16) { return 2; }
     var fid = load64(hdr);
-    var mode = load64(hdr + 8);
-    var n = load64(hdr + 16);
+    var n = load64(hdr + 8);
     var ar = crv_arity(fid);
-    if (ar == 0 || mode < 0 || mode > 1 || n <= 0 || n > 50000000) { return 2; }
-    var size = 8 * (3 + ar * n);
+    if (ar == 0 || n <= 0 || n > 50000000) { return 2; }
+    var size = 8 * (2 + ar * n);
     var buf = alloc(size + 8);
-    var out = alloc(17 * n + 8);
+    var out = alloc(8 * n + 8);
     if (buf == 0 || out == 0) { return 3; }
     if (file_read_all("job.bin", buf, size + 8) != size) { return 4; }
     var i = 0;
     while (i < n) {
-        var at = buf + 24 + 8 * ar * i;
+        var at = buf + 16 + 8 * ar * i;
         var x: f64 = load64(at);
         var y: f64 = 0.0;
         if (ar == 2) { y = load64(at + 8); }
-        var r, rf, ok = crv_run(fid, mode, x, y);
-        store64(out + 8 * i, r);
-        store64(out + 8 * n + 8 * i, rf);
-        store8(out + 16 * n + i, ok);
+        var r: f64 = crv_run(fid, x, y);
+        store64(out + 8 * i, load64(&r));
         if (fid == CRV_TAMPER && i == n / 2) { store64(out + 8 * i, load64(out + 8 * i) ^ 1); }
         i = i + 1;
     }
-    if (file_write_all("res.bin", out, 17 * n) != 17 * n) { return 5; }
+    if (file_write_all("res.bin", out, 8 * n) != 8 * n) { return 5; }
     return 0;
 }
 
@@ -587,11 +560,11 @@ def build(root, work, targets, tamper_fid):
             sys.exit(2)
 
 
-def run_probe(work, target, fid, mode, args):
-    """(results, fast results, fast flags) for the arguments (floats, or (x, y) pairs for pow)."""
+def run_probe(work, target, fid, args):
+    """The results for the arguments (floats, or (x, y) pairs for pow), as bits."""
     _, out, runner = TARGETS[target]
     n = len(args)
-    job = array.array("Q", (fid, mode, n))
+    job = array.array("Q", (fid, n))
     if isinstance(args[0], tuple):
         job.extend(bits(v) for a in args for v in a)
     else:
@@ -604,22 +577,22 @@ def run_probe(work, target, fid, mode, args):
         if res.exists():
             res.unlink()
         r = subprocess.run([*runner, str(work / out)], cwd=work, capture_output=True, env=env)
-        if r.returncode == 0 and res.exists() and res.stat().st_size == 17 * n:
+        if r.returncode == 0 and res.exists() and res.stat().st_size == 8 * n:
             break
         if attempt == 0:
             size = res.stat().st_size if res.exists() else None
-            print(f"  (retrying on {target}: exit {r.returncode}, res.bin {size} bytes, want {17 * n})")
-    if r.returncode != 0 or not res.exists() or res.stat().st_size != 17 * n:
+            print(f"  (retrying on {target}: exit {r.returncode}, res.bin {size} bytes, want {8 * n})")
+    if r.returncode != 0 or not res.exists() or res.stat().st_size != 8 * n:
         print(r.stdout.decode(errors="replace")[-2000:], r.stderr.decode(errors="replace")[-2000:])
         size = res.stat().st_size if res.exists() else None
-        print(f"cr_verify: driver failed on {target} (exit {r.returncode}, res.bin {size} bytes, want {17 * n})")
+        print(f"cr_verify: driver failed on {target} (exit {r.returncode}, res.bin {size} bytes, want {8 * n})")
         sys.exit(2)
     data = res.read_bytes()
     res.unlink()
     (work / "job.bin").unlink()
     words = array.array("Q")
-    words.frombytes(data[:16 * n])
-    return words[:n], words[n:], data[16 * n:]
+    words.frombytes(data)
+    return words
 
 
 def _last_true(pred, lo, hi):
@@ -669,14 +642,14 @@ def special_checks(work, target, funcs):
     """Each function's special values and published hard cases: ours, MPFR and glibc. True if ours differs from
     MPFR anywhere (glibc is reported, not gated)."""
     failed = False
-    for fid, name, _, _, ref, gname, _ in funcs:
+    for fid, name, _, ref, gname, _ in funcs:
         sp = {"exp": SPECIALS + HARD_EXP + [-h for h in HARD_EXP],
               "log1p": SPECIALS + [-1.0, -INF, -2.5, ulps(-1.0, 1), 2.0 ** -60, 2.0 ** -10],
               "sin": SPECIALS + HARD_SIN + HARD_COS + HARD_SC_BIG + [-h for h in HARD_SC_BIG],
               "pow": pow_specials() + HARD_POW,
               "cos": SPECIALS + HARD_COS + HARD_SIN + HARD_SC_BIG + [-h for h in HARD_SC_BIG]}[name]
         g = _libm(gname, ARITY.get(fid, 1))
-        got, _, _ = run_probe(work, target, fid, 0, sp)
+        got = run_probe(work, target, fid, sp)
         n_om = n_og = n_mg = 0
         for i, a in enumerate(sp):
             m = bits(ref_of(ref, a))
@@ -729,45 +702,32 @@ def main():
           + (f"; TAMPERED: {tamper}'s result has its last bit flipped at one argument per run" if tamper else ""))
 
     failed = False
-    for fid, name, full, accname, ref, _, gfn in funcs:
+    for fid, name, full, ref, _, gfn in funcs:
         t0 = time.time()
-        xs, acc, spans = gen_args(root, fid, name, gfn, lim, quick)
+        xs, spans = gen_args(root, fid, name, gfn, lim, quick)
         want = array.array("Q", (bits(ref_of(ref, a)) for a in xs))
-        want_acc = array.array("Q", (bits(ref_of(ref, a)) for a in acc))
         t_ref = time.time() - t0
         first = None
         for t in targets:
             t1 = time.time()
-            got, gotf, flags = run_probe(work, t, fid, 0, xs)
-            got_acc, _, _ = run_probe(work, t, fid, 1, acc)
+            got = run_probe(work, t, fid, xs)
             t_run = time.time() - t1
             bad = [i for i in range(len(xs)) if got[i] != want[i] and not same(got[i], want[i])]
-            bad_acc = [i for i in range(len(acc)) if got_acc[i] != want_acc[i] and not same(got_acc[i], want_acc[i])]
-            bad_fast = [i for i in range(len(xs)) if flags[i] == 1 and gotf[i] != got[i]]
             for i in bad[:5]:
                 print(f"  MISMATCH {call(full, xs[i])} on {t}: got {got[i]:016x}, want {want[i]:016x}")
-            for i in bad_acc[:5]:
-                print(f"  MISMATCH {call(accname, acc[i])} on {t}: got {got_acc[i]:016x}, want {want_acc[i]:016x}")
-            for i in bad_fast[:5]:
-                print(f"  FAST/FULL DIFFER {call(full + '_fast', xs[i])} on {t}: {gotf[i]:016x} vs {got[i]:016x}")
-            slow = len(xs) - sum(flags)
             if first is None:
-                first = (got, got_acc, flags)
+                first = got
                 xdiff = 0
             else:
-                xdiff = sum(1 for a, b in zip(got, first[0]) if a != b) + \
-                    sum(1 for a, b in zip(got_acc, first[1]) if a != b) + \
-                    sum(1 for a, b in zip(flags, first[2]) if a != b)
-            print(f"{name:6} {t:8} {len(xs):9,} args: {len(bad)} mismatches; accurate path forced on "
-                  f"{len(acc):,}: {len(bad_acc)} mismatches; fast path: {len(bad_fast)} differ, fell back "
-                  f"{slow:,} ({slow / len(xs):.2e}); bits or flags differing from {targets[0]}: {xdiff} "
+                xdiff = sum(1 for a, b in zip(got, first) if a != b)
+            print(f"{name:6} {t:8} {len(xs):9,} args: {len(bad)} mismatches; bits differing from {targets[0]}: {xdiff} "
                   f"[{t_run:.0f} s]")
-            failed |= bool(bad or bad_acc or bad_fast or xdiff)
-            if t == targets[0]:
-                rates = [f"{tag} {(b - a) - sum(flags[a:b])}/{b - a}" for tag, a, b in spans]
-                print("         fallbacks by section: " + "; ".join(rates))
+            failed |= bool(bad or xdiff)
+            if bad and t == targets[0]:
+                hit = [f"{tag} {n}" for tag, a, b in spans if (n := sum(1 for i in bad if a <= i < b))]
+                print("         mismatches by section: " + "; ".join(hit))
         print(f"       [{name}: {time.time() - t0:.0f} s, of which arguments and MPFR {t_ref:.0f} s]")
-        del xs, acc, want, want_acc, first
+        del xs, want, first
 
     failed |= special_checks(work, targets[0], funcs)
     import resource

@@ -1,15 +1,14 @@
-"""Probe 15's driver (M5): the binary32 sin's and cos's fast path against their exact paths, over every argument.
+"""Probe 15's driver (M5): the binary32 sin's and cos's fast path against ganita's, over every argument.
 
     python3 -I -B scripts/probes/p15_sincosf.py --scan    # all 2^32 patterns for each, 64 chunks on 12 processes
 
 src/crf32.cyr's `_jnt_cr_sinf` and `_jnt_cr_cosf` evaluate f(|x|) in binary64 to under 2^-49 (for 0 < |x| < 2^20, the
 result at least 2^-125 in size) and narrow it when it is farther than `_JNT_SINCOSF_GUARD` binary64 ulps from a binary32
-midpoint; otherwise they take the exact path (`_jnt_cr_sinf_exact`, `_jnt_cr_cosf_exact`: kimiya's correctly rounded
-binary64 sin and cos, narrowed, the midpoint settled by the accurate path). This runs scripts/probes/p15_sincosf.cyr
-over all 2^32 binary32 patterns for each function and requires the same bits on every one (a NaN as a NaN), so the
-fast path changes no result. It reports the fast value's largest distance from the correctly rounded binary64 f(|x|)
-(in binary64 ulps; the guard must exceed it), and how often the rounding test falls back. Builds and runs under
-build/probes/ (gitignored). No Rust (ADR 001).
+midpoint; otherwise they take the stdlib's correctly rounded `ganita_f32_sin_cr` and `ganita_f32_cos_cr`. This runs
+scripts/probes/p15_sincosf.cyr over all 2^32 binary32 patterns for each function and requires the same bits on every one
+(a NaN as a NaN), so the fast path changes no result. It reports the fast value's largest distance from the correctly
+rounded binary64 f(|x|) (in binary64 ulps; the guard must exceed it), and how often the rounding test falls back. Builds
+and runs under build/probes/ (gitignored). No Rust (ADR 001).
 """
 import concurrent.futures as cf
 import os

@@ -2,7 +2,7 @@
 
 **Jantu** (Sanskrit: जन्तु — creature, living being) — ethology and creature behavior engine for the AGNOS ecosystem.
 
-> **Cyrius 2.1.0.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
+> **Cyrius 2.2.0.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
 > [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/jantu) for Rust
 > consumers. Every Rust module, test, benchmark and example has a Cyrius counterpart, in two precisions: the f32 tier
 > (1.2.0's types) and, from 2.1.0, the f64 tier generated from it. The
@@ -68,12 +68,13 @@ Names carry jantu's prefix: `kin::hamiltons_rule` is `jnt_hamiltons_rule`, `Stre
 
 ## Quick start
 
-Declare jantu in your `cyrius.cyml` (`cyrius deps` fetches the stdlib modules it needs):
+Declare jantu in your `cyrius.cyml` (`cyrius deps` fetches the stdlib modules it needs). jantu 2.2.0 needs cyrius
+6.7.23 or newer:
 
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/jantu.cyr"]
 ```
 
@@ -124,7 +125,8 @@ by 1 or 2 ulp, with no discrete result changed (ADRs 003, 005).
 ## Platforms
 
 x86_64 ELF, x86_64 PE and aarch64, each tested. A bare-metal program can use every function that neither allocates,
-logs nor reads or writes JSON. Cyrius has no WASM target: a WASM consumer stays on Rust 1.2.x (ADR 002 row 15).
+logs nor reads or writes JSON; it includes the stdlib's `lib/ganita.cyr` by name, which brings `lib/math.cyr`. Cyrius
+has no WASM target: a WASM consumer stays on Rust 1.2.x (ADR 002 row 15).
 
 ## Consumers
 

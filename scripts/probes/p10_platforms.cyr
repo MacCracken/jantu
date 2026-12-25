@@ -1,8 +1,8 @@
 # Probe 10 (port plan §5 step 9, P10; D10): the library builds for Cyrius's bare-metal ELF targets (x86_64, aarch64)
-# and AGNOS userspace, the successors of 1.2.0's `no_std` builds. It includes the [lib] files and calls both tiers'
-# correctly rounded exp, with no I/O and no allocation (bare metal has neither `alloc_init` nor `println`). The smoke
-# binary src/main.cyr uses both, so it builds for AGNOS userspace only. scripts/probes/run.sh builds this for all three
-# and requires no warning line.
+# and AGNOS userspace, the successors of 1.2.0's `no_std` builds. It includes the math files and lib/ganita.cyr, and
+# calls both tiers' correctly rounded exp, with no I/O and no allocation (bare metal has neither `alloc_init` nor
+# `println`). The smoke binary src/main.cyr uses both, so it builds for AGNOS userspace only. scripts/probes/run.sh
+# builds this for all three and requires no warning line.
 #
 # The stdlib leaves the later modules need (-D P10_LEAF_<name>; run.sh's measurements build each on every target): a
 # bare-metal build does not resolve the manifest's [deps] stdlib, so every leaf is undefined there unless included by
@@ -24,14 +24,12 @@ include "lib/freelist.cyr"
 include "lib/io.cyr"
 include "lib/bayan.cyr"
 #endif
+# The correctly rounded functions are the stdlib's since 2.2.0 (src/crf32.cyr), so a bare-metal build names their leaf.
+include "lib/ganita.cyr"
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
-#ifdef P10_LEAF_FMTF
-include "src/fmtf.cyr"
-#endif
 
 # Both tiers' exp, and a clamp, on fixed arguments; the result is the low bytes, so nothing is eliminated.
 fn p10_main(): i64 {
@@ -59,11 +57,9 @@ fn p10_main(): i64 {
     #ifdef P10_LEAF_BAYAN
     leaf = bayan_json_v_parse_buf("[1]", 3);
     #endif
-    #ifdef P10_LEAF_FMTF
-    var sb2 = str_builder_new();
-    _jnt_fmt_f32_json(sb2, x);
-    var bs2 = str_builder_build(sb2);
-    leaf = str_len(bs2);
+    #ifdef P10_LEAF_FLOAT_TEXT
+    var text[16];
+    leaf = fmt_f32_serde_buf(load32(&x), &text);
     #endif
     #ifdef P10_LEAF_PRINT
     println("x");

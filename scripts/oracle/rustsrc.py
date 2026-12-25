@@ -517,7 +517,7 @@ def debug_float(x, width):
 
 # ── text: Rust's Display and Debug of a String (M1 part 1) ──
 
-UCD_GRAPHEME_EXTEND = HERE / "ucd" / "GraphemeExtend-17.0.0.txt"
+UCD_GRAPHEME_EXTEND = HERE / "ucd" / "GraphemeExtend-18.0.0.txt"
 # General categories Rust's `is_printable` treats as unprintable (library/core/src/unicode/printable.py: Zs Zl Zp Cc
 # Cf Cs Co Cn, but not U+0020 SPACE). Python's `str.isprintable` once used the same set; it is spelled out here so a
 # change in Python's definition cannot move a row.
@@ -525,7 +525,7 @@ UNPRINTABLE = frozenset(("Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn"))
 
 
 def grapheme_extend_ranges():
-    """[(first, last, category)] of Unicode 17.0.0's Grapheme_Extend (Me + Mn + Other_Grapheme_Extend), read from the
+    """[(first, last, category)] of Unicode 18.0.0's Grapheme_Extend (Me + Mn + Other_Grapheme_Extend), read from the
     committed extract of DerivedCoreProperties.txt, in file order (ascending)."""
     out = []
     for line in UCD_GRAPHEME_EXTEND.read_text(encoding="utf-8").splitlines():
@@ -533,8 +533,8 @@ def grapheme_extend_ranges():
         if m:
             lo = int(m.group(1), 16)
             out.append((lo, int(m.group(2), 16) if m.group(2) else lo, m.group(3)))
-    if len(out) != 419 or sum(b - a + 1 for a, b, _ in out) != 2232:
-        raise SystemExit(f"rustsrc: {UCD_GRAPHEME_EXTEND.name} is not the 17.0.0 extract (419 ranges, 2232 points)")
+    if len(out) != 425 or sum(b - a + 1 for a, b, _ in out) != 2269:
+        raise SystemExit(f"rustsrc: {UCD_GRAPHEME_EXTEND.name} is not the 18.0.0 extract (425 ranges, 2269 points)")
     return out
 
 

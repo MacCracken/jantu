@@ -30,7 +30,8 @@ Under ADR 001 the golden values are correctly rounded at each tier's precision, 
      `crmath_ext.cyr` (both 2.0.2 from jantu 2.0.2: the same results but for a signaling NaN, now quieted, and kimiya's
      tables as `const` string literals), by `scripts/vendor_crmath.py` (pramana's and mastishk's tool): the dependency
      closure of those roots, renamed `_km_` → `_jnt_km_` and `_pmn_` → `_jnt_`, in `src/crmath.cyr` and
-     `src/crmath_data.cyr`. `--check` re-derives both from the tags. The f64 tier calls them as `_jnt64_cr_*`.
+     `src/crmath_data.cyr`. `--check` re-derives both from the tags. The f64 tier calls them as `_jnt64_cr_*`. (From
+     2.2.0 they are ganita's; see "the primitives from ganita" below.)
    - **binary32**: `_jnt_cr_expf`, `_jnt_cr_log1pf`, `_jnt_cr_sinf`, `_jnt_cr_cosf` and `_jnt_cr_powf` in
      `src/crf32.cyr`, by soorat's method: evaluate the correctly rounded binary64 function on the widened argument and
      narrow it. The narrowing is the correctly rounded binary32 unless the binary64 result is exactly an f32
@@ -56,7 +57,7 @@ Under ADR 001 the golden values are correctly rounded at each tier's precision, 
     "force libm for bit-identical results" is met by construction.
 - **Negative**
   - jantu carries another private copy of the primitives, plus a binary32 narrowing layer, larger than jantu itself,
-    until ganita's correctly rounded tier lands. It joins that issue as a consumer.
+    until ganita's correctly rounded tier lands. It joins that issue as a consumer. (Over since 2.2.0.)
   - A correctly rounded `exp` costs several times glibc's `expf`. This is measured (probe P9), not gated.
 - **Neutral**
   - Bit-identical speedups stay in scope: caching `exp(−rate·dt)` per (`rate`, `dt`), or later a dedicated binary32
@@ -101,10 +102,27 @@ lies within 1,024 binary64 ulps of a binary32 midpoint; everything else takes th
 value's largest error 3 ulps. It cuts `sinf` and `cosf` from about 95 to 45 ns and circadian's `activity_level` from
 about 125 to 70 ns. Every binary32 transcendental of the f32 tier now has a proven fast path.
 
+## As built: the primitives from ganita (2.2.0, 2026-12-24)
+
+ganita has a correctly rounded tier at both widths since its 1.5.0 (cyrius 6.7.19), so the vendored copies are gone:
+`src/crmath.cyr`, `src/crmath_data.cyr`, `scripts/vendor_crmath.py`, and the narrowing with its midpoint tie-break in
+`src/crf32.cyr`. `UPSTREAM(L1)` is closed. The decision stands; only who provides the functions changes:
+- **binary64:** `_jnt64_cr_exp`, `_log1p`, `_sin`, `_cos` and `_pow` are `ganita_f64_*_cr` under the names the f64
+  tier's transform writes.
+- **binary32:** the fast paths above stay, and where one cannot decide it calls `ganita_f32_*_cr`, where the sections
+  above say "the exact path". They stay for speed: ganita's binary32 functions take 1.8 to 2.6 times as long
+  (`docs/benchmarks-rust-v-cyrius.md`, 2.2.0). The three tables and the constants the fast paths read are
+  `src/crf32_data.cyr`, which `gen.py` writes, each entry rounded once from its exact value.
+- **The remainder** (decision 2, `UPSTREAM(L2)`) is `lib/math.cyr`'s `f64_fmod` and `f32_fmod`, exact since cyrius
+  6.7.21.
+- **What changed for a caller:** `pow(+1, sNaN)` and `pow(sNaN, ±0)` in the f32 tier are a quiet NaN, as glibc gives
+  them and as the f64 tier gave them already; 2.1.0's f32 tier gave 1. `docs/development/port-parity.md` §44 has the
+  comparison with 2.1.0's functions.
+
 ## Alternatives considered
 
 - **The stdlib builtins or ganita's f32 functions (≤ 1 ulp).** Rejected: not correctly rounded, and not the same bits
-  on every target.
+  on every target. (ganita's `_cr` functions, which did not exist then, are both: see 2.2.0 above.)
 - **Matching glibc's bits.** Rejected: it defines correct as one implementation's output, which ADR 001 rules out.
 - **Narrowing the binary64 result without the midpoint test.** Rejected: double rounding gives the wrong binary32 at
   every argument whose binary64 result is an exact midpoint.

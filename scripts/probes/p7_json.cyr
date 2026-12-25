@@ -1,12 +1,12 @@
 # Probe 7 (port plan §5 step 9, P7; D6, D13, ADR 004): JSON and Debug text for both tiers, and 1.x documents read.
 # The inputs and expected values come from scripts/probes/p7_json.py (into build/probes/p7/), whose model is checked
 # against the Rust text selah recorded:
-# - floats32.tsv: src/fmtf.cyr's serde_json, Display and Debug forms of binary32 values, byte for byte (the f32 tier's
-#   writers, byte-identical to 1.x);
+# - floats32.tsv: lib/float_text.cyr's serde_json, Display and Debug forms of binary32 values, byte for byte (the f32
+#   tier's writers, byte-identical to 1.x);
 # - floats64.tsv: its serde_json and Display forms of binary64 values (the f64 tier's writers);
-# - f32text.tsv: each 1.x f32 text through bayan_f64_parse and f32_from, against the binary32 1.x reads (the f32 tier's
+# - f32text.tsv: each 1.x f32 text through the stdlib's f32_parse_n, against the binary32 1.x reads (the f32 tier's
 #   reader);
-# - doc.json: the same texts as one array through bayan's value tree;
+# - doc.json: the same texts as one array through bayan's value tree, each read from its place in the text;
 # - forms.tsv: the documents' shapes a 1.x reader meets, and malformed ones, through bayan's value tree: each tree is
 #   printed as a `p7 form <i>:` line, and scripts/probes/run.sh requires forms.expect's lines (the trees bayan must
 #   give; each note there says what serde_json does).
@@ -14,8 +14,6 @@
 #
 #   python3 -I -B scripts/probes/p7_json.py build/probes/p7
 #   cyrius build scripts/probes/p7_json.cyr build/probes/p7_json && ./build/probes/p7_json
-
-include "src/fmtf.cyr"
 
 var P7_BUF = 0;
 var P7_LEN = 0;
@@ -88,7 +86,7 @@ fn p7_cmp(sb, p, n, what, count): i64 {
     return 1;
 }
 
-# fmtf's binary32 forms against floats32.tsv; returns the number of differences.
+# lib/float_text.cyr's binary32 forms against floats32.tsv; returns the number of differences.
 fn p7_floats32(): i64 {
     if (p7_open("build/probes/p7/floats32.tsv") == 0) {
         println("p7: no build/probes/p7/floats32.tsv");
@@ -102,7 +100,10 @@ fn p7_floats32(): i64 {
     var jl[8];
     var dl[8];
     var gl[8];
-    var sb = str_builder_new();
+    # A builder for p7_cmp over room for the longest text (327 bytes, the least subnormal f64's Display).
+    var text[328];
+    var sb: i64[3];
+    sb[0] = &text;
     while (1 == 1) {
         var bp = p7_field(&bl);
         if (bp < 0) { break; }
@@ -112,24 +113,21 @@ fn p7_floats32(): i64 {
         if (jp < 0 || dp < 0 || gp < 0) { break; }
         n = n + 1;
         var x: f32 = p7_hex(P7_BUF + bp, 8);
-        store64(sb + 8, 0);
-        _jnt_fmt_f32_json(sb, x);
-        jne = jne + p7_cmp(sb, P7_BUF + jp, load64(&jl), "f32 json", jne);
-        store64(sb + 8, 0);
-        _jnt_fmt_f32_display(sb, x);
-        dne = dne + p7_cmp(sb, P7_BUF + dp, load64(&dl), "f32 display", dne);
-        store64(sb + 8, 0);
-        _jnt_fmt_f32_debug(sb, x);
-        gne = gne + p7_cmp(sb, P7_BUF + gp, load64(&gl), "f32 debug", gne);
+        sb[1] = fmt_f32_serde_buf(load32(&x), &text);
+        jne = jne + p7_cmp(&sb, P7_BUF + jp, load64(&jl), "f32 json", jne);
+        sb[1] = fmt_f32_display_buf(load32(&x), &text);
+        dne = dne + p7_cmp(&sb, P7_BUF + dp, load64(&dl), "f32 display", dne);
+        sb[1] = fmt_f32_debug_buf(load32(&x), &text);
+        gne = gne + p7_cmp(&sb, P7_BUF + gp, load64(&gl), "f32 debug", gne);
     }
     p7_say("p7: binary32 values ", n);
-    p7_say("p7: fmtf f32 serde_json form differs ", jne);
-    p7_say("p7: fmtf f32 Display form differs ", dne);
-    p7_say("p7: fmtf f32 Debug form differs ", gne);
+    p7_say("p7: f32 serde_json form differs ", jne);
+    p7_say("p7: f32 Display form differs ", dne);
+    p7_say("p7: f32 Debug form differs ", gne);
     return jne + dne + gne;
 }
 
-# fmtf's binary64 forms against floats64.tsv; returns the number of differences.
+# lib/float_text.cyr's binary64 forms against floats64.tsv; returns the number of differences.
 fn p7_floats64(): i64 {
     if (p7_open("build/probes/p7/floats64.tsv") == 0) {
         println("p7: no build/probes/p7/floats64.tsv");
@@ -141,7 +139,10 @@ fn p7_floats64(): i64 {
     var bl[8];
     var jl[8];
     var dl[8];
-    var sb = str_builder_new();
+    # A builder for p7_cmp over room for the longest text (327 bytes, the least subnormal f64's Display).
+    var text[328];
+    var sb: i64[3];
+    sb[0] = &text;
     while (1 == 1) {
         var bp = p7_field(&bl);
         if (bp < 0) { break; }
@@ -150,20 +151,25 @@ fn p7_floats64(): i64 {
         if (jp < 0 || dp < 0) { break; }
         n = n + 1;
         var x: f64 = p7_hex(P7_BUF + bp, 16);
-        store64(sb + 8, 0);
-        _jnt_fmt_f64_json(sb, x);
-        jne = jne + p7_cmp(sb, P7_BUF + jp, load64(&jl), "f64 json", jne);
-        store64(sb + 8, 0);
-        _jnt_fmt_f64_display(sb, x);
-        dne = dne + p7_cmp(sb, P7_BUF + dp, load64(&dl), "f64 display", dne);
+        sb[1] = fmt_float_serde_buf(load64(&x), &text);
+        jne = jne + p7_cmp(&sb, P7_BUF + jp, load64(&jl), "f64 json", jne);
+        sb[1] = fmt_float_display_buf(load64(&x), &text);
+        dne = dne + p7_cmp(&sb, P7_BUF + dp, load64(&dl), "f64 display", dne);
     }
     p7_say("p7: binary64 values ", n);
-    p7_say("p7: fmtf f64 serde_json form differs ", jne);
-    p7_say("p7: fmtf f64 Display form differs ", dne);
+    p7_say("p7: f64 serde_json form differs ", jne);
+    p7_say("p7: f64 Display form differs ", dne);
     return jne + dne;
 }
 
-# bayan_f64_parse then f32_from of each 1.x f32 text; then the whole array through bayan's tree. The differences.
+# bayan's tree of the n bytes at text, with the options src/json.cyr's documents take; 0 when it refuses.
+fn p7_tree(text, n): i64 {
+    var ps[_JP_STATE_SIZE];
+    var keep = JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE;
+    return bayan_json_v_parse_opts_a(default_alloc(), &ps, text, n, keep, 128);
+}
+
+# f32_parse_n of each 1.x f32 text; then the whole array through bayan's tree. The differences.
 fn p7_reads(): i64 {
     if (p7_open("build/probes/p7/f32text.tsv") == 0) {
         println("p7: no build/probes/p7/f32text.tsv");
@@ -183,23 +189,22 @@ fn p7_reads(): i64 {
         var b = p7_hex(P7_BUF + bp, 8);
         if (n < cap) { store64(want + 8 * n, b); }
         n = n + 1;
-        var d: f64 = bayan_f64_parse(P7_BUF + tp, load64(&tl));
-        if ((f32_from(d) & 0xFFFFFFFF) != b) {
+        if ((f32_parse_n(P7_BUF + tp, load64(&tl)) & 0xFFFFFFFF) != b) {
             ne = ne + 1;
             if (ne <= 5) {
-                print("  bayan_f64_parse + f32_from misreads ", 38);
+                print("  f32_parse_n misreads ", 23);
                 print(P7_BUF + tp, load64(&tl));
                 println("");
             }
         }
     }
     p7_say("p7: 1.x f32 texts ", n);
-    p7_say("p7: bayan_f64_parse + f32_from misreads ", ne);
+    p7_say("p7: f32_parse_n misreads ", ne);
     if (p7_open("build/probes/p7/doc.json") == 0) {
         println("p7: no build/probes/p7/doc.json");
         return ne + 1;
     }
-    var v = bayan_json_v_parse_buf(P7_BUF, P7_LEN);
+    var v = p7_tree(P7_BUF, P7_LEN);
     if (v == 0) {
         println("p7: bayan refused doc.json");
         return ne + 1;
@@ -209,8 +214,8 @@ fn p7_reads(): i64 {
     var i = 0;
     while (i < m && i < cap) {
         var e = bayan_json_v_arr_get(v, i);
-        var ef: f64 = bayan_json_v_float(e);
-        if ((f32_from(ef) & 0xFFFFFFFF) != load64(want + 8 * i)) { tne = tne + 1; }
+        var ef = f32_parse_n(P7_BUF + bayan_json_v_num_pos(e), bayan_json_v_num_len(e));
+        if ((ef & 0xFFFFFFFF) != load64(want + 8 * i)) { tne = tne + 1; }
         i = i + 1;
     }
     p7_say("p7: doc.json elements ", m);
@@ -222,8 +227,8 @@ fn p7_reads(): i64 {
     return ne + tne;
 }
 
-# Prints a value of bayan's tree: `null`, `bool <0|1>`, `int <n>`, `float <bits>`, `str <UTF-8 bytes in hex>`,
-# `arr <n> (<elements>)`, `obj <n> [<key> <value>]...` (p7_json.py's render).
+# Prints a value of bayan's tree: `null`, `bool <0|1>`, `int <n>`, `uint <hex>` (past i64), `float <bits>`,
+# `str <UTF-8 bytes in hex>`, `arr <n> (<elements>)`, `obj <n> [<key> <value>]...` (p7_json.py's render).
 fn p7_show(v): i64 {
     if (bayan_json_v_is_null(v)) {
         print("null", 4);
@@ -233,6 +238,9 @@ fn p7_show(v): i64 {
     } elif (bayan_json_v_is_int(v)) {
         print("int ", 4);
         fmt_int(bayan_json_v_int(v));
+    } elif (bayan_json_v_tag(v) == JTAG_UINT) {
+        print("uint ", 5);
+        fmt_hex0x(bayan_json_v_uint(v));
     } elif (bayan_json_v_is_float(v)) {
         print("float ", 6);
         fmt_hex0x(bayan_json_v_float(v));
@@ -303,7 +311,7 @@ fn p7_forms(): i64 {
         print("p7 form ", 8);
         fmt_int(i);
         print(": ", 2);
-        var v = bayan_json_v_parse_buf(doc, n);
+        var v = p7_tree(doc, n);
         if (v == 0) {
             print("refused", 7);
         } else {

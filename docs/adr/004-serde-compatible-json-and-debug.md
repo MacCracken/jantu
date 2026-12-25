@@ -76,6 +76,29 @@ adds the f64 one beside it (`UPSTREAM(L12)`, with the printer). A type's writer 
 depth)`, depth 0 at the top. `JantuError` keeps its M1 part 1 writer (`jnt_error_debug(sb, p, alternate)`): it is
 never a field.
 
+## As built (2.2.0, 2026-12-24)
+
+cyrius 6.7.19 to 6.7.23 answered what the stand-ins above were for, so they are gone, and the text, the values and the
+refusals of every golden row stay as they were (port-parity.md §44):
+- **The printer** is the stdlib's: `lib/float_text.cyr` has serde_json's, Display's and Debug's form of a float at both
+  widths. `src/fmtf.cyr` and jantu's own f64 Debug form are gone (`UPSTREAM(L12)`).
+- **The pre-pass is gone** (`UPSTREAM(L7)`, `UPSTREAM(L9)`). bayan itself refuses a raw control byte, reads an integer
+  up to 2⁶⁴ − 1 and keeps the sign of `-0`, and `f64_parse` reads an exponent of any length. bayan's options keep a
+  repeated key and a number past binary64's range in the tree, and jantu's readers judge them. So a repeated field and
+  a number out of range still refuse where a reader takes them, and neither does in a member serde skips unread. (2.1.0
+  refused the repeated key there too.)
+- **An f32 is parsed once** from the number's text by the stdlib's `f32_parse_n`, at the place in the text that bayan
+  keeps for it. The exact comparison at a midpoint and the index of the document's numbers are gone (`UPSTREAM(L10)`).
+- **bayan checks that every string is UTF-8**, where serde_json checks only the strings it reads. A document with bytes
+  that are not UTF-8 is parsed from a copy in which they are marked, and a reader refuses a string that holds a mark.
+- **The guard on a document's size is gone** (`UPSTREAM(L11)`): an array past the stdlib's bound on a vec fails in the
+  parse and answers `Err(JNT_ERR_OUT_OF_MEMORY)`. 2.1.0 gave that answer to every text over 512 MiB, whatever it held.
+  A text of 2 GiB or more still gets it.
+- **What bayan still refuses and serde_json reads**, in a member serde skips unread: a lone surrogate escape, and
+  nesting past 128 containers (ADR 002 row 12).
+- **`#derive(Debug)` exists now** and is not used: jantu's Debug writers are public under their own names and
+  parameters.
+
 ## Alternatives considered
 
 - **`#derive(Serialize)`.** Rejected: no validation hook, f32 written widened, and open High-severity decoder bugs.

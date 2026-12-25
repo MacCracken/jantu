@@ -1,5 +1,13 @@
 <!-- Draft for ganita: appended to docs/development/issues/2026-11-09-correctly-rounded-exp-sin-cos-hypot.md -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). ganita has the correctly rounded tier since 1.5.0
+(cyrius 6.7.19), at both widths. jantu calls `ganita_f64_exp_cr`, `_log1p_cr`, `_sin_cr`, `_cos_cr` and `_pow_cr` for
+its f64 tier and their `ganita_f32_*_cr` twins for its f32 tier. The vendored copies (`src/crmath.cyr`,
+`src/crmath_data.cyr`), `scripts/vendor_crmath.py` and the narrowing functions (`_jnt_cr_expf_exact` and its four
+siblings, `_jnt_f32_pick`) are gone. All 32 midpoint arguments below are correctly rounded by ganita. jantu keeps its
+binary32 fast paths, because ganita's binary32 functions take 1.8 to 2.6 times as long
+(`docs/benchmarks-rust-v-cyrius.md`, 2.2.0); they fall back on ganita.
+
 ## An eighth consumer: jantu (2026-12-02), and the binary32 tier at five functions
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology; `jantu/docs/development/jantu-port-plan.md` §3.4, ledger L1) is f32

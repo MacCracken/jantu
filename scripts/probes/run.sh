@@ -4,10 +4,11 @@
 #   bash scripts/probes/run.sh            # build every probe, run each and print what it measures
 #   bash scripts/probes/run.sh --gate     # what scripts/gates.sh runs
 #
-# - Every probe builds on x86_64 with no warning line, except p8, which holds the float traps on purpose and must give
-#   exactly its 10 diagnostics; p8's exponent-literal trap (-D P12_EXPONENT) must be a compile error.
+# - Every probe builds on x86_64 with no warning line, except p1, whose two `%` on floats are flagged, and p8, which
+#   holds the float traps on purpose and must give exactly its 12 diagnostics; p8's exponent-literal trap (-D
+#   P12_EXPONENT) must be a compile error.
 # - p0 (the f32 facts) checks its own facts and exits 1 if one changed, on x86_64 ELF, aarch64 (qemu) and x86_64 PE
-#   (wine), one target at a time; its four compile-time variants must fail (or warn) with their messages.
+#   (wine), one target at a time.
 # - p1 (the math check) is a measurement: its output is port-parity.md §0's, and the golden `math` rows gate the
 #   helpers it motivates. It builds in --gate and runs outside it.
 # - p2 (the exact fmod, 10^6 pairs per precision, then circadian's zeitgeber on 200,000 quadruples) must print exactly
@@ -18,14 +19,15 @@
 #   one-argument functions and every positive powf base at the library's exponents, about 8 minutes on 8 processes)
 #   runs by hand.
 # - p12 (the binary32 exp's fast path, M2): a strided sample (every 4099th binary32 pattern, about 10^6 arguments) of
-#   `_jnt_cr_expf` against its exact path must show no difference and print the same line on x86_64 ELF, aarch64 and
-#   PE. The full scan (`p12_expf.py --scan`: all 2^32 patterns, about a minute on 12 processes) runs by hand.
-# - p13 (the binary32 log1p's fast path, M4): the same for `_jnt_cr_log1pf` against its exact path, every 4099th
+#   `_jnt_cr_expf` against the stdlib's `ganita_f32_exp_cr` must show no difference and print the same line on x86_64
+#   ELF, aarch64 and PE. The full scan (`p12_expf.py --scan`: all 2^32 patterns, about a minute on 12 processes) runs by
+#   hand.
+# - p13 (the binary32 log1p's fast path, M4): the same for `_jnt_cr_log1pf` against `ganita_f32_log1p_cr`, every 4099th
 #   pattern on x86_64 ELF, aarch64 and PE. The full scan (`p13_log1pf.py --scan`, all 2^32 patterns) runs by hand.
-# - p14 (the binary32 pow's fast path, M4): `_jnt_cr_powf` against its exact path at every 4099th binary32 x with
+# - p14 (the binary32 pow's fast path, M4): `_jnt_cr_powf` against `ganita_f32_pow_cr` at every 4099th binary32 x with
 #   y = 0.75, and on 10^6 seeded (x, y) pairs, on x86_64 ELF, aarch64 and PE. The full runs (`p14_powf.py --scan`: all
 #   2^32 x at six exponents; `--pairs`: 2^30 pairs) run by hand.
-# - p15 (the binary32 sin's and cos's fast path, M5): `_jnt_cr_sinf` and `_jnt_cr_cosf` against their exact paths,
+# - p15 (the binary32 sin's and cos's fast path, M5): `_jnt_cr_sinf` and `_jnt_cr_cosf` against ganita's,
 #   every 4099th pattern on x86_64 ELF, aarch64 and PE. The full scans (`p15_sincosf.py --scan`) run by hand.
 # - p11's tests and bench (stress.rs's ten numeric #[test]s and its criterion group, in the f32 conventions, with their
 #   `gen_f64.py --file` twins): one driver per tier; the tests must pass on x86_64 ELF, aarch64 and PE in both tiers,
@@ -59,7 +61,8 @@ python3 -I -B scripts/gen_f64.py . --file scripts/probes/p11_stress.cyr "$OUT/p1
 python3 -I -B scripts/gen_f64.py . --file scripts/probes/p11_tests.cyr "$OUT/p11_tests64.cyr" || FAILED+=("gen_f64 p11 tests")
 python3 -I -B scripts/gen_f64.py . --file scripts/probes/p11_bench.cyr "$OUT/p11_bench64.cyr" || FAILED+=("gen_f64 p11 bench")
 
-# Every probe builds; only p8 warns, and exactly as often as it has diagnosed traps ("large static data" aside).
+# Every probe builds; only p1 and p8 warn, and exactly as often as they hold diagnosed traps ("large static data"
+# aside).
 for p in p0_f32 p1_math p2_fmod p3_midpoints p4_slices p5_soorat_mem p7_json p8_float_hygiene p9_cost p11_driver p12_expf \
     p13_log1pf p14_powf p15_sincosf; do
     if ! cyrius build "scripts/probes/$p.cyr" "$OUT/$p" > "$OUT/$p.build" 2>&1; then
@@ -69,37 +72,19 @@ for p in p0_f32 p1_math p2_fmod p3_midpoints p4_slices p5_soorat_mem p7_json p8_
     fi
     w=$(grep 'warning' "$OUT/$p.build" | grep -vc 'large static data')
     expect=0
-    [ "$p" = p8_float_hygiene ] && expect=10
+    [ "$p" = p1_math ] && expect=2
+    [ "$p" = p8_float_hygiene ] && expect=12
     echo "probe build $p: $w warning lines (expected $expect)"
     [ "$w" -eq "$expect" ] || FAILED+=("build $p: $w warning lines, expected $expect")
 done
 if cyrius build -D P12_EXPONENT scripts/probes/p8_float_hygiene.cyr "$OUT/p8e" > "$OUT/p8e.build" 2>&1; then
     FAILED+=("p8: an exponent literal compiled")
 else
-    grep -qE "expected ';', got identifier 'e'" "$OUT/p8e.build" || FAILED+=("p8: the exponent literal's error changed")
+    grep -q "exponent notation is not supported in literals" "$OUT/p8e.build" || FAILED+=("p8: the exponent literal's error changed")
     echo "probe build p8 -D P12_EXPONENT: a compile error, as expected"
 fi
 
-# p0's compile-time facts: each variant must give its message.
-variant() { # variant <define> <grep -E pattern> <error|warning>
-    cyrius build -D "$1" scripts/probes/p0_f32.cyr "$OUT/p0v" > "$OUT/p0v.build" 2>&1
-    local rc=$?
-    if [ "$3" = error ] && [ "$rc" -eq 0 ]; then
-        FAILED+=("p0 -D $1: compiled, expected a refusal")
-        return
-    fi
-    if grep -qE "$2" "$OUT/p0v.build"; then
-        echo "probe p0 -D $1: $3 as expected"
-    else
-        FAILED+=("p0 -D $1: the $3 message changed")
-    fi
-}
-variant P0_F32_RETURN "type 'f32' cannot be a fn return type" error
-variant P0_F32_CONST "a const takes no type annotation" error
-variant P0_F32_GENERIC "unknown type 'f32' as a type argument" error
-variant P0_F32_LITERAL "warning.*f32 arithmetic with a non-f32 right operand" warning
-
-# p0's run-time facts on every target, one at a time; each run must print its summary line (wine can truncate).
+# p0's facts on every target, one at a time; each run must print its summary line (wine can truncate).
 cyrius build --aarch64 scripts/probes/p0_f32.cyr "$OUT/p0_f32-a64" > "$OUT/p0-a64.build" 2>&1 || FAILED+=("build p0 --aarch64")
 cyrius build --win scripts/probes/p0_f32.cyr "$OUT/p0_f32.exe" > "$OUT/p0-pe.build" 2>&1 || FAILED+=("build p0 --win")
 facts() { # facts <label> <cmd...>
@@ -209,7 +194,7 @@ selfcheck p11_driver '^p11: 0 differences$' same
 # p11's tests and bench in both tiers: a driver per tier includes the stdlib leaf, the math files, the tier's stress
 # module and the tier's test or bench file.
 p11driver() { # p11driver <driver> <stdlib leaf> <module> <file> <entry fn>
-    printf 'include "%s"\ninclude "src/crmath_data.cyr"\ninclude "src/crmath.cyr"\ninclude "src/crf32.cyr"\n' "$2" > "$1"
+    printf 'include "%s"\ninclude "src/crf32_data.cyr"\ninclude "src/crf32.cyr"\n' "$2" > "$1"
     printf 'include "src/mathx.cyr"\ninclude "%s"\ninclude "%s"\nalloc_init();\nvar p11_rc = %s();\n' "$3" "$4" "$5" >> "$1"
     printf 'sys_exit_group(p11_rc);\n' >> "$1"
 }
@@ -279,7 +264,7 @@ else
     diff "$OUT/p3-sample-elf.out" "$OUT/p3-sample-pe.out" | head -4
 fi
 
-# p12's strided sample on every target, one at a time: the fast binary32 exp against its exact path, every 4099th
+# p12's strided sample on every target, one at a time: the fast binary32 exp against ganita's, every 4099th
 # pattern; no difference, and the same line everywhere (the fast path's largest error and its fallbacks included).
 cyrius build --aarch64 scripts/probes/p12_expf.cyr "$OUT/p12_expf-a64" > "$OUT/p12-a64.build" 2>&1 || FAILED+=("build p12 --aarch64")
 cyrius build --win scripts/probes/p12_expf.cyr "$OUT/p12_expf.exe" > "$OUT/p12-pe.build" 2>&1 || FAILED+=("build p12 --win")
@@ -300,7 +285,7 @@ else
     head -3 "$OUT/p12-sample-elf.out" "$OUT/p12-sample-aarch64.out" "$OUT/p12-sample-pe.out"
 fi
 
-# p13's strided sample on every target, one at a time: the fast binary32 log1p against its exact path, every 4099th
+# p13's strided sample on every target, one at a time: the fast binary32 log1p against ganita's, every 4099th
 # pattern; no difference, and the same line on all three.
 cyrius build --aarch64 scripts/probes/p13_log1pf.cyr "$OUT/p13_log1pf-a64" > "$OUT/p13-a64.build" 2>&1 \
     || FAILED+=("build p13 --aarch64")
@@ -322,7 +307,7 @@ else
     head -3 "$OUT/p13-sample-elf.out" "$OUT/p13-sample-aarch64.out" "$OUT/p13-sample-pe.out"
 fi
 
-# p14's samples on every target, one at a time: the fast binary32 pow against its exact path, every 4099th x at
+# p14's samples on every target, one at a time: the fast binary32 pow against ganita's, every 4099th x at
 # y = 0.75 and 10^6 seeded (x, y) pairs; no difference, and the same lines on all three.
 cyrius build --aarch64 scripts/probes/p14_powf.cyr "$OUT/p14_powf-a64" > "$OUT/p14-a64.build" 2>&1 \
     || FAILED+=("build p14 --aarch64")
@@ -346,7 +331,7 @@ else
     head -3 "$OUT/p14-sample-elf.out" "$OUT/p14-sample-aarch64.out" "$OUT/p14-sample-pe.out"
 fi
 
-# p15's samples on every target, one at a time: the fast binary32 sin and cos against their exact paths, every 4099th
+# p15's samples on every target, one at a time: the fast binary32 sin and cos against ganita's, every 4099th
 # pattern; no difference, and the same lines on all three.
 cyrius build --aarch64 scripts/probes/p15_sincosf.cyr "$OUT/p15_sincosf-a64" > "$OUT/p15-a64.build" 2>&1 \
     || FAILED+=("build p15 --aarch64")
@@ -392,7 +377,7 @@ if [ "$GATE" -eq 0 ]; then
     echo "=== p6 (the f32 stall table; ADR 005)"
     python3 -I -B scripts/probes/p6_f32_stall.py
     echo "=== p10 (the stdlib leaves on bare metal and AGNOS: builds, rc and warning lines)"
-    for leaf in ALLOC FREELIST STRB BAYAN FMTF PRINT; do
+    for leaf in ALLOC FREELIST STRB BAYAN FLOAT_TEXT PRINT; do
         for inc in "" P10_INCLUDE_STDLIB; do
             line="  $leaf${inc:+ (named includes)}:"
             for t in --target=x86_64-bare-metal-elf --target=aarch64-bare-metal-elf --agnos; do

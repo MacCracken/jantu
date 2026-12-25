@@ -1,4 +1,4 @@
-# Probe 1 (port plan §5 step 4, P1): how the Cyrius 6.7.18 stdlib and builtins behave on the cases where jantu's Rust
+# Probe 1 (port plan §5 step 4, P1): how the Cyrius 6.7.24 stdlib and builtins behave on the cases where jantu's Rust
 # spec relies on Rust 1.100's float semantics, at both precisions: min / max / clamp on NaN and signed zeros, NaN
 # comparisons, is_finite / is_nan as bit tests, round ties, float -> integer conversion (`as usize` here), ceil, signed
 # zeros through + - * /, `%` on float values, and the f32 tier's binary32 behaviour (literal rounding, integer -> f32,
@@ -247,7 +247,7 @@ fn main() {
     var p64: f64 = 18446744073709551616.0;
     dec("f64_to(2^64)", f64_to(p64));
 
-    println("## `%` on two f64 values: the integer remainder of the bits, silently (the fmod proposal)");
+    println("## `%` on two f64 values: the integer remainder of the bits (f64_fmod is the float one)");
     var x75: f64 = 7.5;
     var y2: f64 = 2.0;
     var pr = x75 % y2;
@@ -284,7 +284,7 @@ fn main() {
     var dw: f64 = f32_to(lit1);
     hx("f32_to(0.1f) (exact widening: 0x3fb99999a0000000)", load64(&dw));
     var silent: f64 = lit1;
-    hx("var y: f64 = 0.1f (copies the f32 bits)", load64(&silent));
+    hx("var y: f64 = 0.1f (widened exactly, since 6.7.23)", load64(&silent));
     var u32m = 4294967295;
     var du: f64 = f64_from(u32m);
     h32("f32_from(f64_from(u32::MAX)) (Rust `as f32`: 0x4f800000)", f32_from(du));

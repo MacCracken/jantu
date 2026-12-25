@@ -1,5 +1,9 @@
 <!-- Draft for cyrius: appended to docs/development/issues/2026-11-11-inline-refuses-small-numeric-helpers.md -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). cyrius 6.7.23 inlines a body with up to 6 parameters
+and 64 tokens, `if`s and locals included. `_jnt_max`, `_jnt_min`, `_jnt_clamp`, `_jnt_sat_u32`, `_jnt_sat_u16` and the
+f64 twins are `#inline` as written. The times before and after are in `docs/benchmarks-rust-v-cyrius.md`, 2.2.0.
+
 ## Also measured: jantu (2026-12-02, cyrius 6.7.18): Rust's NaN-semantic clamps stay calls
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0) calls `.clamp(` 97 times and `.max(` / `.min(` 21 times, all in f32. Its

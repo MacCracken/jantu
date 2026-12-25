@@ -2190,7 +2190,7 @@ fn _par_got_clock(p: *JntCircadianClock): i64 {
 # two_peak_scenario) ──
 
 # A series of up to 1,800 values (a waveform's minutes, a year's days), consecutive.
-var _par_series[7200];
+var _par_series: f32[1800];
 
 # The peaks and troughs of the n cyclic values at v: a peak rises from its predecessor and is not below its successor,
 # a trough falls from its predecessor and is not above its successor. Writes [peaks, the first peak, the second,

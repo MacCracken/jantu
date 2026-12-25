@@ -29,8 +29,10 @@ jobs:
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          # Download, then run: a failed download piped into sh runs nothing and exits 0.
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Resolve dependencies
@@ -38,9 +40,9 @@ jobs:
 
       - name: Reference corpus
         # The golden corpus is generated, never committed (port plan D2): regenerate it, prove it matches the
-        # committed digests, re-verify its class-C rows against MPFR at both precisions, and check the vendored
-        # primitives, the generated f64 tier and the bundle. Python 3 (stdlib) and MPFR (libmpfr.so.6) only; no Rust
-        # anywhere (ADR 001). Without ../kimiya, ../pramana and ../selah, the vendor checks report "unverified".
+        # committed digests, re-verify its class-C rows against MPFR at both precisions, and check the generated f64
+        # tier and the bundles. Python 3 (stdlib) and MPFR (libmpfr.so.6) only; no Rust anywhere (ADR 001). Without
+        # ../rasayan, ../selah and ../pravash, the cross-checks report "unverified".
         run: |
           set -e
           sudo apt-get install -y --no-install-recommends libmpfr6 >/dev/null
@@ -48,8 +50,6 @@ jobs:
           python3 -I -B scripts/oracle/gen.py --check .
           python3 -I -B scripts/oracle/gen.py --write .
           python3 -I -B scripts/oracle/mpfr_ref.py --check .
-          python3 -I -B scripts/vendor_crmath.py . --check
-          python3 -I -B scripts/vendor_fmtf.py . --check
           python3 -I -B scripts/oracle/logging_xcheck.py .
           python3 -I -B scripts/oracle/json_xcheck.py .
           python3 -I -B scripts/oracle/debug_xcheck.py .

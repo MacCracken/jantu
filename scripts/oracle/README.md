@@ -13,10 +13,9 @@ python3 -I -B scripts/oracle/gen.py --check .        # regenerate in memory: gol
 python3 -I -B scripts/oracle/gen.py --digests .      # rewrite digests.txt, after a reviewed change only
 python3 -I -B scripts/oracle/mpfr_ref.py             # the MPFR binding's self-checks
 python3 -I -B scripts/oracle/mpfr_ref.py --check .   # every class-C row against MPFR, at its precision
-python3 -I -B scripts/vendor_crmath.py . --check     # src/crmath*.cyr against kimiya's and pramana's tags
 python3 -I -B scripts/gen_f64.py . --check           # src/f64/ is the transform of the f32 tier
 python3 -I -B scripts/gen_f64.py . --self-test       # the transform on its sample module
-python3 -I -B scripts/oracle/cr_verify.py --quick --targets elf,aarch64,pe   # the vendored primitives against MPFR
+python3 -I -B scripts/oracle/cr_verify.py --quick --targets elf,aarch64,pe   # the transcendentals against MPFR
 python3 -I -B scripts/probes/p3_midpoints.py --check # f32_midpoints.tsv against MPFR (--scan rewrites it: minutes)
 python3 -I -B scripts/oracle/logging_xcheck.py .     # the logging rows against Rust's filter, through rasayan's rows
 python3 -I -B scripts/oracle/json_xcheck.py .        # the JSON models against serde_json's recorded text and verdicts
@@ -28,16 +27,16 @@ python3 -I -B scripts/oracle/libm_model.py .        # class F (1): 1.2.0 on the 
 |---|---|
 | `golden.py` | Format 1: the token codec and the file writer. mastishk's (rasayan 2.0.1's), with the binary32 `g:` token and Rust's f32 Debug text for its notes |
 | `mpfr_ref.py` | The MPFR binding: correctly rounded `exp`, `log`, `log1p`, `sin`, `cos` and `pow` in binary64 and binary32; the self-checks; `--check` |
-| `ucd/` | Committed Unicode extracts (its README): Grapheme_Extend 17.0.0, for the text model and `src/ucd.cyr` |
+| `ucd/` | Committed Unicode extracts (its README): Grapheme_Extend 18.0.0, for the text model and `src/ucd.cyr` |
 | `rustsrc.py` | The spec's readers, from mastishk's: `const` items evaluated per tier (D9: rustc's literal rounding, through `mpfr_set_str`), the module paths (including `integration/`), and every float literal for D9's double-rounding check |
 | `gen.py` | The generator: each module's input vectors, accurate outputs in both tiers, and generated files |
 | `digests.txt` | One sha256 per golden file (D2): `--check` requires the corpus to match it, on any host |
-| `cr_verify.py` | mastishk's verifier: the vendored binary64 primitives (and their accurate paths) against MPFR, on up to three targets, with a tamper self-test |
+| `cr_verify.py` | mastishk's verifier: the binary64 primitives (the stdlib's ganita, through `_jnt64_cr_*`) against MPFR, on up to three targets, with a tamper self-test |
 | `f32_midpoints.tsv` | Every binary32 argument at which `crf32`'s narrowing needs its tie-break (P3's exhaustive scan; committed, written by `scripts/probes/p3_midpoints.py --scan`): the `midpoints` module's input |
 | `logging_xcheck.py` | The `logging` rows against the level Rust's `EnvFilter` gave the same forms, from rasayan's recorded rows (port-parity §5) |
 | `debug_xcheck.py` | rustsrc.py's Debug models (`debug_float`, `debug_render`) against rustc's text, recorded by pravash (9,436 floats, 49 structs in both forms) and selah (12,030 Display values): 0 differences (port-parity §7) |
 | `libm_model.py` | Class F (1), measured (M7 part 3): gen.py's f32 models with the host glibc's `expf`, `log1pf`, `sinf`, `cosf` and `powf` (ctypes) in MPFR's place, as 1.2.0's `std` build calls them; every module regenerated and compared row by row with the reference, each glibc misrounding traced to its module. On glibc 2.44: 33 of 177,169 rows differ, by 1 or 2 ulp, with no discrete flip, and the examples print the same text (ADR 005) |
-| `json_xcheck.py` | gen.py's JSON models (serde_json's text, its float, integer and String readers, serde's struct and unit-variant rules) against what serde_json 1.0.154 wrote and decided for selah, rasayan and pravash: 31,972 rows, 0 differences, 5 of bayan's gaps mapped (port-parity §6) |
+| `json_xcheck.py` | gen.py's JSON models (serde_json's text, its float, integer and String readers, serde's struct and unit-variant rules) against what serde_json 1.0.154 wrote and decided for selah, rasayan and pravash: 31,972 rows, 0 differences, 4 of bayan's gaps mapped (port-parity §6) |
 
 ## Format 1
 
@@ -97,7 +96,7 @@ One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`.
 | `tests/golden/bhava.tsv` | 2,465 | bhava 2.1.0's call shapes (2.0.0's before jantu 2.0.2), the f32 tier, hand-transcribed from its `src/compat.rs`: 2.1.0's `clamp_or` gives a neutral value for a NaN where 2.0.0's `clamp` passed it on, and 11 rows (appended to the `dominance_from_rank` rows) write a rank to the field unclamped for its re-clamp. Over the M2 types (the M2 exit): `load_from_stress`, `mood_shift_from_instinct`, `instinct_layer_score`, `energy_drain_from_drives`, `reactivity_from_habituation` (B) and `actr_seed_from_memory` (A) over their inputs' edges; bhava's sessions frame by frame (T). Over social's (M3 part 1, appended): `dominance_from_rank` (B). Over contagion's and social's output (M3 part 2, appended): `mood_from_contagion` and `trust_from_cohesion` (B), and the `bhava::flow::` rows feeding them `aggregate_pressure`'s and `group_cohesion`'s answers (B). Over territory's (M3 part 6, appended): `mood_from_territorial` (B), alone and fed `territorial_response`'s answer. Over signals' (M3 part 7, appended): `mood_from_signal` (B). Over landscape's (M4 part 2, appended): `stress_from_landscape` (B), alone and fed `perceived_risk`'s answer. Over genetics' (M4 part 6, appended): `trait_seeds_from_genome` (B), alone and fed `crossover`'s offspring. Over circadian's (M5 part 1, appended): `alertness_from_activity` (B), alone and fed a clock's `activity_level` (C) |
 | `tests/golden/modules.txt` | 13 | The module list the harness reads |
 | `src/<module>_data.cyr` | — | Each reached module's `Default`, `new` and other constructor literals (`MODULE_DATA`; genetics' `default_genome`, its nested `HeritableTrait::new(g, h)` as `<FIELD>_GENOTYPE` and `<FIELD>_HERITABILITY`), both tiers: `JNT_<TYPE>_<CTOR>_<FIELD>` and its `JNT64_` twin |
-| `src/ucd.cyr` | 49 ranges | Unicode 17.0.0's Grapheme_Extend ranges outside Mn and Me, from `ucd/GraphemeExtend-17.0.0.txt` (`UPSTREAM(L8)`), which Rust's str Debug needs |
+| `src/ucd.cyr` | 52 ranges | Unicode 18.0.0's Grapheme_Extend ranges outside Mn and Me, from `ucd/GraphemeExtend-18.0.0.txt` (`UPSTREAM(L8)`), which Rust's str Debug needs |
 | `src/constants.cyr` | 9 items | Every scalar const: a float one as a typed f32 global `JNT_<MODULE>_<SCOPE>_<NAME>` and an f64 global `JNT64_…`, an integer one as a shared `const JNT_…`, under its Rust doc comment |
 | `tests/parity_const.cyr` | — | The harness's `const` / `const64` dispatcher, one comparison per constant |
 | `docs/examples/<name>.expected` | 4 files, 125 lines | 1.2.0's four examples' output (M7 part 1): each example's calls on the models at the f32 tier, formatted as core::fmt formats them (`{:.p}` exact and half to even, `{}` the shortest digits). `EXAMPLE_SHA256` pins each `rust-old/examples/<name>.rs` the models were written from, and each literal passes D9. `scripts/examples.sh` compares each with its `docs/examples/<name>.cyr`'s output |

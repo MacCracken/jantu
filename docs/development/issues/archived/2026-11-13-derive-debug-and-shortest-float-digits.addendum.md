@@ -1,5 +1,11 @@
 <!-- Draft for cyrius: appended to docs/development/issues/2026-11-13-derive-debug-and-shortest-float-digits.md -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). cyrius 6.7.23 has the printer: `lib/float_text.cyr`'s
+`fmt_f32_debug_buf`, `fmt_float_debug_buf`, `fmt_f32_serde_buf` and `fmt_float_serde_buf` write jantu's Debug and JSON
+text, and the vendored printer (`src/fmtf.cyr`, `scripts/vendor_fmtf.py`) is gone. 6.7.23 also has `#derive(Debug)`.
+jantu keeps its Debug writers: their names, parameters and results are public (`jnt_<type>_debug(…)`), and the derive
+writes a function of another name and shape.
+
 ## Also needed: jantu (2026-12-02, cyrius 6.7.18)
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology) derives `Debug` on all 53 public types. It ports them twice: an f32 tier

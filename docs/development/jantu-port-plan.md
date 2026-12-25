@@ -24,8 +24,10 @@
 > jantu.
 >
 > **Status:** planned and accepted 2026-12-02 (D1–D14, ADR 001). The first draft chose f64 alone on mistaken claims
-> about Cyrius's `f32`; §0.3 records the corrected facts. **Next:** M0 (§5), starting with step 0, the maintainer's
-> freeze checks.
+> about Cyrius's `f32`; §0.3 records the corrected facts. The plan is done: M0 to M7 shipped as 2.0.0 and M8 as 2.1.0
+> (§13). Its text describes Cyrius as it was at 6.7.18. Since 2.2.0 (cyrius 6.7.24) most of what it calls a gap is
+> closed, and the stand-ins it plans are gone: §10's table says which, and [`CLAUDE.md`](../../CLAUDE.md) has the rules
+> that hold now.
 
 | Thing | Value | Source |
 |---|---|---|
@@ -145,7 +147,8 @@ and that no correctly rounded binary32 primitives existed. Both were wrong. Prob
 4. **Timing.** From M1, every gate run checks that `gen_f64.py --check` passes and the generated f64 files compile,
    so the f32 code stays transform-ready. f64 golden rows, gating and shipping wait for M8 (2.1.0). M0's probe P11
    proves the whole path on one module first.
-5. If Cyrius generics come to accept `f32` (L5, §10), generic functions can replace the transform.
+5. If Cyrius generics come to accept `f32` (L5, §10), generic functions can replace the transform. They do since
+   cyrius 6.7.21; the transform stays, since both tiers' names are public (`roadmap.md`).
 
 ---
 
@@ -672,6 +675,25 @@ task sizing).
 
 ## 10. Upstream requests and the conversion ledger
 
+**Where each stands at 2.2.0** (2026-12-24, cyrius 6.7.24). The entries below are as they were drafted, at 6.7.18:
+
+| Row | Status | What jantu did |
+|---|---|---|
+| L1, the correctly rounded tier | cleared by cyrius 6.7.19 (ganita 1.5.0) | the vendored copies are gone; `src/crf32.cyr` calls ganita at both widths and keeps its binary32 fast paths |
+| L2, an exact `fmod` | cleared by 6.7.21 | `_jnt_fmod` and `_jnt64_fmod` call `lib/math.cyr` |
+| L3, the Rust-shaped float surface | cleared by 6.7.21 | `f32_fmod`, `f64_fmod` and `f32_from_i64` taken; jantu's `min`, `max` and `clamp` stay, since they inline and answer two NaNs as Rust does |
+| L4, a WASM target | **open** | none to build; the request is a draft to file |
+| L5, `f32` generics | cleared by 6.7.21 | the f64 tier stays generated (`roadmap.md`) |
+| L6, `: f32` returns and constants | cleared by 6.7.23 | the public signatures stay until the next major version (`roadmap.md`) |
+| L7, bayan's tree gaps | cleared by 6.7.19 (bayan 1.11.2 and 1.11.3) | the pre-pass is gone |
+| L8, Grapheme_Extend | **open** | `src/ucd.cyr` stands in, now from Unicode 18.0.0 (52 ranges); the request is a draft to file |
+| L9, exponents past six digits | cleared by 6.7.20 | the rewrite is gone |
+| L10, decimal to binary32 | cleared by 6.7.23, and bayan 1.11.2's number places | the reader calls `f32_parse_n` on the number's text |
+| L11, `vec` aborts past its bound | cleared by 6.7.21 | the guard on a document's size is gone |
+| L12, shortest digits and derived Debug | cleared by 6.7.23 | `lib/float_text.cyr` prints; jantu's public Debug writers stay |
+| L13, `{:.N}` | cleared by 6.7.23 | `docs/examples/show.cyr` calls `fmt_f32_fixed_buf` |
+| `#inline` on small helpers | cleared by 6.7.23 | the clamps, `min`, `max` and the saturating helpers inline |
+
 Confirm each at 6.7.18 before drafting, and link the existing issue or proposal where one is open:
 
 - **L1: a shared correctly rounded math tier** (ganita's open issue), **with a binary32 tier** built by the `crf32`
@@ -728,8 +750,8 @@ Confirm each at 6.7.18 before drafting, and link the existing issue or proposal 
   helpers; the clamps written in place halve `trait_pressure` and `crossover` (`docs/benchmarks-rust-v-cyrius.md`).
 - Anything P0–P11 find.
 
-`scripts/upstream_ledger.py --check` (pramana's) lists every `UPSTREAM(Ln)` stand-in and fails when a ledger row and the
-code disagree.
+A stand-in is marked `UPSTREAM(Ln)` in its source file. Only L8's is left (`src/ucd.cyr`, and `gen.py`, which writes
+it).
 
 ---
 
@@ -747,7 +769,7 @@ code disagree.
 | Class T amplifies any 1-ulp difference over long runs | Transcribe operation for operation, with no algebraic "simplifications". Neither Cyrius nor Python contracts to FMA; P8 confirms it |
 | Order-sensitive reductions (`max_by`, float sums) transcribed in a different order | P1 pins the semantics; rows with ties, NaNs and empty inputs in every milestone that has one |
 | Toolchain defects, especially the silent ones: a call result stored into a field, closure-captured floats, small-struct `Result` payloads | the §1.2 rules written into `CLAUDE.md` at M0 step 2; probes P0, P1, P4 and P8 before any module; no closures and no struct payloads in `Result` |
-| The vendored math outgrows jantu (§3.4) and drifts from its sources | `vendor_crmath.py --check` against kimiya's and pramana's tags in every gate run; L1 retires it |
+| The vendored math outgrows jantu (§3.4) and drifts from its sources | `vendor_crmath.py --check` against kimiya's and pramana's tags in every gate run; L1 retires it (retired in 2.2.0) |
 | No Cyrius WASM target | D10: an ADR 002 row and L4; consumers that need WASM stay on 1.2.x meanwhile |
 | bhava stays on Rust 1.2.x | D14: the spec is unaffected; bhava's own port decides its move |
 | Python effort | rasayan's `gen.py` is 2,755 lines for a library 3.9× jantu's size; most jantu functions are one formula, one model serves both precisions, and `gen.py`'s shared generators cover the four stateful types |
@@ -757,12 +779,14 @@ code disagree.
 ## 12. After 2.0.0
 
 - **2.0.x** (no API change): delete `rust-old/` (the maintainer); retire `surface_parity.py` and `rust_test_ledger.py`
-  (their records stay); move the zugot recipe (`marketplace/jantu.cyml`) from the Rust crate to the Cyrius bundle;
+  (their records stay); move the zugot recipe (`marketplace/jantu.cyml`) from the Rust crate to the Cyrius bundle
+  (done: the recipe installs 2.1.0's bundles);
   follow the upstream drafts; bit-identical performance work; a deprecation notice for crates.io 1.2.x.
 - **2.1.0**: the f64 tier (M8).
-- **2.2.x**: the model-change backlog (D11): habituation's sensitization ceiling, the temperature cut-off taper. A
+- **2.2.0**: the move to cyrius 6.7.24, which took the number the model changes were planned under (§10).
+- **2.3.x**: the model-change backlog (D11): habituation's sensitization ceiling, the temperature cut-off taper. A
   benchmark regression gate against the Cyrius record.
-- **2.3.x onward**: the roadmap's Future list: boids and flocking, play, thermoregulation, parasite manipulation, the
+- **2.4.x onward**: the roadmap's Future list: boids and flocking, play, thermoregulation, parasite manipulation, the
   ideal free distribution, producer–scrounger dynamics, sleep and torpor, coalitions and reciprocal altruism,
   behavioural hysteresis, batched SIMD updates (Cyrius has `f32v4` / `f32v8`), and kiran and joshua integration
   guides.

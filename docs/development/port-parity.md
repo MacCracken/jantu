@@ -4,6 +4,10 @@ The record of what the port's checks measured, milestone by milestone: the math 
 harness baselines on three targets, the probes, then each module's parity. The port plan
 ([`jantu-port-plan.md`](jantu-port-plan.md)) says what to measure, and this file says what was found.
 
+Each section says what held at its date. Up to §43 that is cyrius 6.7.18, with the vendored primitives, the vendored
+float printer and the JSON pre-pass; 2.2.0 removed all three, and §44 says what that changed. In particular, the "exact
+path" of the binary32 fast paths (§4.8 to §4.11) is ganita's binary32 function since then.
+
 ## 0. Math check: the stdlib against Rust's float semantics (M0 step 4, 2026-12-02)
 
 **Probe:** `scripts/probes/p1_math.cyr` (`cyrius build scripts/probes/p1_math.cyr build/p1_math && ./build/p1_math`,
@@ -21,7 +25,7 @@ recorded semantics, the rules below.
   Rust leaves that case unspecified: rustc returns the second where it is a constant that is no NaN, and otherwise its
   lowering varies by target (2.0.1, audit X5; ADR 002 row 19). The stdlib's `f64_min` / `f64_max` (`a < b ? a : b`)
   agree except for a NaN in the **second** slot, which they return. The same holds for Rust's `f32::min` /
-  `f32::max`.
+  `f32::max`. (Since cyrius 6.7.21 the stdlib's two ignore a NaN in either slot, §44.)
 - **`clamp`.** Rust's `x < lo → lo`, then `x > hi → hi`. NaN passes through, and −0 stays −0. `f64_clamp` is the same.
   96 of jantu's 97 clamps have literal bounds with lo ≤ hi, so Rust's panic branch is unreachable there. The
   97th, habituation's `expose`, clamps by the parameter `habituation_max`, and Rust panics when it is below 0
@@ -44,7 +48,7 @@ and 2⁶³ and past give i64::MAX (ADR 002 row 7).
 **`%` on float values compiles silently, at both precisions.** `7.5 % 2.0` on two f64 gives 8444249301319680 and
 `7.5f % 2.0f` on two f32 gives 15728640: the integer remainders of the bit patterns, with no warning. jantu's one float
 remainder (circadian's `rem_euclid` fallback) is ported on the exact `_jnt_fmod` / `_jnt64_fmod`, after mastishk's
-stand-in (`UPSTREAM(L2)`).
+stand-in (`UPSTREAM(L2)`; `lib/math.cyr`'s own since 2.2.0). (`%` on two floats is a warning since cyrius 6.7.23.)
 
 **f32, the f32 tier's arithmetic.**
 
@@ -62,7 +66,8 @@ stand-in (`UPSTREAM(L2)`).
 
 The last row is the decimal → f64 → f32 double rounding of I/2026-11-12-no-f32-decimal-parse: that text's binary64 is
 exactly the binary32 midpoint above 1, and the tie goes to even. It is why D9 checks every f32 literal against MPFR at
-24 bits and writes the bit pattern for any that would round differently.
+24 bits and writes the bit pattern for any that would round differently. (Since cyrius 6.7.23 the last row reads
+`0x3f800001`, as rustc does, and `var y: f64 = 0.1f` widens exactly: §44.)
 
 **The toolchain facts the f32 helpers rely on** (scratch probes, 2026-12-02, kept as P0 at M0 part 3): an f32 returned
 from a `: i64` function comes back as its bits with the upper 32 bits clear; an `i64` call result passed straight to an
@@ -296,7 +301,7 @@ mapped size, are what show growth.
 | `[1e400]` | **reads +inf** | refuses ("number out of range") |
 | `[-0]` | **reads integer 0** | reads −0.0 |
 
-The four bold cells are open bayan issues, and other ports already have sections on them. pramana's pre-pass
+The four bold cells were open bayan issues, all closed since (§44), and other ports already had sections on them. pramana's pre-pass
 (`_pmn_json_lift`) closes three of them before bayan sees the text, and its readers refuse a non-finite number. M1
 takes both (`UPSTREAM(L7)`, port plan §10), so every document above reads as 1.x reads it.
 
@@ -626,7 +631,8 @@ checked against what three sibling ports recorded from serde_json 1.0.154 and se
 
 The 5 mapped rows are bayan's gaps in a member serde's derive skips unread, where serde_json reads the document and
 bayan refuses it: a lone surrogate escape (1), a repeated key (1), nesting past 128 containers (3). Each is a filed
-bayan issue (§4.4); none appears in a document serde_json writes.
+bayan issue (§4.4); none appears in a document serde_json writes. (Since 2.2.0 the repeated key is read, and four are
+left.)
 
 **What the port does with 1.x's shapes** (§4.4's table, as read):
 
@@ -639,7 +645,7 @@ bayan issue (§4.4); none appears in a document serde_json writes.
 | `1e39` read as an f32 | +∞ (`as f32`) | +∞ |
 | `0.`, 999,700 zeros, `1e1000000` (exactly 1e299) | reads it | reads it (`UPSTREAM(L9)`: the stdlib's parse cuts an exponent past six digits) |
 | bytes that are not UTF-8 in an unread string | reads it (`from_slice`) | reads it; a read string or any struct key refuses |
-| a repeated key, a lone surrogate escape, nesting past 128, in an unread member | reads it | refuses (bayan; mapped above) |
+| a repeated key, a lone surrogate escape, nesting past 128, in an unread member | reads it | refuses (bayan; mapped above); since 2.2.0 it reads the repeated key |
 
 **Memory** (D8). A read holds memory only during its call. bayan's tree goes into a 4 KiB arena inside the document's
 own storage, on the caller's stack, which holds a `JantuError` or a struct of a few dozen fields. A larger tree goes
@@ -2315,3 +2321,92 @@ picks by input order, and jantu demotes the NaN (ADR 002 row 10). So 2.1.0's `in
 **Gates:** `scripts/gates.sh` exits 0 in 914 s: 177,611 rows ok on x86_64 ELF, `--bounds`, PE and aarch64 with one
 summary line, `cr_verify.py` correctly rounded and identical on the three targets, and probes P0–P15 unchanged.
 
+## 44. 2.2.0: cyrius 6.7.24, and the stand-ins given back (2026-12-24)
+
+The pin goes from cyrius 6.7.18 to 6.7.24. The releases between them shipped most of what jantu had asked for (port plan
+§10), so the vendored code and the workarounds go, and jantu calls the stdlib. Each step was compared with 2.1.0, built
+by cyrius 6.7.18, before the old code was removed.
+
+| What went | What does the work now | Compared with 2.1.0 |
+|---|---|---|
+| kimiya's and pramana's binary64 primitives (`src/crmath.cyr`, `src/crmath_data.cyr`) | ganita's `ganita_f64_exp_cr`, `_log1p_cr`, `_sin_cr`, `_cos_cr` and `_pow_cr` | about 10⁶ arguments per function, special values included: 0 differ |
+| the narrowing with its midpoint tie-break, the fast paths' fallback | ganita's `ganita_f32_*_cr` | see the table below: 0 differ but a signaling NaN in `pow` |
+| the transcribed `fmod` (`_jnt_fmod_core`) | `lib/math.cyr`'s `f64_fmod` and `f32_fmod` | 3,000,000 random triples on x86_64 ELF and on aarch64: 0 differ |
+| selah's float printer (`src/fmtf.cyr`) | `lib/float_text.cyr` | P7's 12,425 binary32 values in three forms and 15,597 binary64 values in two: 0 differ from Rust's text |
+| the JSON pre-pass, the number index, the decimal comparison at a midpoint, the exponent rewrite, the size guard | bayan's own refusals, its options to keep repeated keys and numbers out of range, and `f32_parse_n` on the number's text | 10⁶ random documents (below) |
+
+**The corpus is unchanged.** The 270,379 golden rows have 2.1.0's digests, and every row is at 0 ulp. The models changed
+in one place only: a document that repeats a key in a member the reader skips is now read, as serde_json reads it, so
+`json_xcheck.py` maps four of its rows to bayan's gaps, from five (a lone surrogate escape, and three that nest past 128
+containers).
+
+**The binary32 functions.** The fast paths stay, with their tables: ganita's binary32 functions take 1.8 to 2.6 times
+as long (benchmarks, "2.2.0"). `src/crf32_data.cyr` now holds the three tables (powers of two, reciprocals with their
+logarithms, sines with cosines), each entry rounded once from its exact value by `gen.py`, where 2.1.0 read kimiya's.
+P12 ran again over all 2³² arguments of `expf`: 4,294,967,296 compared with `ganita_f32_exp_cr`, 0 differ, 2,237,528,074
+answered by the fast path, 2,038 passed on, the largest error 165 ulps, as in §4.8. The other functions were compared
+with 2.1.0's own, built into one program under other names:
+
+| Function | Binary32 arguments compared | Differ |
+|---|---|---:|
+| `log1pf` | all 4,294,967,296 | 0 |
+| `sinf`, `cosf` | all 2,466,250,752 with \|x\| < 2²⁰, the fast path's range, and every 17th of the 2³² | 0 |
+| `powf` at y = 0.75, 0.25, −0.25, −0.3, 0.5 and 2 | every 17th of the 2³² bases, 252,645,136 for each y | 0 |
+
+2.1.0's functions were proved against their exact path over every argument, `powf` at these six exponents (§4.9 to
+§4.11), so what was compared here carries that proof over. P13 to P15's own full scans, which compare the fast paths
+with ganita, were not run again; their samples are in the gates.
+
+The 32 midpoints (P3) come out right, and `cr_verify.py --quick` finds every result of the ten ganita functions
+correctly rounded and identical on x86_64 ELF, aarch64 and PE. It can no longer force their accurate paths, which are
+not jantu's to call.
+
+**Three answers changed with the stdlib's own rules:**
+- The f32 tier's `pow(1, x)` and `pow(x, 0)` with a signaling NaN x are that NaN, quiet, as the f64 tier's already were
+  and as glibc's are; they were 1. A quiet NaN still gives 1. One public call can show it: `jnt_allometric_scale` at a
+  mass of 1 with a signaling NaN exponent.
+- A `{:?}` of a text follows Unicode 18.0.0, the stdlib's tables since cyrius 6.7.23, where 2.1.0 followed 17.0.0.
+  jantu's own extract (Grapheme_Extend outside Mn and Me) moves with it, from 49 ranges to 52.
+- The stdlib's `f64_min` and `f64_max` ignore a NaN in either slot since 6.7.21. The library never called them; the
+  harness's shadow lines go from 45 differing rows each to none.
+
+**JSON.** 10⁶ random documents (numbers at every bound the readers know, escapes, bytes that are not UTF-8, repeated
+keys, nesting, and texts that are not JSON) were read by 2.1.0 and by 2.2.0, each answer written out. 765,389 are read by both
+with the same tree, 218,623 are refused by both, and 15,988 are read only by 2.2.0. All of those repeat a key in an
+object no struct reader asks for; a struct still refuses a repeated field, as serde does. bayan checks that strings are
+UTF-8 everywhere, and serde_json only where it reads one, so a text that is not UTF-8 is parsed from a marked copy
+(`_jnt_json_mark`), in which the readers can still tell. P7's four bold cells of §4.4 are bayan's own answers now:
+
+| Document | bayan 1.11.1 | bayan 1.11.7 (cyrius 6.7.24) |
+|---|---|---|
+| `[9223372036854775808]`, `[18446744073709551615]` | refused the document | an unsigned node with the value |
+| a raw control byte in a string | read it | refuses |
+| `[1e400]` | read +inf | refuses; with `JSON_OPT_KEEP_OUT_OF_RANGE`, which jantu asks for, +inf, which its readers refuse and a skipped member passes |
+| `[-0]` | read integer 0 | −0.0 |
+
+The document-size guard refused any text past 512 MiB. A document may now be up to 2 GiB − 1 bytes (bayan keeps a
+number's place in 32 bits), and an array past the stdlib's bound on a vec (2²⁸ elements) is `JNT_ERR_OUT_OF_MEMORY`.
+
+**Mutants.** The JSON layer was changed in 47 ways, one at a time, and `tests/json.tcyr` run on each: 45 are caught.
+The other two cannot be told from the original: bayan refuses a negative length as jantu's own test for it does, and a
+failed arena of 0 bytes gives the same error.
+
+**Static data** (§43's method: a program that includes `dist/jantu.cyr` and nothing else, against the same program
+without it):
+
+| Target, `.bss` | Without | With 2.1.0 (6.7.18) | Without | With 2.2.0 (6.7.24) | jantu's share |
+|---|---:|---:|---:|---:|---|
+| x86_64 ELF | 18,064 B | 21,376 B | 3,224 B | 5,104 B | 3,312 → 1,880 B |
+| aarch64 ELF | 17,912 B | 21,216 B | 3,128 B | 5,008 B | 3,304 → 1,880 B |
+
+That program's file goes from 469,856 B to 20,912 B on x86_64 and from 1,682,032 B to 1,049,000 B on aarch64. Most of
+that is the compiler, which leaves more unreached code out.
+
+**Probes.** P0's facts were rewritten for what 6.7.24 answers (an f32 beside an f64 literal computes in binary32, an f32
+stored into an f64 is widened, a decimal literal rounds once, and `: f32` returns, `const` f32 and `f32` type arguments
+compile). P1's output is 6.7.18's but for five values: `f64_max(1, NaN)`, `f64_min(1, NaN)` and `f64_max(−inf, NaN)`
+give the number; `1.0000000596046448` as an f32 is `0x3f800001`; `var y: f64 = 0.1f` is `0x3fb99999a0000000`. A
+bare-metal build (P10) now names `lib/ganita.cyr`, which brings `lib/math.cyr`; the vendored copies needed no leaf.
+
+**Gates.** Every step of `scripts/gates.sh` passes at 6.7.24: 270,379 rows ok on x86_64 ELF, `--bounds`, PE and aarch64,
+the probes on all three targets, coverage 615 of 615 functions, `cyrius audit`.

@@ -1,15 +1,14 @@
-"""Probe 13's driver (M4): the binary32 log1p's fast path against its exact path, over every binary32 argument.
+"""Probe 13's driver (M4): the binary32 log1p's fast path against ganita's log1p, over every binary32 argument.
 
     python3 -I -B scripts/probes/p13_log1pf.py --scan      # all 2^32 patterns, 64 chunks on 12 processes (minutes)
 
 src/crf32.cyr's `_jnt_cr_log1pf` evaluates ln(1 + x) in binary64 to under 2^-48 and narrows it when the result is
 farther than `_JNT_LOG1PF_GUARD` binary64 ulps from a binary32 midpoint; otherwise, and outside its domain (±0 and the
-subnormals, −1 and below, ±inf, NaN), it takes the exact path (`_jnt_cr_log1pf_exact`: pramana's correctly rounded
-binary64 log1p, narrowed, the midpoint settled by the accurate path). This runs scripts/probes/p13_log1pf.cyr over all
-2^32 binary32 patterns and requires the two functions to give the same bits on every one (a NaN as a NaN), so the fast
-path changes no result. It reports the fast value's largest distance from the correctly rounded binary64 ln(1 + x) (in
-binary64 ulps; the guard must exceed it), and how often the rounding test falls back. Builds and runs under
-build/probes/ (gitignored). No Rust (ADR 001).
+subnormals, −1 and below, ±inf, NaN), it takes the stdlib's correctly rounded `ganita_f32_log1p_cr`. This runs
+scripts/probes/p13_log1pf.cyr over all 2^32 binary32 patterns and requires the two functions to give the same bits on
+every one (a NaN as a NaN), so the fast path changes no result. It reports the fast value's largest distance from the
+correctly rounded binary64 ln(1 + x) (in binary64 ulps; the guard must exceed it), and how often the rounding test
+falls back. Builds and runs under build/probes/ (gitignored). No Rust (ADR 001).
 """
 import concurrent.futures as cf
 import os

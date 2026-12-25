@@ -6,8 +6,7 @@
 # `math` and `midpoints` rows check every function against MPFR besides. This file tests the shared layer, which both
 # tiers use as it is: gen_f64.py does not transform it.
 
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 
@@ -69,7 +68,7 @@ fn _agree(a: f32, b: f32) {
 
 # Rust's `std_and_libm_paths_agree`: whichever path a build used matched libm to within 4 ulps, at x = 0.37 i for i in
 # -40 ..= 40. The port has one path, so the test holds it against the other correctly rounded result it has: the
-# binary64 primitive at the widened argument, narrowed (src/crmath.cyr through _jnt64_cr_*). The two are the same
+# binary64 primitive at the widened argument, narrowed (ganita's, through _jnt64_cr_*). The two are the same
 # value except at a binary32 midpoint, where they differ by the tie-break's one ulp; the bound is Rust's.
 # rust src/math.rs: std_and_libm_paths_agree
 fn std_and_libm_paths_agree() {
@@ -153,12 +152,41 @@ fn clamp01_sanitizes() {
     return 0;
 }
 
+# The binary32 pow's bits for the binary32 bit patterns x and y.
+fn _powf_bits(x, y) {
+    var xf: f32 = 0.0;
+    var yf: f32 = 0.0;
+    store32(&xf, x);
+    store32(&yf, y);
+    return _jnt_cr_powf(xf, yf) & 0xFFFFFFFF;
+}
+
+# A NaN operand of pow, as glibc's powf and pow answer it: a quiet NaN is ignored where IEEE 754's pow ignores one (a
+# base of 1, an exponent of 0) and comes back with its bits elsewhere, and a signalling NaN comes back quieted always
+# (2.2.0; the f32 tier gave 1 where a quiet NaN gives 1).
+fn pow_nan_operands() {
+    test_group("math: pow's NaN operands");
+    assert_eq(_powf_bits(0x3F800000, 0x7FC00001), 0x3F800000, "1^NaN is 1");
+    assert_eq(_powf_bits(0xFFC00001, 0x80000000), 0x3F800000, "NaN^-0 is 1");
+    assert_eq(_powf_bits(0x40000000, 0xFFC00001), 0xFFC00001, "2^NaN is that NaN");
+    assert_eq(_powf_bits(0x3F800000, 0x7F800001), 0x7FC00001, "1^sNaN is that NaN, quiet");
+    assert_eq(_powf_bits(0xFF800002, 0), 0xFFC00002, "sNaN^0 too");
+    assert_eq(_powf_bits(0x40000000, 0x7F800001), 0x7FC00001, "and 2^sNaN");
+    var one: f64 = 1.0;
+    var snan: f64 = 0.0;
+    store64(&snan, 0x7FF0000000000001);
+    var r: f64 = _jnt64_cr_pow(one, snan);
+    assert_eq(load64(&r), 0x7FF8000000000001, "1^sNaN in binary64");
+    return 0;
+}
+
 # Runs every group; returns the number of failed assertions.
 fn main() {
     alloc_init();
     matches_reference_values();
     std_and_libm_paths_agree();
     clamp01_sanitizes();
+    pow_nan_operands();
     return assert_summary();
 }
 

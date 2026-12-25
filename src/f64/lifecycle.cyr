@@ -5,9 +5,9 @@
 # src/lifecycle.cyr; LifeStage is shared (src/lifecycle_shared.cyr).
 #
 # allometric_scale is transcribed in lifecycle.rs's operation order, its power the tier's correctly rounded pow (with
-# IEEE 754's special cases: x^±0 = 1, 1^NaN = 1, (+inf)^y = +0 for y < 0). The three Kleiber laws are it at
-# lifecycle.rs's exponents. No change from 1.2.0. The model is scripts/oracle/gen.py's, and tests/golden/lifecycle.tsv
-# pins it.
+# IEEE 754's special cases: x^±0 = 1, 1^NaN = 1 for a quiet NaN, (+inf)^y = +0 for y < 0). The three Kleiber laws are
+# it at lifecycle.rs's exponents. No change from 1.2.0. The model is scripts/oracle/gen.py's, and
+# tests/golden/lifecycle.tsv pins it.
 
 # A quantity that scales with body mass: constant · mass^exponent, or 0 for a NaN or non-positive mass. Every
 # biological scaling law has this form; the three below are Kleiber's exponents. Returns the bits. Rust:

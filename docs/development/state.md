@@ -5,9 +5,11 @@
 
 ## Version
 
-**2.1.0** in `VERSION` (2026-12-11): M8, the f64 tier (`jnt64_*`, `Jnt64*`, `JNT64_*`), generated from the f32
-source and shipped as `dist/jantu-f64.cyr` (`[lib.f64]`, standalone) and `dist/jantu-dual.cyr` (`[lib.dual]`, both
-tiers). The f32 tier's results are 2.0.2's. The tag is the maintainer's. 2.0.2 (2026-12-09) was the patch for bhava's
+**2.2.0** in `VERSION` (2026-12-24): the move to cyrius 6.7.24. The vendored math and float printer, the JSON pre-pass
+and the other stand-ins are gone, for the stdlib's own. The API is 2.1.0's; the few answers that change are named in the
+CHANGELOG. The tag is the maintainer's. 2.1.0 (2026-12-11) was M8, the f64 tier (`jnt64_*`, `Jnt64*`, `JNT64_*`),
+generated from the f32 source and shipped as `dist/jantu-f64.cyr` (`[lib.f64]`, standalone) and `dist/jantu-dual.cyr`
+(`[lib.dual]`, both tiers). 2.0.2 (2026-12-09) was the patch for bhava's
 Cyrius port. The Rust crate 1.2.0 (tag `1.2.0`, `035b1d6`) is the last Rust release, and the functional spec for the
 port.
 
@@ -69,6 +71,22 @@ The plan of record is [`jantu-port-plan.md`](jantu-port-plan.md), with decisions
 | 2.0.1 part 5: tooling (CI, the gates) and the 2.0.1 release | done 2026-12-04: **2.0.1** |
 | 2.0.2: kimiya 2.0.2 and pramana 2.0.2 re-vendored, bhava 2.1.0's call shapes, bhava as a Cyrius consumer | done 2026-12-09: **2.0.2** |
 | M8: release 2.1.0, the f64 tier: the bundles, the f64 corpus and harness, bench twins, fuzzing, class F (2) | done 2026-12-11: **2.1.0** |
+| 2.2.0: cyrius 6.7.24, the stand-ins given back to the stdlib, 13 of the 15 upstream drafts closed | done 2026-12-24: **2.2.0** |
+
+**2.2.0, 2026-12-24: the move to cyrius 6.7.24** (port-parity.md §44; port plan §10 has each request's status).
+- **Gone:** `src/crmath.cyr`, `src/crmath_data.cyr`, `src/fmtf.cyr`, `scripts/vendor_crmath.py`,
+  `scripts/vendor_fmtf.py`, and in the files that stay the narrowing with its midpoint tie-break, the transcribed `fmod`,
+  the JSON pre-pass, the decimal comparison at a midpoint, the index of a document's numbers and the document-size guard.
+  `src/*.cyr` is 8,930 lines, from 12,447.
+- **In their place:** ganita's correctly rounded functions, `lib/math.cyr`'s `fmod`, `lib/float_text.cyr`, and bayan's
+  own refusals and options. `src/crf32_data.cyr` (generated) holds the tables of the binary32 fast paths, which stay.
+- **Unicode 18.0.0:** `src/ucd.cyr`'s Grapheme_Extend extract follows the stdlib's categories (52 ranges, from 49).
+- **Tests:** json 231 assertions from 151, error 117 from 115, math 24 from 17; the 270,379 golden rows and their
+  digests are 2.1.0's.
+- **Issues:** 13 drafts closed and archived, each with what closed it; Grapheme_Extend (L8) and the WASM target (L4) stay
+  open.
+- **Speed:** the benches take 0.57 (f32 tier) and 0.56 (f64 tier) of 2.1.0's time, compiler and library together.
+- **Gates:** every step of `scripts/gates.sh` passes; coverage 615 of 615 functions.
 
 **M8, 2026-12-11: release 2.1.0, the f64 tier.** M8 complete (ADR 005, as built at M8).
 - **Bundles:** `gen_f64.py` writes `[lib.f64]` (`[lib]` with each f32-tier module replaced by its twin) and `[lib.dual]`
@@ -1008,19 +1026,18 @@ when it is more than 1,024 binary64 ulps from a binary32 midpoint, else takes th
 
 ## Toolchain
 
-- **Cyrius pin**: `6.7.18` (in `cyrius.cyml [package].cyrius`)
+- **Cyrius pin**: `6.7.24` (in `cyrius.cyml [package].cyrius`). A consumer needs 6.7.23 or newer.
 - **Reference tooling**: Python 3 (stdlib) plus MPFR (`libmpfr.so.6`) through ctypes, from M0 part 2. No Rust.
 
 ## Source
 
 - **Rust spec:** 6,510 lines at `rust-old/`, of which 1,722 are library code; frozen and read as text.
-- **Cyrius port** (12,447 lines in `src/*.cyr`; 2,737 of them generated or vendored: `src/constants.cyr`,
-  `src/ucd.cyr`, the `_data.cyr` files, `src/crmath*.cyr` and `src/fmtf.cyr`; kimiya 2.0.2's tables took
-  `src/crmath_data.cyr` from 1,597 lines to 131):
-  - the shared math layer: `src/constants.cyr` (generated), `src/crmath_data.cyr` and `src/crmath.cyr` (vendored),
-    `src/crf32.cyr` and `src/mathx.cyr`;
-  - the shared text layer: `src/error.cyr` with its generated `src/ucd.cyr`, `src/fmtf.cyr` (vendored), `src/json.cyr`,
-    `src/debug.cyr` and `src/logging.cyr`;
+- **Cyrius port** (8,930 lines in `src/*.cyr`; 282 of them generated: `src/constants.cyr`, `src/ucd.cyr` and the
+  `_data.cyr` files; nothing is vendored since 2.2.0):
+  - the shared math layer: `src/constants.cyr` and `src/crf32_data.cyr` (generated), `src/crf32.cyr` and
+    `src/mathx.cyr`;
+  - the shared text layer: `src/error.cyr` with its generated `src/ucd.cyr`, `src/json.cyr`, `src/debug.cyr` and
+    `src/logging.cyr`;
   - the f32 tier: all 23 modules, `src/<module>.cyr` by hand, each with its `_shared.cyr` (bridge has none) and, where
     it has constructor literals, a generated `_data.cyr`;
   - the generated f64 tier, `src/f64/` (23 modules), shipped from 2.1.0;
@@ -1037,10 +1054,10 @@ constants 17, math 13,600, midpoints 32, error 1,101, logging 140, json 42,177, 
 1,319, survival 4,781, habituation 9,585, memory 8,881, social 6,207, contagion 5,064, kin 3,845, pack 2,600, swarm
 2,957, territory 1,582, signals 4,270, foraging 3,734, landscape 2,241, gametheory 3,573, coevolution 4,003, mating
 2,487, genetics 3,532, lifecycle 3,002, circadian 5,586, migration 2,979, bridge 3,488, soorat 1,230, bhava 2,465.
-- **Suites** (assertions): soorat 173, json 151, circadian 118, error 115, migration 107, bhava 104 (bhava 2.1.0's
+- **Suites** (assertions): json 231, soorat 173, circadian 118, error 117, migration 107, bhava 104 (bhava 2.1.0's
   own call shapes), coevolution 101, social 82, gametheory 82, instinct 81, swarm 80, signals 79, mating 77, logging
   75, contagion 73, memory 71, foraging 64, stress 61, kin 58, habituation 57, genetics 50, lifecycle 46, landscape
-  46, bridge 45, pack 44, survival 41, territory 34, debug 34, integration 23, math 17 and the smoke suite 2. With the
+  46, bridge 45, pack 44, survival 41, territory 34, debug 34, math 24, integration 23 and the smoke suite 2. With the
   23 module suites' f64 twins in `tests/f64/`, both parity harnesses and `tests/precision.tcyr` (12: the two tiers at
   P6's stall points), `cyrius test` passes 57 files.
 - **Rust test ledger** (`rust-test-ledger.md`): **363 of 363** ported (258 unit and integration, 105 doc), and the 4
@@ -1056,31 +1073,29 @@ constants 17, math 13,600, midpoints 32, error 1,101, logging 140, json 42,177, 
 
 ## Dependencies
 
-- **stdlib** (`[deps]`): string, fmt, alloc, str, syscalls, io, math, result, sakshi, log, bayan, freelist.
+- **stdlib** (`[deps]`): string, fmt, float_text, alloc, str, syscalls, io, math, ganita, result, sakshi, log, bayan,
+  unicode/categories, freelist.
 - **test stdlib**: assert, bench, overflow (the harness's saturating ulp distance).
-- **vendored**: kimiya 2.0.2 (tag `2.0.2`, `a4e70e2`; its six tables as `const` string literals) and pramana 2.0.2
-  (tag `2.0.2`, `1b34d37`; log1p) primitives (`src/crmath*.cyr`, `scripts/vendor_crmath.py`); selah 1.0.1's float
-  printer (`src/fmtf.cyr`, `scripts/vendor_fmtf.py`).
+- **vendored**: nothing since 2.2.0. (Through 2.1.0: kimiya's and pramana's primitives and selah's float printer.)
 - **reference tooling**: Python 3 (stdlib) and MPFR through ctypes. No Rust.
 
 ## Consumers
 
-- **bhava 3.x (Cyrius port of bhava 2.1.0)**, under its `instinct` feature: pins jantu 2.0.1 at `965b695` in its
-  `cyrius.lock` since its M0 part 3b (2026-12-08), and re-pins 2.0.2. It calls `jnt_hierarchy_position_value`,
+- **bhava 3.x (Cyrius port of bhava 2.1.0)**: bhava 3.1.3 pins jantu 2.1.0 twice, `dist/jantu.cyr` under its `instinct`
+  feature and `dist/jantu-f64.cyr` under `instinct64`. For 2.2.0 it needs cyrius 6.7.23 or newer. It calls `jnt_hierarchy_position_value`,
   `jnt_dominant_instinct` and `jnt_stimulus_response_response_multiplier` from its bridge; reads the fields of
   JntInstinct, JntStressState, JntMemoryTrace, JntBehavioralGenome and JntSignal; matches the members of
   ThreatResponse, InstinctType, EmotionalState and SignalFunction; and, in its tests and doc examples, takes the
   constructors, `jnt_behavioral_genome_default_genome`, `jnt_circadian_clock_activity_level`,
   `jnt_territorial_response` and `jnt_hierarchy_position_from_json`. `tests/bhava_compat.cyr` and
-  `tests/golden/bhava.tsv` hold its call shapes (bhava 2.1.0's `src/compat.rs`). Its 3.1.0 (its M12) f64 `instinct`
-  bridge takes this library's 2.1.0: `dist/jantu-f64.cyr`, through a dependency entry of its own (a feature brings in
-  every module its dependency lists), or `dist/jantu-dual.cyr` for both tiers in one program. Every name its f32
-  bridge calls has its twin there (`dce_check.py` builds the four calls). A rename, a renumbered member or a model change reaching these is
-  versioned and announced to bhava (roadmap, 2.2).
+  `tests/golden/bhava.tsv` hold its call shapes (bhava 2.1.0's `src/compat.rs`). Its f64 bridge (3.1.0) takes `dist/jantu-f64.cyr`, where every name the f32 bridge
+  calls has its twin (`dce_check.py` builds the four calls). A rename, a renumbered member or a model change reaching
+  these is versioned and announced to bhava (roadmap, 2.3).
 - **Rust crate 1.x** (crates.io): kiran, and bhava's Rust releases (2.1.0 resolves jantu 1.2.0, optional `instinct`
   feature).
 
 ## Next
 
-Tag 2.1.0 (the maintainer's); bhava re-pins it for its 3.1.0's f64 `instinct` bridge. After 2.1.0, the tooling's reads
-of `rust-old/` move to a committed extract (roadmap), then 2.2's model changes.
+Tag 2.2.0 (the maintainer's); bhava re-pins it when it moves to cyrius 6.7.23 or newer. File the two open drafts
+(`docs/development/issues/`). Then the tooling's reads of `rust-old/` move to a committed extract (roadmap), and 2.3 has
+the model changes.

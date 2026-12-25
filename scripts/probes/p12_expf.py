@@ -1,14 +1,14 @@
-"""Probe 12's driver (M2): the binary32 exp's fast path against its exact path, over every binary32 argument.
+"""Probe 12's driver (M2): the binary32 exp's fast path against ganita's exp, over every binary32 argument.
 
     python3 -I -B scripts/probes/p12_expf.py --scan        # all 2^32 patterns, 64 chunks on 12 processes (minutes)
 
 src/crf32.cyr's `_jnt_cr_expf` evaluates e^x in binary64 to under 2^-45 and narrows it when the result is farther than
-`_JNT_EXPF_GUARD` binary64 ulps from a binary32 midpoint; otherwise, and outside (−87, 88), it takes the exact path
-(`_jnt_cr_expf_exact`: kimiya's correctly rounded binary64 exp, narrowed, the midpoint settled by the accurate path).
-This runs scripts/probes/p12_expf.cyr over all 2^32 binary32 patterns and requires the two functions to give the same
-bits on every one (a NaN as a NaN), so the fast path changes no result. It reports the fast value's largest distance
-from the correctly rounded binary64 e^x (in binary64 ulps; the guard must exceed it), and how often the rounding test
-falls back. Builds and runs under build/probes/ (gitignored). No Rust (ADR 001).
+`_JNT_EXPF_GUARD` binary64 ulps from a binary32 midpoint; otherwise, and outside (−87, 88), it takes the stdlib's
+correctly rounded `ganita_f32_exp_cr`. This runs scripts/probes/p12_expf.cyr over all 2^32 binary32 patterns and
+requires the two functions to give the same bits on every one (a NaN as a NaN), so the fast path changes no result. It
+reports the fast value's largest distance from the correctly rounded binary64 e^x (in binary64 ulps; the guard must
+exceed it), and how often the rounding test falls back. Builds and runs under build/probes/ (gitignored). No Rust (ADR
+001).
 """
 import concurrent.futures as cf
 import os

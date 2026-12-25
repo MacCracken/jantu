@@ -1,5 +1,10 @@
 <!-- Draft for bayan: appended to docs/development/issues/2026-11-09-json-integer-above-i64-max-refuses-the-document.md -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). bayan reads an integer from 2^63 to 2^64 − 1 as a node
+of its own (`JTAG_UINT`, 1.11.2; cyrius 6.7.19). jantu's unsigned readers take it, and the pre-pass that rewrote such
+integers (`_jnt_json_lift`) is gone. `tests/json.tcyr` reads u64::MAX, and `tests/territory.tcyr` (with its f64 twin)
+reads it as an `owner_id` and refuses 2^64 there.
+
 ## Also hit by jantu (2026-12-02, bayan 1.11.1)
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology) has a u64 `owner_id` on `TerritoryMark`, and from 2.0 on `TerritoryRegion`

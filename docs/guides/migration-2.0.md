@@ -16,7 +16,7 @@ Declare jantu in your `cyrius.cyml`; `cyrius deps` reads the stdlib modules the 
 ```toml
 [deps.jantu]
 git = "https://github.com/MacCracken/jantu"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/jantu.cyr"]
 ```
 
@@ -62,13 +62,14 @@ Cyrius has one global namespace, so every public name carries jantu's prefix:
 | an enum variant, `InstinctType::Hunger` | `JNT_INSTINCT_TYPE_HUNGER` |
 | a constant, `kin::relatedness::FULL_SIBLING` | `JNT_KIN_RELATEDNESS_FULL_SIBLING` |
 
-Private helpers are `_jnt_*`. The f64 tier (2.1.0) will use `jnt64_`, `Jnt64` and `JNT64_` for its floats, and share
+Private helpers are `_jnt_*`. The f64 tier (from 2.1.0) uses `jnt64_`, `Jnt64` and `JNT64_` for its floats, and shares
 the enum members, error codes and integer constants. `scripts/surface_parity.py` maps every Rust item to its Cyrius
 name.
 
 ## f32 results (row 1)
 
-Cyrius refuses `: f32` as a return type, so a function that returns an f32 in Rust returns its bits in an `i64`.
+Cyrius refused `: f32` as a return type when this API was made (it takes one since 6.7.23), so a function that returns
+an f32 in Rust returns its bits in an `i64`. That stays until the next major version.
 **Bind every such result to a typed `f32`:**
 
 ```cyrius
@@ -81,9 +82,12 @@ habits:
 - **Literals** are `f32_from(<decimal>)`, as above: the decimal rounded to binary64, then to binary32. That is
   rustc's `0.7_f32` for every literal jantu itself uses (gen.py checks them, D9); only a rare decimal, with more
   digits than binary32 holds, can round differently that way.
-- **The right operand of an f32 operator must be an f32:** `x * f32_from(100.0)`, never `x * 100.0`, which reads the
-  low 32 bits of the f64 literal as the f32 (zero, for 100.0) and only warns.
-- **Widening** to f64 is `f32_to(x)`. Assigning an f32 to an f64 variable copies the bits instead.
+- **The right operand of an f32 operator must be an f32:** `x * f32_from(2.0)`, never `x * 2`, which reads the
+  integer as the bits of an f32 and only warns. (A decimal literal, `x * 2.0`, is read in binary32 since cyrius 6.7.23;
+  before, it was misread the same way.)
+- **Widening** to f64 is `f32_to(x)`, or an f32 variable assigned to an f64 one (since cyrius 6.7.23; before, that
+  copied the bits). A function's result is not an f32 until you bind it to one: assigned to an f64, its bits are
+  copied.
 
 Every function that takes an `f32` takes a typed f32 local or an `f32_from(…)`.
 
@@ -106,8 +110,8 @@ var acute: f32 = calm.acute;
 - **`PartialEq`**, where Rust derives it (the two newtypes, `JantuError` and soorat's types), is
   `jnt_<type>_eq(&a, &b)`, 1 or 0. **`PartialOrd`** (`DriveLevel`, `HierarchyPosition`) is
   `jnt_<type>_cmp(&a, &b)`: −1, 0, 1, or `JNT_CMP_UNORDERED` (2) for Rust's `None`.
-- **f32 constants**, the eight relatedness values, are typed globals (`JNT_KIN_RELATEDNESS_FULL_SIBLING`), since
-  Cyrius refuses `const K: f32`. Integer constants are `const` (`JNT_SOORAT_SWARM_FIELD_MAX_CELLS`).
+- **f32 constants**, the eight relatedness values, are typed globals (`JNT_KIN_RELATEDNESS_FULL_SIBLING`): Cyrius
+  refused `const K: f32` until 6.7.23. Integer constants are `const` (`JNT_SOORAT_SWARM_FIELD_MAX_CELLS`).
 - **A struct field cannot have its address taken**, so a struct-valued field is set by assignment:
 
 ```cyrius
@@ -220,7 +224,8 @@ var resilience: f32 = back.resilience;        # 1.0
   capacity means the text was cut. They never allocate.
 - **The documents** are serde_json's, byte for byte both ways, so files written by 1.x load unchanged. A reader
   follows serde's rules: unknown fields are skipped, a missing or repeated field is refused, and the array form is
-  accepted. A refusal is `Err(JNT_ERR_DESERIALIZE)` with `*out` untouched.
+  accepted. (An unknown field may not hold a lone surrogate escape or nest past 128 levels, which serde_json would
+  skip; ADR 002 row 12.) A refusal is `Err(JNT_ERR_DESERIALIZE)` with `*out` untouched.
 - **Enums** have `jnt_<enum>_to_json(sb, k)`, `jnt_<enum>_from_json(text, n)` (the variant in the `Ok`) and
   `jnt_<enum>_debug(sb, k)`.
 - **`{:?}` and `{:#?}`** are `jnt_<type>_debug(sb, &x, 0, 0)` and `jnt_<type>_debug(sb, &x, 1, 0)`, Rust's text byte
@@ -247,9 +252,9 @@ no events, so the level governs your program's events.
 every target. Every other operation is the same binary32 arithmetic in Rust's order, so a stateful update takes
 the same steps. 1.2.0 called the platform's libm with `std` (glibc on Linux) and the `libm` crate without it; the two
 releases differ in the last bit wherever those misround, and are identical everywhere else. The golden corpus
-(177,169 rows, checked on x86_64 ELF, PE and aarch64) holds the correctly rounded values.
+(177,611 rows for the f32 tier, checked on x86_64 ELF, PE and aarch64) holds the correctly rounded values.
 
-How much that is was measured on a model of 1.2.0's `std` build on glibc 2.44: 33 of the 177,169 rows differ, by 1 or
+How much that is was measured on a model of 1.2.0's `std` build on glibc 2.44: 33 of the 177,611 rows differ, by 1 or
 2 ulp. 22 of them are the math functions' own rows, and 11 are behaviour rows (`migratory_urge`, `migration_energy_cost`,
 `allometric_scale`, `detection_probability`, `activity_level`). No discrete result changes (a threat response, a
 dominant instinct, a threshold test, a count, a JSON document), no session diverges, and the four examples print the

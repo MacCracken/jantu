@@ -1,5 +1,5 @@
-# Probe 14 (M4, the binary32 pow's fast path): src/crf32.cyr's `_jnt_cr_powf` against its exact path alone
-# (`_jnt_cr_powf_exact`, kimiya's correctly rounded binary64 pow narrowed, the midpoint settled by the accurate path).
+# Probe 14 (M4, the binary32 pow's fast path): src/crf32.cyr's `_jnt_cr_powf` against the stdlib's
+# `ganita_f32_pow_cr`, the correctly rounded function it falls back to.
 # Two arguments are too many to scan, so two modes. scripts/probes/p14_powf.py runs them (`--scan`, `--pairs`) and
 # requires no difference; scripts/probes/run.sh runs a sample of each on x86_64 ELF, aarch64 and PE.
 #
@@ -7,17 +7,16 @@
 #   P14_Y=<bits> P14_START=<bits> P14_END=<bits> [P14_STEP=<n>] ./build/probes/p14_powf    (every x at one y)
 #   P14_PAIRS=<n> [P14_SEED=<n>] ./build/probes/p14_powf                                    (n seeded (x, y) pairs)
 #
-# For each (x, y): both functions' bits (a NaN result compared as NaN), a `diff <x> <y> <fast> <exact>` line for each of
-# the first 10 that differ; for a pair in the fast path's domain whose fast value the exponent test keeps, that value's
-# distance from kimiya's correctly rounded binary64 x^y in binary64 ulps (their bit patterns' difference: both positive
-# and normal), and whether the rounding test took it or fell back. The pairs mode draws x and y as xorshift64* bit
-# patterns: a quarter any x > 0 with any y; a quarter any x > 0 with y in [2^-30, 2^8); a quarter x in [1/2, 2) with
+# For each (x, y): both functions' bits (a NaN result compared as NaN), a `diff <x> <y> <jantu's> <ganita's>` line for
+# each of the first 10 that differ; for a pair in the fast path's domain whose fast value the exponent test keeps, that
+# value's distance from ganita's correctly rounded binary64 x^y in binary64 ulps (their bit patterns' difference: both
+# positive and normal), and whether the rounding test took it or fell back. The pairs mode draws x and y as xorshift64*
+# bit patterns: a quarter any x > 0 with any y; a quarter any x > 0 with y in [2^-30, 2^8); a quarter x in [1/2, 2) with
 # y in [2^-30, 2^17); a quarter x in [1/2, 2) with y in [2^7, 2^24). At the end:
 # `p14 <y|pairs> <start> <end>: <n> compared, <d> differ, <f> fast, <g> fell back, max <u> ulps`.
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 
 # A decimal environment variable, or dflt when it is unset.
@@ -62,7 +61,7 @@ fn p14_one(xb, yb): i64 {
     var xf: f32 = xb;
     var yf: f32 = yb;
     var a = _jnt_cr_powf(xf, yf) & 0xFFFFFFFF;
-    var e = _jnt_cr_powf_exact(xf, yf) & 0xFFFFFFFF;
+    var e = ganita_f32_pow_cr(xf, yf) & 0xFFFFFFFF;
     _p14_n = _p14_n + 1;
     if (a != e && (p14_nan(a) == 0 || p14_nan(e) == 0)) {
         if (_p14_bad < 10) {
@@ -85,7 +84,7 @@ fn p14_one(xb, yb): i64 {
         var rb = _jnt_powf_fast(xd, yd);
         var ex = (rb >> 52) & 0x7FF;
         if (ex > 897 && ex < 1150) {
-            var cr: f64 = _jnt_km_cr_pow(xd, yd);
+            var cr: f64 = ganita_f64_pow_cr(xd, yd);
             var u = rb - load64(&cr);
             if (u < 0) { u = 0 - u; }
             if (u > _p14_maxu) { _p14_maxu = u; }

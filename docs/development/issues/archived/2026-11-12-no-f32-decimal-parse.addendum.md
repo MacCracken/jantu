@@ -1,6 +1,11 @@
 <!-- Draft for cyrius: appended to docs/development/issues/2026-11-12-no-f32-decimal-parse.md (a copy of the last
      paragraph goes to bayan's companion, docs/development/issues/2026-11-12-json-tree-number-keeps-no-source-text.md) -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). cyrius 6.7.23 has `f32_parse_n`, which rounds a decimal
+text once, and bayan's tree keeps each number's place in the text (`bayan_json_v_num_pos` and `_num_len`, 1.11.2).
+jantu's f32 reader calls the first on the second. The bignum comparison (`_jnt_dec_cmp`), the index of the document's
+numbers (`_jnt_jr_num_index`) and the text search (`_jnt_jr_num_text`) are gone, and the 9,071 read rows are at 0 ulp.
+
 ## A second user: jantu (2026-12-02, cyrius 6.7.18)
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology) is f32 throughout: its f32 tier keeps 1.x's types, and all 53 serde types

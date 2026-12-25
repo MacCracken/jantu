@@ -8,13 +8,11 @@
 # 1.x has no variant for).
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 
 var _tx_hdr[24];
@@ -303,6 +301,13 @@ fn debug_str() {
     sb = _tx();
     _jnt_debug_str(sb, "\xF0\x9F\x98\x80", 4);
     assert_eq(_tx_is(sb, "\"\xF0\x9F\x98\x80\""), 1, "an emoji stays");
+    # Three of Unicode 18.0.0's own: src/ucd.cyr's table and the stdlib's categories must be of one version.
+    sb = _tx();
+    _jnt_debug_str(sb, "\xE2\x83\x82", 3);
+    assert_eq(_tx_is(sb, "\"\xE2\x83\x82\""), 1, "U+20C2, a currency sign, stays");
+    sb = _tx();
+    _jnt_debug_str(sb, "\xD7\x88\xF0\x9D\x89\x90", 6);
+    assert_eq(_tx_is(sb, "\"\\u{5c8}\\u{1d250}\""), 1, "U+05C8 (Mn) and U+1D250 (Mc, Other_Grapheme_Extend) escape");
     return 0;
 }
 

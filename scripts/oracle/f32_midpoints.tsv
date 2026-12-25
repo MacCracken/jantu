@@ -1,5 +1,5 @@
 # Every binary32 argument at which an f32-tier function's correctly rounded binary64 result is an exact
-# binary32 midpoint (port plan P3; ADR 003): the arguments src/crf32.cyr's tie-break decides. Found by
+# binary32 midpoint (port plan P3; ADR 003): the arguments its narrowing's tie-break decides. Found by
 # scripts/probes/p3_midpoints.py --scan over all 2^32 inputs of exp, log1p, sin and cos (by symmetry for sin
 # and cos) and every positive base of powf at the library's exponents (0.75, 0.25, -0.25, -0.3, 0.667),
 # each checked against MPFR. GENERATED: do not edit; scripts/oracle/gen.py reads it for the golden

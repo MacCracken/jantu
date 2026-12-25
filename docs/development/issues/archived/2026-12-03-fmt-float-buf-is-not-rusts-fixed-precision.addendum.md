@@ -1,5 +1,9 @@
 <!-- Draft for cyrius: appended to docs/development/issues/2026-12-03-fmt-float-buf-is-not-rusts-fixed-precision.md -->
 
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). cyrius 6.7.23 has Rust's `{:.N}`: `fmt_f32_fixed_buf`
+and `fmt_float_fixed_buf` in `lib/float_text.cyr`. `fixed` in `docs/examples/show.cyr` calls the first, and the four
+examples print the same bytes.
+
 ## Also needed: jantu (2026-12-03, cyrius 6.7.18), and a wrong value at 0 decimals
 
 jantu (Rust 1.2.0 → Cyrius 2.0.0, ethology) ports 1.2.0's four examples, which print 85 values with a precision:

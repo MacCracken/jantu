@@ -2,7 +2,11 @@
 
 # Generics refuse `f32` as a type argument, so one source cannot serve both float precisions
 
-**Status:** 🟡 **OPEN** — feature request, verified on cyrius 6.7.18 (x86_64), 2026-12-02.
+**Status:** CLOSED 2026-12-24, in jantu 2.2.0 (cyrius 6.7.24). cyrius 6.7.21 takes `f32` as a type argument, and
+`scripts/probes/p0_f32.cyr` pins that a generic body gives the binary32 result. jantu keeps its generated f64 tier:
+the two tiers' structs and functions are public under their own names (ADR 005), so generic bodies would still need a
+second set of names over them. Whether to write them is a decision for the roadmap, no longer a gap in the language.
+It was opened as a feature request, verified on cyrius 6.7.18 (x86_64), 2026-12-02.
 **Discovered:** 2026-12-02, by jantu's Rust → Cyrius port (probe P0, `jantu/scripts/probes/p0_f32.cyr -D P0_F32_GENERIC`;
 port plan §0.3, ledger L5).
 **Severity:** Low–medium. Nothing is wrong; a library that serves both precisions must generate one tier from the

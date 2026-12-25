@@ -49,8 +49,6 @@ python3 -I -B scripts/oracle/gen.py --write .     # write tests/golden/ (never c
 python3 -I -B scripts/oracle/gen.py --check .     # regenerate in memory: digests and generated files agree
 python3 -I -B scripts/oracle/mpfr_ref.py --check .   # every class-C and -T row against MPFR
 python3 -I -B scripts/oracle/libm_model.py .     # class F (1): 1.2.0 on the host glibc, measured (ADR 005)
-python3 -I -B scripts/vendor_crmath.py . --check  # src/crmath*.cyr against kimiya's and pramana's tags
-python3 -I -B scripts/vendor_fmtf.py . --check    # src/fmtf.cyr against selah's tag
 python3 -I -B scripts/gen_f64.py . --check        # src/f64/ is the transform of the f32 tier
 bash scripts/probes/run.sh --gate                 # the M0 probes P0–P11 (without --gate: the measurements too)
 bash scripts/examples.sh                          # docs/examples/*.cyr: each one's output is its .expected
@@ -58,10 +56,11 @@ python3 -I -B scripts/doc_snippets.py .           # every Cyrius block in the RE
 python3 -I -B scripts/bench_record.py . --check    # every Rust bench has its twin (with bench output: the table)
 ```
 
-Generated files are never edited by hand: `src/constants.cyr`, `src/ucd.cyr`, `src/<module>_data.cyr`, the
-examples' `docs/examples/*.expected` and the golden corpus (`gen.py`); `src/crmath.cyr`, `src/crmath_data.cyr` (`vendor_crmath.py`); `src/fmtf.cyr` (`vendor_fmtf.py`);
-everything under `src/f64/` and `tests/f64/`, and `cyrius.cyml`'s `[lib.f64]` and `[lib.dual]` lists (`gen_f64.py`). `scripts/oracle/f32_midpoints.tsv`
-is written by `scripts/probes/p3_midpoints.py --scan` (minutes, by hand) and checked by its `--check`.
+Generated files are never edited by hand: `src/constants.cyr`, `src/ucd.cyr`, `src/crf32_data.cyr`,
+`src/<module>_data.cyr`, the examples' `docs/examples/*.expected` and the golden corpus (`gen.py`); everything under
+`src/f64/` and `tests/f64/`, and `cyrius.cyml`'s `[lib.f64]` and `[lib.dual]` lists (`gen_f64.py`).
+`scripts/oracle/f32_midpoints.tsv` is written by `scripts/probes/p3_midpoints.py --scan` (minutes, by hand) and checked
+by its `--check`.
 
 ## Development Process
 
@@ -100,11 +99,12 @@ cyrius audit                    # never pipe it through tail: you would read tai
 corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `build/gates/`.
 
 `cyrius test` must be **warning-free**. The float type diagnostics are warnings, not errors, and each one is a bug:
-- *f32 arithmetic with a non-f32 right operand* (an f64 literal or an integer read as f32 bits)
+- *f32 arithmetic with a non-f32 right operand* (an integer or an untyped value read as f32 bits)
 - *f64 arithmetic with a non-f64 right operand*
 - *integer arithmetic with an f64 right operand*
 - *an integer stored into an f64/f32 slot*
 - *comparison mixes f64 and integer*
+- *`%` on an f64 (f32) is the integer remainder of its bits*
 
 ### Work Loop / Working Loop (continuous)
 
@@ -160,8 +160,9 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
   covers the four stateful updates (stress, habituation, memory, circadian), the zeitgeber's fast path and fallback,
   `max_by`'s "last of equals", and float sums' order and `−0.0` seed. An algebraically equal rewrite is not a
   transcription.
-- **Rust NaN semantics are load-bearing.** Use the port's `_jnt_min` / `_jnt_max` / `_jnt_clamp` / `_jnt_clamp01`,
-  never the stdlib's `f64_min` / `f64_max` or ganita's f32 versions, which differ on NaN.
+- **Rust NaN semantics are load-bearing.** Use the port's `_jnt_min` / `_jnt_max` / `_jnt_clamp` / `_jnt_clamp01`.
+  The stdlib's `f64_min` / `f64_max` and `f32_min` / `f32_max` differ where both operands are NaN (they give the
+  second, Rust the first), ganita's quiet the NaN, and none of them inlines.
 - **Stdlib-first.** Use the Cyrius stdlib (math, sakshi, log, bayan, freelist, …) for everything it provides. Where it
   falls short, use a local stand-in marked `UPSTREAM(Ln)` with a ledger row, and file the gap upstream with the
   numbers that show it (port plan §10).
@@ -176,12 +177,13 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
   them; the shared dispatchers (`tests/parity_shared.cyr`) serve both harnesses untransformed.
 - **f32 conventions** (they keep the transform mechanical; port plan §0.3):
   - every float literal is `f32_from(<decimal>)`, a typed `f32` local or global, or a generated bit pattern (D9);
-  - every f32 result is returned as its bits in an `i64` (Cyrius refuses `: f32` return types), marked `# f32` after
-    the signature's `{` (`fn jnt_x(a: f32): i64 {  # f32`) so gen_f64.py makes it a typed `: f64` return, and every
-    caller binds it with `var r: f32 = …`;
+  - every f32 result is returned as its bits in an `i64` (Cyrius refused `: f32` return types until 6.7.23; the
+    public signatures stay until the next major), marked `# f32` after the signature's `{`
+    (`fn jnt_x(a: f32): i64 {  # f32`) so gen_f64.py makes it a typed `: f64` return, and every caller binds it with
+    `var r: f32 = …`;
   - every transcendental goes through `_jnt_cr_<fn>f` (`src/crf32.cyr`);
-  - widen only with `f32_to`, and only inside the math shims: an f32 assigned or passed to an f64 copies the bits
-    silently;
+  - widen only with `f32_to`, and only inside the math shims, so that every widening is visible. (An f32 stored into
+    an f64 is widened since 6.7.23; before, its bits were copied. An f32 result in an `i64` still is only its bits.)
   - names are `jnt_` / `Jnt` / float `JNT_`; enum members, error codes and integer constants are shared `JNT_*`;
   - the transform also rewrites `f32` and `jnt_` inside comments and strings, so a comment that must stay true in
     both tiers names no precision (P11);
@@ -191,8 +193,9 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
   - a module's precision-free items (unit enums, their codecs and Debug, field-name lists) go in
     `src/<module>_shared.cyr`, ahead of the module in `[lib]`: both tiers use them, and `[lib.dual]` must define them
     once. `gen_f64.py` writes `src/f64/<module>.cyr` and `tests/f64/<module>.tcyr` from the module and its suite.
-- **f32 hygiene.** An f32 left operand reads its right operand's low 32 bits: `x * 0.5` is 0 and only warns. Write
-  `x * f32_from(0.5)` or use a typed f32. Never `const K: f32` (refused); use a typed global `var`.
+- **f32 hygiene.** Write a literal beside an f32 as `f32_from(0.5)` or a typed f32. A bare `x * 0.5` computes in
+  binary32 since 6.7.23, but gen_f64.py reads the `f32_from`. A public f32 constant is a typed global `var`; making one
+  a `const` would take its address away from callers.
 
 ### Benchmarks and tests
 
@@ -240,22 +243,25 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
 - Never put hex in a `const`: it is an integer. Write float bit patterns as a typed `var`.
 - No exponent notation in literals; it is a compile error at the pin. Generated files write decimals positionally.
 - **Never test a float for truth** (`if (x)`, `!x`): it tests the raw bits, so −0.0 is true. Compare explicitly.
-- **Never use `%` on float values.** It takes the integer remainder of the bit patterns, silently. Use `_jnt_fmod`.
+- **Never use `%` on float values.** It takes the integer remainder of the bit patterns, and only warns. Use
+  `_jnt_fmod`.
 
-### Toolchain workarounds (open issues at the pin; port plan §1.2)
+### Toolchain limits at the pin
 
-- Bind a struct-returning call to a local before storing it into a field (`s.f = g(t.e)` miscompiles).
-- Never put an attribute (`#must_use`, `#inline`) directly before a `var` or `const`; it attaches to the next fn.
+- Never put an attribute (`#must_use`, `#inline`) before a `var` or `const`: it is dropped with a warning.
 - Never `alloc_reset`.
-- No struct of 8 bytes or less as a `Result` payload. No closures in `src/`, since a captured float is untyped.
-- Struct fields cannot be arrays. Use consecutive fields with an index helper.
+- No struct as a `Result` payload (refused). No closures in `src/`.
 - A field's address cannot be taken (`&p.f` is refused). A reader that fills a field takes a typed local's address
-  (`var x: f32 = …; _jnt_jr_num(doc, v, &x); p.f = x;`).
+  (`var x: f32 = …; _jnt_jr_num(doc, v, &x); p.f = x;`), or adds `offsetof(T, f)` to the record's.
 - An array of structs cannot be subscripted (`p[i].f` is refused). Step a typed pointer (`var e: *T = p + i;`, which
   advances `i · sizeof(T)`), or address a local `var a: T[N]` as `&a + i * sizeof(T)` (P4).
 - Structs pack with no padding: `{ f32; i64 }` is 12 bytes with the i64 at offset 4. Put 8-byte fields first.
 - `>>` is the zero-fill shift and `>>>` the arithmetic one, the reverse of Java and JavaScript (P2).
-- Generics refuse `f32` as a type argument; that is why the f64 tier is generated.
+- `lib/unicode` has no Grapheme_Extend, so `src/ucd.cyr` stands in (L8); there is no WebAssembly target (L4).
+
+Cleared since the port, so no longer rules: a struct-returning call stored into a field (`s.f = g(t.e)`, cyrius 6.7.19),
+array fields in structs (6.7.22), a captured float's type in a closure (6.7.19), and `f32` as a type argument (6.7.21).
+The f64 tier stays generated: its names are public, and the transform is checked in every gate.
 
 ### Generated data, names and build
 
@@ -263,9 +269,9 @@ corpus on three targets (x86_64 ELF, PE, aarch64), one at a time, with logs in `
   every `Default` / `new` literal. `gen.py` writes them, and `--check` proves them current.
 - **Names.** Public names carry a written prefix (D4): `jnt_*` fns, `Jnt*` structs, `JNT_*` constants, enum members
   and error codes; `_jnt_` for private helpers. The f64 tier uses `jnt64_` / `Jnt64` / `JNT64_` / `_jnt64_`.
-- Build with `cyrius build`, not raw `cat file | cc5`; the manifest auto-resolves deps.
+- Build with `cyrius build`, not raw `cat file | cycc`; the manifest auto-resolves deps.
 - Source files only need project includes; the stdlib auto-resolves from `cyrius.cyml`.
-- `var buf[N]` = N **bytes**, not N entries.
+- `var buf[N]` in a function = N **bytes**, not N entries; at module scope it is N 8-byte words.
 - `p + n` on a typed pointer steps `n · sizeof(T)`, not n bytes.
 
 ## DO NOT
@@ -298,7 +304,7 @@ Root files (required):
   CONTRIBUTING.md    — fork, branch, cleanliness check, PR workflow
   SECURITY.md        — supported versions, scope, reporting
   CODE_OF_CONDUCT.md — Contributor Covenant
-  LICENSE            — GPL-3.0
+  LICENSE            — GPL-3.0-only (the notice)
 
 docs/:
   development/jantu-port-plan.md — the port plan of record

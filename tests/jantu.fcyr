@@ -4,7 +4,7 @@
 # quarter random bytes, the rest mutations of seeds (mastishk's harness, rasayan's before it: xorshift64*, byte edits,
 # insertions, deletions, truncations, case flips). M1 part 2: JANTU_LOG, which comes from the environment, and the text
 # writers that read a caller's bytes (Rust's Display and `{:?}` of a String, JantuError's Display and Debug). M1 part 3:
-# the JSON readers (src/json.cyr's pre-pass, document and readers, and JantuError's codec), each input read as a
+# the JSON readers (src/json.cyr's document and readers, and JantuError's codec), each input read as a
 # document. M1 part 4: the float Debug writers on the input's first bytes read as an f32's and an f64's bits. M2 to M4:
 # each module's readers (stress, instinct, survival, habituation, memory, social, contagion, kin, pack, swarm,
 # territory, signals, foraging, landscape, gametheory, coevolution, mating, genetics, lifecycle, circadian), M5's
@@ -15,13 +15,11 @@
 # a document, what it takes written back and read again (fuzz_f64).
 
 include "src/constants.cyr"
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "src/ucd.cyr"
 include "src/error.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/debug.cyr"
 include "src/logging.cyr"

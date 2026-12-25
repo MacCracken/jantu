@@ -1,8 +1,9 @@
-# Probe 8 (jantu port plan §5 step 9, P8): which of CLAUDE.md's float traps the 6.7.18 compiler flags, and what the
+# Probe 8 (jantu port plan §5 step 9, P8): which of CLAUDE.md's float traps the 6.7.24 compiler flags, and what the
 # unflagged ones do at run time, at both precisions. Copied from mastishk's scripts/probes/p10_f64_hygiene.cyr
-# (rasayan 2.0.1's probe 12, ushma's before it: traps 1–12, f64), with jantu's f32 traps 13–16 added. Each `t*` fn holds
-# one trap; building this file lists the diagnostics, and running it prints what the traps compute. This file is one of
-# the two probes that must NOT build warning-free (scripts/probes/run.sh counts its diagnostics).
+# (rasayan 2.0.1's probe 12, ushma's before it: traps 1–12, f64), with jantu's f32 traps 13–16 added (13 and 15 were
+# traps through 6.7.18 and are not now). Each `t*` fn holds one; building this file lists the diagnostics, and running
+# it prints what the traps compute. This file is one of the two probes that must NOT build warning-free
+# (scripts/probes/run.sh counts its diagnostics).
 #
 #   cyrius build scripts/probes/p8_float_hygiene.cyr build/p8 2>&1 | grep -v '^note' && ./build/p8
 #   cyrius build -D P12_EXPONENT scripts/probes/p8_float_hygiene.cyr build/p8e    # trap 10: a compile error
@@ -118,14 +119,15 @@ fn t11_builtin_order(a: f64, b: f64, which): i64 {
     return 0;
 }
 
-# Trap 12: `%` on two f64 values is the integer remainder of their bit patterns, with no diagnostic. 7.5 % 2.0 is
+# Trap 12: `%` on two f64 values is the integer remainder of their bit patterns (flagged since 6.7.23). 7.5 % 2.0 is
 # 0x1E000000000000, not 1.5. The port's remainders go through _jnt_fmod / _jnt64_fmod (src/mathx.cyr).
 fn t12_float_rem(x: f64, y: f64): i64 {
     var r = x % y;
     return r;
 }
 
-# Trap 13: an f64 literal on the right of an f32 is read as its low 32 bits: `x * 0.5` is 0 (flagged).
+# No longer a trap (13): an f64 literal beside an f32 is an f32 since 6.7.23. It was read as its low 32 bits, so that
+# `x * 0.5` was 0.
 fn t13_f32_literal(x: f32): i64 {
     var r: f32 = x * 0.5;
     return r;
@@ -137,20 +139,21 @@ fn t14_f32_int(x: f32): i64 {
     return r;
 }
 
-# Trap 15: an f32 assigned to an f64 copies the bits, with no diagnostic (1.5f becomes the f64 bits 0x3FC00000).
+# No longer a trap (15): an f32 assigned to an f64 is widened exactly since 6.7.23. It copied the bits (1.5f became the
+# f64 0x3FC00000), with no diagnostic.
 fn t15_f32_to_f64(x: f32): f64 {
     var r: f64 = x;
     return r;
 }
 
-# Trap 16: `%` on two f32 values is the integer remainder of their bit patterns, with no diagnostic.
+# Trap 16: `%` on two f32 values is the integer remainder of their bit patterns (flagged since 6.7.23).
 fn t16_f32_rem(x: f32, y: f32): i64 {
     var r = x % y;
     return r;
 }
 
 #ifdef P12_EXPONENT
-# Trap 10: exponent notation in a literal is a compile error (`expected ';', got identifier 'e'`).
+# Trap 10: exponent notation in a literal is a compile error, which names it.
 fn t10_exponent(): f64 {
     var r: f64 = 1e-14;
     return r;
@@ -206,13 +209,13 @@ fn main(): i64 {
     var f15: f32 = 1.5;
     var f2: f32 = 2.0;
     var f75: f32 = 7.5;
-    print("trap 13: 1.5f * 0.5 (an f64 literal) = ", 39);
+    print("13: 1.5f * 0.5 (an f64 literal) = ", 34);
     fmt_hex0x(t13_f32_literal(f15) & 0xFFFFFFFF);
-    println(" (0x3f400000 with f32_from(0.5))");
+    println(" (0x3f400000 with f32_from(0.5) too)");
     print("trap 14: 1.5f * 2 (an integer) = ", 33);
     fmt_hex0x(t14_f32_int(f15) & 0xFFFFFFFF);
     println(" (0x40400000 with f32_from(2.0))");
-    p12_bits("trap 15: var y: f64 = 1.5f gives ", t15_f32_to_f64(f15));
+    p12_bits("15: var y: f64 = 1.5f gives ", t15_f32_to_f64(f15));
     print("trap 16: 7.5f % 2.0f = ", 23);
     fmt_hex0x(t16_f32_rem(f75, f2));
     println(" (the bits' integer remainder; fmod is 1.5)");

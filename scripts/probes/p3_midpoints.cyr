@@ -1,10 +1,11 @@
 # Probe 3 (port plan §5 step 9, P3): every binary32 argument at which an f32-tier function's correctly rounded binary64
-# result lands exactly on a binary32 midpoint, the only arguments at which src/crf32.cyr's narrowing needs its
-# accurate-path tie-break (ADR 003). Run over all 2^32 inputs of exp, log1p, sin and cos, and over every positive base
-# of powf at jantu's exponents, in chunks, by scripts/probes/p3_midpoints.py, which then checks every listed argument's
-# binary32 result against MPFR and writes scripts/oracle/f32_midpoints.tsv (the golden `midpoints` rows come from it).
-# With P3_HASH=1 it also folds every argument's binary32 result (NaN canonicalised) into a hash: scripts/probes/run.sh
-# runs a strided sample that way on x86_64 ELF, aarch64 and PE and requires the same lines from all three.
+# result lands exactly on a binary32 midpoint, the only arguments at which narrowing that result to binary32 can go
+# wrong, so the ones that test a binary32 function's tie-break (ADR 003; ganita's, since 2.2.0). Run over all 2^32
+# inputs of exp, log1p, sin and cos, and over every positive base of powf at jantu's exponents, in chunks, by
+# scripts/probes/p3_midpoints.py, which then checks every listed argument's binary32 result against MPFR and writes
+# scripts/oracle/f32_midpoints.tsv (the golden `midpoints` rows come from it). With P3_HASH=1 it also folds every
+# argument's binary32 result (NaN canonicalised) into a hash: scripts/probes/run.sh runs a strided sample that way on
+# x86_64 ELF, aarch64 and PE and requires the same lines from all three.
 #
 #   cyrius build scripts/probes/p3_midpoints.cyr build/probes/p3_midpoints
 #   P3_FN=<0 exp | 1 log1p | 2 sin | 3 cos | 4 powf> P3_START=<bits> P3_END=<bits> [P3_Y=<bits>] [P3_STEP=<n>] \
@@ -14,8 +15,7 @@
 # result (powf: x^e, e the binary32 P3_Y): a line `mid <fn> <x bits> <y bits> <crf32 bits>` where y is a midpoint;
 # with P3_HASH=1 a line `p3 hash <fn>: <hash>`; and at the end `p3 <fn> <start> <end>: <n> midpoints, <m> arguments`.
 
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 
 # The f32 bits of x's result under function fsel, and (through MID_Y) the binary64 result it narrowed.
@@ -23,21 +23,47 @@ var MID_Y = 0;
 # powf's exponent: binary32 bits (P3_Y).
 var P3_EXP = 0;
 
+# A non-negative binary32 bit pattern's value as an f64, with +inf as 2^128: the next value past f32::MAX.
+fn p3_val(b): f64 {
+    if (b == 0x7F800000) {
+        var big: f64 = 0x47F0000000000000;
+        return big;
+    }
+    var v: f64 = f32_to(b);
+    return v;
+}
+
+# 1 when y is exactly halfway between two adjacent binary32 values (normal, subnormal, or f32::MAX and 2^128), else 0.
+# The two values' mean is exact in binary64.
+fn p3_is_mid(y: f64): i64 {
+    var a: f64 = f64_abs(y);
+    var big: f64 = 0x47F0000000000000;
+    if (a != a || a >= big) { return 0; }
+    var c = f32_from(a);
+    var cv: f64 = p3_val(c);
+    if (cv == a) { return 0; }
+    var n = c + 1;
+    if (a < cv) { n = c - 1; }
+    var nv: f64 = p3_val(n);
+    var m: f64 = (cv + nv) * 0.5;
+    return m == a;
+}
+
 # The correctly rounded binary64 result of function fsel at the binary32 bits x.
 fn p3_y(fsel, x): f64 {
     var xd: f64 = f32_to(x);
     var y: f64 = 0.0;
     if (fsel == 0) {
-        y = _jnt_km_cr_exp(xd);
+        y = ganita_f64_exp_cr(xd);
     } elif (fsel == 1) {
-        y = _jnt_pmn_cr_log1p(xd);
+        y = ganita_f64_log1p_cr(xd);
     } elif (fsel == 2) {
-        y = _jnt_km_cr_sin(xd);
+        y = ganita_f64_sin_cr(xd);
     } elif (fsel == 3) {
-        y = _jnt_km_cr_cos(xd);
+        y = ganita_f64_cos_cr(xd);
     } else {
         var ed: f64 = f32_to(P3_EXP);
-        y = _jnt_km_cr_pow(xd, ed);
+        y = ganita_f64_pow_cr(xd, ed);
     }
     return y;
 }
@@ -51,19 +77,19 @@ fn p3_eval(fsel, x): i64 {
     if (fsel == 4) {
         var ef: f32 = P3_EXP;
         var ed: f64 = f32_to(P3_EXP);
-        y = _jnt_km_cr_pow(xd, ed);
+        y = ganita_f64_pow_cr(xd, ed);
         r = _jnt_cr_powf(xf, ef);
     } elif (fsel == 0) {
-        y = _jnt_km_cr_exp(xd);
+        y = ganita_f64_exp_cr(xd);
         r = _jnt_cr_expf(xf);
     } elif (fsel == 1) {
-        y = _jnt_pmn_cr_log1p(xd);
+        y = ganita_f64_log1p_cr(xd);
         r = _jnt_cr_log1pf(xf);
     } elif (fsel == 2) {
-        y = _jnt_km_cr_sin(xd);
+        y = ganita_f64_sin_cr(xd);
         r = _jnt_cr_sinf(xf);
     } else {
-        y = _jnt_km_cr_cos(xd);
+        y = ganita_f64_cos_cr(xd);
         r = _jnt_cr_cosf(xf);
     }
     MID_Y = load64(&y);
@@ -105,7 +131,7 @@ fn main(): i64 {
                 if ((rh & 0x7FFFFFFF) > 0x7F800000) { rh = 0x7FC00000; }
                 h = (h ^ rh) * 0x100000001b3;
             }
-            if (_jnt_f32_is_mid(y) == 1) {
+            if (p3_is_mid(y) == 1) {
                 var r = p3_eval(fsel, x);
                 print("mid ", 4);
                 fmt_int(fsel);

@@ -10,8 +10,7 @@
 # Prints a line per check, and exits 1 on any difference. The shapes are the ones M2 and M3 port; the real modules add
 # D11's NaN rule to dominant_instinct.
 
-include "src/crmath_data.cyr"
-include "src/crmath.cyr"
+include "src/crf32_data.cyr"
 include "src/crf32.cyr"
 include "src/mathx.cyr"
 include "build/probes/p4/vectors.cyr"

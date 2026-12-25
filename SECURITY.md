@@ -16,18 +16,18 @@ port's functional spec, and gets no further releases.
 |------|------|------------|
 | Floating-point computation | NaN or infinity spreading from edge-case inputs | Every clamp has Rust's NaN semantics (`_jnt_clamp`, `_jnt_min`, `_jnt_max`), so a result is what 1.2.0 documents for that input. The clamped newtypes (`DriveLevel`, `HierarchyPosition`) map NaN to 0 on construction and on read. Zero, negative or NaN masses and periods return early, as in 1.2.0 |
 | Stateful updates | Drift over long sessions | Stress, habituation and memory clamp their state to its documented range on every step, and the circadian zeitgeber wraps its phase fully. The golden corpus replays multi-step sessions (class T) |
-| JSON documents | Crafted input with invalid values | The `jnt_<type>_from_json` readers refuse what serde_json refuses: invalid UTF-8, a raw control byte in a string, a mistyped field, a number out of its type's range ([ADR 004](docs/adr/004-serde-compatible-json-and-debug.md)). The clamped types clamp on read (ADR 002 row 11). A read keeps nothing after it returns, and a refusal leaves `*out` untouched. The fuzz harness runs every reader over 50,000 inputs |
+| JSON documents | Crafted input with invalid values | The `jnt_<type>_from_json` readers refuse what serde_json refuses: invalid UTF-8, a raw control byte in a string, a mistyped field, a number out of its type's range ([ADR 004](docs/adr/004-serde-compatible-json-and-debug.md)). A document may hold at most 128 containers open at once and 2 GiB of text. The clamped types clamp on read (ADR 002 row 11). A read keeps nothing after it returns, and a refusal leaves `*out` untouched. The fuzz harness runs every reader over 50,000 inputs |
 | soorat grids | Allocation sized by caller-supplied floats (`jnt_swarm_field_from_agents`) | Non-finite or inverted bounds are rejected. The cell count is overflow-checked and capped at `JNT_SOORAT_SWARM_FIELD_MAX_CELLS` (2048²). Out-of-grid and NaN agents are rejected before the float-to-integer cast. A capacity past 2⁶² bytes is refused, and a failed allocation is `Err(JNT_ERR_OUT_OF_MEMORY)` with nothing kept |
 | Text output | Writing past a caller's buffer | Every writer appends only as far as the builder's capacity, never grows it, and returns the length the whole text needs |
 | Logging | A malformed `JANTU_LOG`; two threads initializing at once | It is read once; anything outside the grammar is refused with one warning and `warn` applies. The once-only flag is taken by a compare-and-swap, so exactly one first call installs a level (2.0.1). jantu emits no events of its own |
-| Dependencies | Supply-chain compromise | `cyrius deps --locked` checks the committed, sha256-pinned `cyrius.lock`, and the stdlib is vendored in `lib/`. The vendored math and printer are checked against their sources' tags in every gate run (`vendor_crmath.py`, `vendor_fmtf.py`). No Rust toolchain is used ([ADR 001](docs/adr/001-cyrius-port-rust-spec-accuracy-reference.md)) |
+| Dependencies | Supply-chain compromise | `cyrius deps --locked` checks the committed, sha256-pinned `cyrius.lock`, and the stdlib is vendored in `lib/`. jantu has no other dependency: the math and the float printer it vendored through 2.1.0 are the stdlib's since 2.2.0. No Rust toolchain is used ([ADR 001](docs/adr/001-cyrius-port-rust-spec-accuracy-reference.md)) |
 
 ## Supported Versions
 
 | Version | Supported |
 |---------|-----------|
-| 2.1.x (Cyrius) | Yes — the current release; fixes land here |
-| 2.0.x (Cyrius) | No — 2.1.0 is additive and its f32 tier gives 2.0.2's results: upgrade |
+| 2.2.x (Cyrius) | Yes — the current release; fixes land here |
+| 2.0.x, 2.1.x (Cyrius) | No — 2.2.0 has the same API and, but for the cases its CHANGELOG names, the same results: upgrade |
 | 1.2.x (Rust) | Final release, frozen as the port's functional spec; no further Rust releases |
 | < 1.2 | No |
 

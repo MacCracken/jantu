@@ -1,6 +1,6 @@
 # Choosing a precision: the f32 tier or the f64 tier
 
-jantu 2.1.0 ships every module twice, from one source (ADR 005; port plan D1):
+jantu ships every module twice since 2.1.0, from one source (ADR 005; port plan D1):
 
 | | f32 tier (`dist/jantu.cyr`) | f64 tier (`dist/jantu-f64.cyr`) |
 |---|---|---|

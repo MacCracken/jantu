@@ -11,13 +11,13 @@ so the order is the dependency order:
 
 ```text
 constants.cyr                       generated: the spec's scalar consts (gen.py)
-crmath_data.cyr, crmath.cyr         vendored correctly rounded binary64 exp, log1p, sin, cos, pow (kimiya, pramana)
-crf32.cyr                           the binary32 functions, _jnt_cr_expf … : the binary64 result narrowed, a midpoint
-                                    settled by the accurate path (ADR 003)
-mathx.cyr                           Rust's float semantics: NaN-correct min / max / clamp, exact fmod, saturating
-                                    casts, partial_cmp, slice access
+crf32_data.cyr                      generated: the tables of crf32.cyr's fast paths (gen.py)
+crf32.cyr                           the correctly rounded functions of both tiers, over the stdlib's ganita: _jnt_cr_expf …
+                                    with a fast path of their own, and _jnt64_cr_exp … (ADR 003)
+mathx.cyr                           Rust's float semantics: NaN-correct min / max / clamp, saturating casts,
+                                    partial_cmp, slice access, and the stdlib's exact fmod under jantu's names
 ucd.cyr, error.cyr                  JNT_ERR_* codes, JntError and its text; the Grapheme_Extend table its Debug needs
-fmtf.cyr, json.cyr, debug.cyr       the shortest-digit printer (selah), serde_json's text and reads, Debug's layout
+json.cyr, debug.cyr                 serde_json's text and reads, Debug's layout (the digits are lib/float_text.cyr's)
 logging.cyr                         JANTU_LOG, set once
 <module>_data, _shared, <module>    the 22 behaviour modules, in the port plan's milestone order
 soorat_shared.cyr, soorat.cyr       the visualization structures, the only code that allocates
@@ -26,7 +26,8 @@ soorat_shared.cyr, soorat.cyr       the visualization structures, the only code 
 Each module is three files at most. `<module>.cyr` is the f32 tier, written by hand from the Rust text.
 `<module>_shared.cyr` holds what has no precision: its enums with their codecs and Debug, and its field-name lists.
 `<module>_data.cyr` holds its constructor literals, generated from the spec's `Default` and `new` bodies. The stdlib
-modules the bundle needs (bayan for JSON trees, freelist for soorat, sakshi and log for logging, …) are listed in
+modules the bundle needs (ganita for the math, float_text for a float's digits, bayan for JSON trees, freelist for
+soorat, sakshi and log for logging, …) are listed in
 `dist/jantu.deps`, which a consumer's `cyrius deps` reads.
 
 ## How a call moves data
@@ -38,9 +39,10 @@ modules the bundle needs (bayan for JSON trees, freelist for soorat, sakshi and 
   operation for operation in 1.2.0's order, so a long session takes the same steps.
 - **Text** goes into a builder over the caller's buffer (`jnt_sb_on`). A writer never grows it, and returns the length
   the whole text takes.
-- **A JSON read** rewrites the text as serde_json would read it (`_jnt_json_lift`), parses it with bayan into an arena
-  on the stack, or a freelist block for a larger tree, and reads the value by serde's rules. It releases everything
-  before it returns, and on a refusal leaves `*out` as it was.
+- **A JSON read** parses the text with bayan into an arena on the stack, or a freelist block for a larger tree, and
+  reads the value by serde's rules. A text with bytes that are not UTF-8 is parsed from a copy that marks them, so
+  that only a string the reader takes is refused for them, as in serde_json. A read releases everything before it
+  returns, and on a refusal leaves `*out` as it was.
 - **soorat** builds its structures in the caller's storage, with freelist blocks behind them, and frees them in
   `_drop`. A failed allocation is `Err(JNT_ERR_OUT_OF_MEMORY)`, never an abort.
 
@@ -67,11 +69,13 @@ rust-old/src (text) ──rustsrc.py──▶ gen.py's models, every operation r
         ┌─────────────────────────────┼──────────────────────────────┐
         ▼                             ▼                              ▼
 tests/golden/*.tsv            src/constants.cyr,             docs/examples/*.expected
-(177,169 rows, digests        src/<module>_data.cyr,         (scripts/examples.sh compares
- committed)                   src/ucd.cyr                     each example's output)
+(270,379 rows, digests        src/<module>_data.cyr,         (scripts/examples.sh compares
+ committed)                   src/crf32_data.cyr,             each example's output)
+                              src/ucd.cyr
         │
         ▼
-tests/parity.tcyr replays every row against the port, at 0 ulp, on x86_64 ELF, PE and aarch64
+tests/parity.tcyr and tests/f64/parity.tcyr replay every row against the port, at 0 ulp, on x86_64 ELF, PE and
+aarch64
 ```
 
 Two implementations must agree on every row: the Python model, written from the Rust text before the Cyrius module,
@@ -83,4 +87,4 @@ all, with the benchmarks, the fuzz harness, coverage, the probes and the dead-co
 
 Non-obvious constraints and invariants that a reader cannot derive from the code go here as numbered files
 (`001-kebab-case-title.md`), never renumbered. None is needed yet: the toolchain's traps are in
-[`CLAUDE.md`](../../CLAUDE.md) and the port plan's §1.2, and each module's file header records its own.
+[`CLAUDE.md`](../../CLAUDE.md), and each module's file header records its own.

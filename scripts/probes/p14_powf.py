@@ -1,18 +1,17 @@
-"""Probe 14's driver (M4): the binary32 pow's fast path against its exact path.
+"""Probe 14's driver (M4): the binary32 pow's fast path against ganita's pow.
 
     python3 -I -B scripts/probes/p14_powf.py --scan     # all 2^32 x at each exponent below, 64 chunks on 12 processes
     python3 -I -B scripts/probes/p14_powf.py --pairs    # 2^30 seeded (x, y) pairs, 64 chunks on 12 processes
 
 src/crf32.cyr's `_jnt_cr_powf` evaluates x^y in binary64 to under 2^-50 (for x > 0 and y ≠ 0 finite, the result in
 [2^-125, 2^127)) and narrows it when it is farther than `_JNT_POWF_GUARD` binary64 ulps from a binary32 midpoint;
-otherwise it takes the exact path (`_jnt_cr_powf_exact`: kimiya's correctly rounded binary64 pow, narrowed, the midpoint
-settled by the accurate path). Two arguments cannot be scanned exhaustively. `--scan` compares the two functions on
-every binary32 x at each exponent jantu calls powf with (lifecycle's 0.75, 0.25 and −0.25, migration's −0.3) and at 0.5
-and 2, whose exact results and midpoints (x^2 of a 12-bit x, x^0.5 of a square) the guard must send to the exact path.
-`--pairs` compares them on 2^30 pairs drawn by scripts/probes/p14_powf.cyr (any x and y, and x near 1 with y up to
-2^24). Both require the same bits everywhere (a NaN as a NaN) and report the fast value's largest distance from the
-correctly rounded binary64 x^y (in binary64 ulps; the guard must exceed it) and how often the test falls back. Builds
-and runs under build/probes/ (gitignored). No Rust (ADR 001).
+otherwise it takes the stdlib's correctly rounded `ganita_f32_pow_cr`. Two arguments cannot be scanned exhaustively.
+`--scan` compares the two functions on every binary32 x at each exponent jantu calls powf with (lifecycle's 0.75, 0.25
+and −0.25, migration's −0.3) and at 0.5 and 2, whose exact results and midpoints (x^2 of a 12-bit x, x^0.5 of a square)
+the guard must send to ganita's. `--pairs` compares them on 2^30 pairs drawn by scripts/probes/p14_powf.cyr (any x and
+y, and x near 1 with y up to 2^24). Both require the same bits everywhere (a NaN as a NaN) and report the fast value's
+largest distance from the correctly rounded binary64 x^y (in binary64 ulps; the guard must exceed it) and how often the
+test falls back. Builds and runs under build/probes/ (gitignored). No Rust (ADR 001).
 """
 import concurrent.futures as cf
 import os

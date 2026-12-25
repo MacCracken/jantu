@@ -3,6 +3,8 @@
 # No WebAssembly target: a `no_std` Rust library that builds for `wasm32-unknown-unknown` has no Cyrius equivalent
 
 **Status:** 🟡 **OPEN** — feature request, checked on cyrius 6.7.18, 2026-12-02.
+**Checked again 2026-12-24:** cyrius 6.7.24 has no WebAssembly backend either. This waits for one; jantu has nothing to
+change before then.
 **Discovered:** 2026-12-02, by jantu's Rust → Cyrius port (port plan D10, ledger L4; ADR 002 row 15).
 **Severity:** Low. A platform request. It never blocks a port; it is a capability the Rust versions had and the
 Cyrius versions lose.

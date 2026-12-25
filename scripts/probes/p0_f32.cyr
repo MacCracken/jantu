@@ -1,11 +1,8 @@
-# Probe 0 (port plan §5 step 9, P0): the Cyrius 6.7.18 f32 facts the f32 tier is built on (port plan §0.3; ADR 005).
-# The run-time facts check themselves: each prints `ok` or `FAILED`, and the probe exits 1 if any changed, so a
-# toolchain that changes one shows at the next gate run. The compile-time facts are -D variants that
-# scripts/probes/run.sh builds and expects to fail (or warn) with a given message:
-#   -D P0_F32_RETURN   `fn f(): f32` is refused ("type 'f32' cannot be a fn return type")
-#   -D P0_F32_CONST    `const K: f32` is refused ("a const takes no type annotation")
-#   -D P0_F32_GENERIC  generics refuse f32 ("unknown type 'f32' as a type argument")
-#   -D P0_F32_LITERAL  an f64 literal right of an f32 warns ("f32 arithmetic with a non-f32 right operand")
+# Probe 0 (port plan §5 step 9, P0): the Cyrius 6.7.24 f32 facts the f32 tier is built on (port plan §0.3; ADR 005).
+# The facts check themselves: each prints `ok` or `FAILED`, and the probe exits 1 if any changed, so a toolchain that
+# changes one shows at the next gate run. Through 6.7.18 an f32 stored into an f64 copied its bits, a literal went to
+# binary32 by way of binary64, an f64 literal beside an f32 was read as its low 32 bits, and `fn f(): f32`,
+# `const K: f32` and `f<f32>` were compile errors, which this probe held as -D variants.
 #
 #   cyrius build scripts/probes/p0_f32.cyr build/p0_f32 && ./build/p0_f32
 
@@ -52,24 +49,25 @@ fn p0_bits(x: f32): i64 {
 # A typed f32 global initialized from a decimal: rounded once to binary32.
 var P0_K: f32 = 0.99;
 
-#ifdef P0_F32_RETURN
-fn p0_refused(x: f32): f32 { return x; }
-#endif
+# A public f32 return, a typed f32 const, a generic instantiated at f32, and an f64 literal beside an f32.
+fn p0_same(x: f32): f32 {
+    return x;
+}
 
-#ifdef P0_F32_CONST
 const P0_KC: f32 = 0.99;
-#endif
 
-#ifdef P0_F32_GENERIC
-fn p0_twice<T>(x: T): T { var r: T = x + x; return r; }
-fn p0_generic(): i64 { var a: f32 = 1.5; var b: f32 = p0_twice<f32>(a); return load32(&b); }
-#endif
+# x + x at x's own type.
+fn p0_twice<T>(x: T): T {
+    var r: T = x + x;
+    return r;
+}
 
-#ifdef P0_F32_LITERAL
-fn p0_trap(x: f32): i64 { var r: f32 = x * 0.5; return r; }
-#endif
+# x · 0.5 with the literal written beside the f32.
+fn p0_half(x: f32): f32 {
+    return x * 0.5;
+}
 
-# Every run-time fact, in port plan §0.3's order.
+# Every fact, in port plan §0.3's order.
 fn main() {
     alloc_init();
     var a: f32 = 1.5;
@@ -103,11 +101,19 @@ fn main() {
     var k: f32 = P0_K;
     fact("var K: f32 = 0.99 rounds once: 0x3f7d70a4", load32(&k), 0x3f7d70a4);
     var y: f64 = a;
-    fact("an f32 assigned to an f64 copies the bits (the trap): 0x3fc00000", load64(&y), 0x3fc00000);
+    fact("an f32 assigned to an f64 is widened exactly: 0x3ff8000000000000", load64(&y), 0x3ff8000000000000);
     var yw: f64 = f32_to(a);
     fact("f32_to widens exactly: 0x3ff8000000000000", load64(&yw), 0x3ff8000000000000);
     var mid: f32 = 1.0000000596046448;
-    fact("a literal at a binary32 midpoint double-rounds: 0x3f800000 (rustc: 0x3f800001)", load32(&mid), 0x3f800000);
+    fact("a literal next to a binary32 midpoint rounds once: 0x3f800001 (rustc's)", load32(&mid), 0x3f800001);
+    var same: f32 = p0_same(nz);
+    fact("an f32 return keeps the value: -0", load32(&same), 0x80000000);
+    var kc: f32 = P0_KC;
+    fact("const K: f32 = 0.99 is 0x3f7d70a4", load32(&kc), 0x3f7d70a4);
+    var tw: f32 = p0_twice<f32>(b);
+    fact("a generic at f32 adds in binary32: 0.1 + 0.1 = 0x3e4ccccd", load32(&tw), 0x3e4ccccd);
+    var hf: f32 = p0_half(a);
+    fact("an f64 literal beside an f32 is an f32: 1.5 * 0.5 = 0x3f400000", load32(&hf), 0x3f400000);
     # No fused multiply-add (P8): a·b rounds before − 1, as in Rust and in the Python model. With FMA,
     # (1 + 2^-30)(1 − 2^-30) − 1 would be −2^-60 in binary64, and (1 + 2^-13)(1 − 2^-13) − 1 −2^-26 in binary32.
     var pa: f64 = 1.000000000931322574615478515625;

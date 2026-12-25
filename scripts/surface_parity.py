@@ -351,8 +351,7 @@ for mod, why in WIRING.items():
 
 # The f64 tier (2.1.0, M8): every name an f32-tier module defines has its twin in src/f64/ (scripts/gen_f64.py's
 # rename). A name gen_f64.py keeps (a shared file's) is defined there, not in a tier module, so it is not listed.
-SHARED_FILES = {"main", "constants", "crmath", "crmath_data", "crf32", "mathx", "ucd", "error", "logging", "json",
-                "debug", "fmtf"}
+SHARED_FILES = {"main", "constants", "crf32_data", "crf32", "mathx", "ucd", "error", "logging", "json", "debug"}
 
 
 def twin_name(name):
